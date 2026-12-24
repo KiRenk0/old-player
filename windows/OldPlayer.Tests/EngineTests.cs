@@ -310,6 +310,7 @@ public class LibraryTests : IDisposable
         Track T(string uri, string title) => new() { Uri = uri, Title = title, TrackNo = 1 };
         var clash = BatchRename.Plan([T(a, "x"), T(Path.Combine(_folder, "other.mp3"), "x")], "{title}");
         Assert.Equal([null, "与另一首重名"], clash.Select(s => s.Problem));
+        Assert.EndsWith("\\y.mp3", BatchRename.Plan([new Track { Uri = a, Title = "y" }], "{track} - {title}")[0].To);
         var undo = BatchRename.Apply(BatchRename.Plan([T(a, "甲:乙"), T(b, "丙")], "{track} {title}"));
         Assert.True(File.Exists(Path.Combine(_folder, "01 甲_乙.mp3")));
         BatchRename.Apply(undo);

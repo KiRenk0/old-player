@@ -260,8 +260,8 @@ public static class BatchRename
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var t in tracks.Where(t => !t.IsNetwork && !t.IsCue))
         {
-            var name = Sanitize(pattern
-                .Replace("{track}", t.TrackNo > 0 ? t.TrackNo.ToString("00") : "00")
+            // A song without a number loses the number and what separates it from the rest.
+            var name = Sanitize((t.TrackNo > 0 ? pattern.Replace("{track}", t.TrackNo.ToString("00")) : System.Text.RegularExpressions.Regex.Replace(pattern, @"\{track\}[\s._-]*", ""))
                 .Replace("{disc}", Math.Max(1, t.DiscNo).ToString())
                 .Replace("{title}", t.DisplayTitle).Replace("{artist}", t.DisplayArtist)
                 .Replace("{album}", t.DisplayAlbum).Replace("{year}", t.Year > 0 ? t.Year.ToString() : ""));

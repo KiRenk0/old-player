@@ -13,6 +13,28 @@ import java.security.MessageDigest
 import kotlin.concurrent.thread
 import kotlin.math.*
 
+/** Knows the screen being shown. A provider only because those start with the app. */
+class TestScreen : android.content.ContentProvider() {
+    companion object { var now: android.app.Activity? = null }
+    override fun onCreate(): Boolean {
+        (context!!.applicationContext as android.app.Application).registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(a: android.app.Activity, s: android.os.Bundle?) { now = a }
+            override fun onActivityStarted(a: android.app.Activity) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, s: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) { if (now === a) now = null }
+        })
+        return true
+    }
+    override fun query(u: android.net.Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+    override fun getType(u: android.net.Uri) = null
+    override fun insert(u: android.net.Uri, v: android.content.ContentValues?) = null
+    override fun delete(u: android.net.Uri, s: String?, a: Array<String>?) = 0
+    override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<String>?) = 0
+}
+
 /** Lets adb drive the app: am broadcast -n com.oldplayer.app/.TestReceiver --es do NAME --es arg TEXT. Answers go to files/test/NAME.txt. */
 class TestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -53,8 +75,11 @@ class TestReceiver : BroadcastReceiver() {
             "stop" -> player.stop()
             "seek" -> player.seek(arg.toDouble())
             "scan" -> music.rescan(true)
+            "add" -> arg.split('|').let { (kind, name, address, user, word) -> music.addSource(com.oldplayer.core.sources.SourceKind.valueOf(kind), name, address, user, word) }
+            "remove" -> music.sources.all.filter { it.name == arg }.forEach { music.removeSource(it.id) }
             "skin" -> screen(music) { wear(Skin.entries.first { it.id == arg }) }
             "viz" -> screen(music) { show(book.presets.first { it.id == arg }) }
+            "turn" -> TestScreen.now?.let { a -> a.runOnUiThread { a.requestedOrientation = arg.toInt() } } // 0 landscape, 1 portrait
             "lang" -> screen(music) { speak(arg) }
             "window" -> screen(music) {
                 windows.clear()

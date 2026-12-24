@@ -2,5 +2,6 @@
     <application>
         <!-- Only adb holds DUMP, so no other app can reach this. Debug builds only. -->
         <receiver android:name=".TestReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+        <provider android:name=".TestScreen" android:exported="false" android:authorities="com.oldplayer.app.test" />
     </application>
 </manifest>

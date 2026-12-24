@@ -301,7 +301,10 @@ class Ui private constructor(val context: Context) {
         return CompletableDeferred<Boolean>().also { writeAsks.emit(WriteAsk(uris, it)) }.await()
     }
     fun saveTags(songs: List<Track>, edit: TagEdit) = scope.launch { if (mayWrite(songs)) { busy(music.editTags(songs, edit)); covers.forget() } }
-    fun rename(songs: List<Track>, steps: List<RenameStep>) = scope.launch { if (mayWrite(songs)) busy(music.rename(steps)) }
+    fun rename(songs: List<Track>, steps: List<RenameStep>) = scope.launch {
+        val moving = steps.filter { it.problem == null }.map { it.from }.toSet()
+        if (mayWrite(songs.filter { it.uri in moving })) busy(music.rename(steps))
+    }
 
     fun playlistMenu(songs: List<Track>) = scope.launch {
         val all = withContext(Dispatchers.IO) { music.db.playlists() }
