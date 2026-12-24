@@ -1,5 +1,6 @@
 package com.oldplayer.core.sources
 
+import com.oldplayer.core.t
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
@@ -26,7 +27,7 @@ class SmbSource(private val config: SourceConfig, private val password: String, 
     private var share: DiskShare? = null
 
     init {
-        if (parts.size < 2) throw RefusedException("地址要写成 smb://服务器/共享名，后面可以再加文件夹")
+        if (parts.size < 2) throw RefusedException(t("地址要写成 smb://服务器/共享名，后面可以再加文件夹", "Write the address as smb://server/share, optionally followed by a folder"))
         folder = parts.drop(2).joinToString("\\")
     }
 
@@ -37,7 +38,7 @@ class SmbSource(private val config: SourceConfig, private val password: String, 
         val connection = client.connect(host, parts[0].substringAfter(':', "445").toIntOrNull() ?: 445)
         val who = if (config.user.isEmpty()) AuthenticationContext.guest()
             else AuthenticationContext(config.user.substringAfter('\\'), password.toCharArray(), config.user.substringBefore('\\', "").ifEmpty { null })
-        return (connection.authenticate(who).connectShare(parts[1]) as? DiskShare ?: throw RefusedException("“${parts[1]}”不是文件共享")).also { share = it }
+        return (connection.authenticate(who).connectShare(parts[1]) as? DiskShare ?: throw RefusedException(t("“${parts[1]}”不是文件共享", "“${parts[1]}” is not a file share"))).also { share = it }
     }
 
     private fun full(path: String) = listOf(folder, path.replace('/', '\\')).filter { it.isNotEmpty() }.joinToString("\\")
@@ -45,12 +46,12 @@ class SmbSource(private val config: SourceConfig, private val password: String, 
     /** The library throws its own unchecked errors; everyone else here expects an IOException. */
     private fun <T> plainly(work: () -> T): T = try { work() } catch (e: SMBApiException) {
         throw when (e.status) {
-            NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED -> RefusedException("用户名或密码不正确，或没有访问权限")
-            NtStatus.STATUS_BAD_NETWORK_NAME -> RefusedException("服务器上没有共享“${parts[1]}”")
-            NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, NtStatus.STATUS_OBJECT_PATH_NOT_FOUND, NtStatus.STATUS_NO_SUCH_FILE -> RefusedException("服务器上找不到这个地址或文件")
-            else -> IOException("服务器返回错误 ${e.status}", e)
+            NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCESS_DENIED -> RefusedException(t("用户名或密码不正确，或没有访问权限", "Wrong user name or password, or no permission"))
+            NtStatus.STATUS_BAD_NETWORK_NAME -> RefusedException(t("服务器上没有共享“${parts[1]}”", "The server has no share “${parts[1]}”"))
+            NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, NtStatus.STATUS_OBJECT_PATH_NOT_FOUND, NtStatus.STATUS_NO_SUCH_FILE -> RefusedException(t("服务器上找不到这个地址或文件", "The server does not have this address or file"))
+            else -> IOException(t("服务器返回错误 ${e.status}", "The server returned error ${e.status}"), e)
         }
-    } catch (e: IOException) { throw e } catch (e: RuntimeException) { throw IOException("连接服务器失败：${e.cause?.message ?: e.message}", e) }
+    } catch (e: IOException) { throw e } catch (e: RuntimeException) { throw IOException(t("连接服务器失败：${e.cause?.message ?: e.message}", "Cannot reach the server: ${e.cause?.message ?: e.message}"), e) }
 
     override fun list(path: String) = plainly {
         share().list(full(path)).filter { it.fileName != "." && it.fileName != ".." }.map {
@@ -89,14 +90,14 @@ class SmbSource(private val config: SourceConfig, private val password: String, 
             val from = block * BLOCK
             val data = ByteArray(minOf(BLOCK.toLong(), size - from).toInt())
             var n = 0
-            while (n < data.size) { val k = file.read(data, from + n, n, data.size - n); if (k <= 0) throw IOException("连接中断"); n += k }
+            while (n < data.size) { val k = file.read(data, from + n, n, data.size - n); if (k <= 0) throw IOException(t("连接中断", "The connection broke off")); n += k }
             return data
         }
 
         override fun length() = size
         override fun seek(offset: Long, whence: Int): Long {
             val to = when (whence) { 0 -> offset; 1 -> position + offset; else -> size + offset }
-            if (to < 0) throw IOException("位置无效")
+            if (to < 0) throw IOException(t("位置无效", "Invalid position"))
             position = to
             return to
         }

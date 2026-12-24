@@ -1,7 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Key and passwords live outside the repository; native/package.sh makes them once.
+val signing = File(System.getenv("OP_TOOLS_WIN") ?: "F:/oldplayer-tools", "signing/signing.properties")
 
 android {
     namespace = "com.oldplayer.app"
@@ -13,9 +18,19 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // some libraries bring more than FFmpeg was built for
+    }
+    if (signing.exists()) {
+        val p = Properties().apply { signing.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = File(signing.parentFile, p.getProperty("file"))
+            storePassword = p.getProperty("password"); keyAlias = p.getProperty("alias"); keyPassword = p.getProperty("password")
+        }
+        buildTypes { release { signingConfig = signingConfigs["release"] } }
     }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].assets.directories += "../../shared"
+    androidResources { ignoreAssetsPatterns += "!testdata" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {

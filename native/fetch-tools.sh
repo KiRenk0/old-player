@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Downloads the pinned toolchain into $OP_TOOLS. Safe to re-run: finished items are skipped.
 # Slow hosts are fetched in parallel ranges; every archive is checked against a published checksum
-# except the FFmpeg source, which comes straight from ffmpeg.org over HTTPS.
+# except the FFmpeg source, which comes straight from ffmpeg.org over HTTPS, and libopenmpt, whose sum
+# below was taken from the first download from lib.openmpt.org.
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
 DL="$OP_TOOLS/download"
 mkdir -p "$DL"
 
 FFMPEG_VER=8.1.4
+OPENMPT=libopenmpt-0.8.11+release.makefile.tar.gz
+OPENMPT_SHA256=ae4066f3b1d2d1dd7989d6cefd94a01a3b4c4ef486a534e4bdb3a70eaad755ca
 NDK_REL=r28c
 CMAKE_VER=3.31.6
 DOTNET_VER=10.0.405
@@ -71,10 +74,12 @@ get "https://mirrors.tuna.tsinghua.edu.cn/msys2/distrib/x86_64/$MSYS" "$MSYS"
 get "$BTBN/checksums.sha256" btbn-checksums.sha256
 get_parallel "$BTBN/$BTBN_ZIP" "$BTBN_ZIP"
 get_parallel "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VER.tar.xz" "ffmpeg-$FFMPEG_VER.tar.xz"
+get "https://lib.openmpt.org/files/libopenmpt/src/$OPENMPT" "$OPENMPT"
 
 echo "== verify"
 (cd "$DL"
  echo "$MSYS_SHA256 *$MSYS" | sha256sum -c -
+ echo "$OPENMPT_SHA256 *$OPENMPT" | sha256sum -c -
  grep -F "$BTBN_ZIP" btbn-checksums.sha256 | sha256sum -c -
  echo "$(google_sha1 "android-ndk-$NDK_REL-windows.zip") *ndk.zip" | sha1sum -c -
  echo "$(google_sha1 "cmake-$CMAKE_VER-windows.zip") *cmake.zip" | sha1sum -c -)
@@ -86,6 +91,7 @@ unzip_top "$DL/$BTBN_ZIP" "$OP_TOOLS/ffmpeg-win"
 unzip_top "$DL/ndk.zip" "$OP_TOOLS/ndk"
 [ -d "$OP_TOOLS/msys64" ] || tar -xJf "$DL/$MSYS" -C "$OP_TOOLS"
 [ -d "$OP_TOOLS/ffmpeg-$FFMPEG_VER" ] || tar -xJf "$DL/ffmpeg-$FFMPEG_VER.tar.xz" -C "$OP_TOOLS"
+[ -d "$OP_TOOLS/openmpt/src" ] || { mkdir -p "$OP_TOOLS/openmpt/src" && tar -xzf "$DL/$OPENMPT" -C "$OP_TOOLS/openmpt/src" --strip-components=1; }
 
 echo "== samples FFmpeg cannot encode, from its own regression suite"
 mkdir -p "$OP_TOOLS/samples"

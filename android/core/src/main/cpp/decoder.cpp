@@ -30,8 +30,13 @@ std::string reason(int error) {
     return text;
 }
 
-void check(int r, const char* what) {
-    if (r < 0) throw Failure{std::string(what) + "：" + reason(r)};
+// Both languages, a line each; DecoderException picks one.
+Failure failure(int r, const char* zh, const char* en) {
+    return {std::string(zh) + "：" + reason(r) + "\n" + en + ": " + reason(r)};
+}
+
+void check(int r, const char* zh, const char* en) {
+    if (r < 0) throw failure(r, zh, en);
 }
 
 JNIEnv* env() {
@@ -129,7 +134,7 @@ public:
         auto ts = static_cast<int64_t>(target / av_q2d(st_->time_base));
         auto r = avformat_seek_file(fmt_, st_->index, INT64_MIN, ts, ts, 0);
         if (r < 0) r = av_seek_frame(fmt_, st_->index, ts, AVSEEK_FLAG_BACKWARD | AVSEEK_FLAG_ANY);
-        check(r, "无法跳转");
+        check(r, "无法跳转", "Cannot seek");
         avcodec_flush_buffers(codec_);
         swr_free(&swr_);
         at_ = left_ = 0;
@@ -192,18 +197,18 @@ private:
         fmt_ = avformat_alloc_context();
         fmt_->pb = io_;
         fmt_->flags |= AVFMT_FLAG_CUSTOM_IO;
-        check(avformat_open_input(&fmt_, name_.c_str(), nullptr, nullptr), "无法打开文件");
-        check(avformat_find_stream_info(fmt_, nullptr), "无法读取流信息");
+        check(avformat_open_input(&fmt_, name_.c_str(), nullptr, nullptr), "无法打开文件", "Cannot open the file");
+        check(avformat_find_stream_info(fmt_, nullptr), "无法读取流信息", "Cannot read the stream information");
         const AVCodec* decoder = nullptr;
         auto index = av_find_best_stream(fmt_, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
-        check(index, "没有可播放的音轨");
+        check(index, "没有可播放的音轨", "There is no audio track to play");
         st_ = fmt_->streams[index];
         for (unsigned i = 0; i < fmt_->nb_streams; i++) if (int(i) != index) fmt_->streams[i]->discard = AVDISCARD_ALL;
         codec_ = avcodec_alloc_context3(decoder);
-        check(avcodec_parameters_to_context(codec_, st_->codecpar), "解码参数无效");
+        check(avcodec_parameters_to_context(codec_, st_->codecpar), "解码参数无效", "Invalid decoder parameters");
         // Needed for the decoder to trim encoder delay and padding, which is what makes MP3/AAC gapless.
         codec_->pkt_timebase = st_->time_base;
-        check(avcodec_open2(codec_, decoder, nullptr), "解码器打开失败");
+        check(avcodec_open2(codec_, decoder, nullptr), "解码器打开失败", "Cannot open the decoder");
         packet_ = av_packet_alloc();
         frame_ = av_frame_alloc();
         inputEof_ = codecEof_ = false;
@@ -237,7 +242,7 @@ private:
             }
             if (r == AVERROR_EOF) { codecEof_ = true; continue; }
             if (r != AVERROR(EAGAIN)) {
-                if (++damage_ > 500) throw Failure{"文件损坏：" + reason(r)};
+                if (++damage_ > 500) throw failure(r, "文件损坏", "The file is damaged");
                 continue;
             }
             if (inputEof_) { codecEof_ = true; continue; }
@@ -281,7 +286,7 @@ private:
             if (r >= 0) r = swr_init(swr_);
             av_channel_layout_uninit(&in);
             av_channel_layout_uninit(&out);
-            check(r, "重采样初始化失败");
+            check(r, "重采样初始化失败", "Cannot start the resampler");
             inRate_ = f->sample_rate;
             inFormat_ = f->format;
             av_channel_layout_copy(&inLayout_, &f->ch_layout);
@@ -310,7 +315,7 @@ private:
         if (pending_.size() < size_t(capacity) * outChannels) pending_.resize(size_t(capacity) * outChannels);
         uint8_t* out[] = {reinterpret_cast<uint8_t*>(pending_.data())};
         auto got = swr_convert(swr_, out, capacity, in, frames);
-        check(got, "重采样失败");
+        check(got, "重采样失败", "Resampling failed");
         at_ = 0;
         left_ = got * outChannels;
         return got > 0;

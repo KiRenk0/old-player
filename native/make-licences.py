@@ -45,7 +45,7 @@ PARTS = [
     ("NAudio 2.2.1", "Windows", "MIT", "Mark Heath", "https://github.com/naudio/NAudio"),
     ("OpenTK 4.9.4, GLWpfControl 4.3.6", "Windows", "MIT", "Stefanos Apostolopoulos, Team OpenTK", "https://github.com/opentk"),
     ("GLFW 3.4", "Windows", "zlib/libpng", "Marcus Geelnard, Camilla Löwy", "https://www.glfw.org"),
-    ("SQLitePCLRaw 2.1.11", "Windows", "Apache 2.0", "SourceGear, LLC", "https://github.com/ericsink/SQLitePCL.raw"),
+    ("SQLitePCLRaw 3.0.5", "Windows", "Apache 2.0", "SourceGear, LLC", "https://github.com/ericsink/SQLitePCL.raw"),
     ("SQLite", "Windows", "public domain", "D. Richard Hipp and others", "https://sqlite.org"),
     ("TagLibSharp 2.3.0", "Windows", "LGPL 2.1", "Brian Nickel and other contributors", "https://github.com/mono/taglib-sharp"),
 ]

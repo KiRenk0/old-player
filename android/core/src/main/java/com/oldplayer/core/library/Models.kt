@@ -1,5 +1,6 @@
 package com.oldplayer.core.library
 
+import com.oldplayer.core.t
 import com.oldplayer.core.audio.ReplayGain
 
 /**
@@ -17,8 +18,8 @@ data class Track(
     val isNetwork get() = uri.startsWith("src://")
     val isCue get() = cueStartMs > 0 || cueEndMs != null
     val displayTitle get() = title.ifEmpty { nameOf(uri).substringBeforeLast('.') }
-    val displayArtist get() = artist.ifEmpty { "未知艺术家" }
-    val displayAlbum get() = album.ifEmpty { "未知专辑" }
+    val displayArtist get() = artist.ifEmpty { t("未知艺术家", "Unknown artist") }
+    val displayAlbum get() = album.ifEmpty { t("未知专辑", "Unknown album") }
     val groupArtist get() = albumArtist.ifEmpty { displayArtist }
     /** Without an album artist, songs of one album in one folder belong together even when the singers differ. */
     val albumKey get() = (if (albumArtist.isNotEmpty() || album.isEmpty()) albumArtist else folderOf(uri)) + '\u001f' + displayAlbum
@@ -45,6 +46,8 @@ object AudioFiles {
         "mp3", "mp2", "mp1", "aac", "m4a", "m4b", "mp4", "alac", "flac", "wav", "w64", "rf64", "aif", "aiff", "aifc", "au", "snd", "caf",
         "ogg", "oga", "opus", "spx", "wma", "asf", "ape", "wv", "tta", "tak", "mpc", "mp+", "mpp", "dsf", "dff", "dts", "dtshd", "ac3",
         "eac3", "ec3", "thd", "mlp", "amr", "awb", "3gp", "ra", "rm", "mka", "webm", "shn", "voc", "gsm", "at3", "oma", "aa3",
+        // Tracker music, played by libopenmpt.
+        "mod", "xm", "it", "s3m", "mptm", "stm", "mtm", "med", "okt", "mo3", "umx", "ult", "far", "mdl", "dbm", "amf", "ptm", "psm", "669",
     )
     fun isAudio(name: String) = name.substringAfterLast('.', "").lowercase() in extensions
 }

@@ -24,6 +24,35 @@ for abi in "${ABIS[@]}"; do
     *) echo "unknown ABI $abi" >&2; exit 2 ;;
   esac
 
+  # Tracker music (MOD, XM, S3M, IT ...): libopenmpt goes into libavformat as a static library.
+  mod="$OP_TOOLS/build-openmpt/$abi"
+  if [ ! -f "$mod/libopenmpt.a" ]; then
+    echo "=== $abi: libopenmpt"
+    mkdir -p "$mod"
+    flags="--target=$triple$API -O2 -fPIC -fvisibility=hidden -DLIBOPENMPT_BUILD -DMPT_WITH_MINIMP3 -DMPT_WITH_STBVORBIS -DMPT_WITH_ZLIB -I. -Isrc -Icommon -Iinclude"
+    (cd "$OP_TOOLS/openmpt/src"
+      { echo include/minimp3/minimp3.c; echo include/stb_vorbis/stb_vorbis.c; grep -oE '(common|libopenmpt|soundlib|sounddsp)/[A-Za-z0-9_/]+\.cpp' build/android_ndk/Android.mk | sort -u; } |
+        FLAGS="$flags" BIN="$NDK_BIN" MOD="$mod" xargs -P "${JOBS:-4}" -I{} sh -c '
+          o="$MOD/$(echo {} | tr / _).o"
+          case {} in *.c) "$BIN/clang.exe" $FLAGS -std=c23 -w -c {} -o "$o" ;; *) "$BIN/clang++.exe" $FLAGS -std=c++23 -fexceptions -frtti -w -c {} -o "$o" ;; esac') || exit 1
+    "$NDK_BIN/llvm-ar.exe" rcs "$mod/libopenmpt.a" "$mod"/*.o
+    rm -f "$mod"/*.o
+  fi
+  # FFmpeg only finds the library through pkg-config, which answers these few questions.
+  cat > "$mod/pkg-config" <<END
+#!/bin/sh
+case "\$*" in
+  --version) echo 1.0; exit 0 ;;
+  *libopenmpt*) ;;
+  *) exit 1 ;;
+esac
+case "\$1" in
+  --cflags) echo "-I$OP_TOOLS/openmpt/src" ;;
+  --libs) echo "-L$mod -lopenmpt -lc++_static -lc++abi -lz -lm" ;;
+esac
+END
+  chmod +x "$mod/pkg-config"
+
   build="$OP_TOOLS/build-ffmpeg/$abi"
   rm -rf "$build"; mkdir -p "$build"; cd "$build"
   echo "=== $abi: configure"
@@ -44,12 +73,13 @@ for abi in "${ABIS[@]}"; do
     --disable-network --disable-encoders --disable-muxers --disable-bsfs \
     --disable-hwaccels --disable-vulkan --disable-mediacodec --disable-jni \
     --disable-protocols --enable-protocol=file \
-    --extra-ldflags="-Wl,-z,max-page-size=16384" \
+    --enable-libopenmpt --pkg-config="$mod/pkg-config" \
+    --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,--as-needed" \
     ${extra[@]+"${extra[@]}"} > configure.log 2>&1 || { tail -40 configure.log ffbuild/config.log; exit 1; }
   grep -E '^License|^Enabled decoders' configure.log || true
 
   echo "=== $abi: make"
-  make -j"$(nproc)" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -20 make.log; exit 1; }
+  make -j"${JOBS:-$(nproc)}" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -20 make.log; exit 1; }
   rm -rf "${OUT:?}/$abi"
   make install > install.log 2>&1
   ls -la "$OUT/$abi/lib/"*.so

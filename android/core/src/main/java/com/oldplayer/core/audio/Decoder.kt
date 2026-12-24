@@ -1,10 +1,12 @@
 package com.oldplayer.core.audio
 
 import android.os.ParcelFileDescriptor
+import com.oldplayer.core.Lang
 import java.io.Closeable
 import java.io.IOException
 
-class DecoderException(message: String) : IOException(message)
+/** Native messages come as two lines, Chinese and English. */
+class DecoderException(message: String) : IOException(message.split('\n', limit = 2).let { if (Lang.english) it.last() else it[0] })
 
 /** Seekable bytes for the decoder, for sources that are not files. Called from native code by name. */
 interface ByteSource : Closeable {

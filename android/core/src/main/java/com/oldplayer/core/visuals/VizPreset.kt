@@ -1,5 +1,6 @@
 package com.oldplayer.core.visuals
 
+import com.oldplayer.core.t
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.*
@@ -9,11 +10,11 @@ class VizLine(val a: FloatArray, val b: FloatArray, val ink: FloatArray)
 
 /** One entry of shared/viz-presets.json. A port of VizPreset.cs; the numbers are explained in the shaders. */
 class VizPreset(
-    val id: String, val group: String, val name: String, val kind: String, val back: FloatArray, val sink: Float, val look: FloatArray, val bars: FloatArray,
+    val id: String, private val zh: String, private val en: String, val kind: String, val back: FloatArray, val sink: Float, val look: FloatArray, val bars: FloatArray,
     val warpA: FloatArray, val warpB: FloatArray, val warpC: FloatArray, val fade: FloatArray, val place: FloatArray, val max: Boolean,
     val palette: Array<FloatArray>, val lines: List<VizLine>,
 ) {
-    val fullName get() = "$group：$name"
+    val fullName get() = t(zh, en)
     val barCount get() = bars[0].toInt()
 }
 
@@ -42,7 +43,7 @@ class VizBook(val alchemy: AlchemyBook, val presets: List<VizPreset>) {
                     List(casts.length()) { casts.getJSONArray(it).list(::line) }),
                 root.getJSONArray("presets").list { p ->
                     val palette = p.optJSONArray("palette")
-                    VizPreset(p.getString("id"), p.getString("group"), p.getString("name"), p.getString("kind"), color(p.optString("back", "#000000")),
+                    VizPreset(p.getString("id"), p.getString("group") + "：" + p.getString("name"), p.getString("groupEn") + ": " + p.getString("nameEn"), p.getString("kind"), color(p.optString("back", "#000000")),
                         p.optDouble("sink", 0.0).toFloat(), p.vector("look", 1.5f, 0.3f, 0.5f, 0f), p.vector("bars", 64f, 0.25f, 0f, 0f),
                         p.vector("warpA", 1f, 0f, 0f, 0f), p.vector("warpB", 0f, 1f, 0f, 1f), p.vector("warpC", 0f, 0f, 1f, 0f),
                         p.vector("fade", 0.95f, 0f, 0f, 0.002f), p.vector("place", 0f, 0f, 0f, 0f), p.optBoolean("max"),

@@ -1,5 +1,6 @@
 package com.oldplayer.core.sources
 
+import com.oldplayer.core.t
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -83,7 +84,7 @@ class SourceBook(context: Context, private val settings: Settings) {
     }
 
     fun source(id: String): MediaSource = synchronized(open) {
-        open.getOrPut(id) { (all.firstOrNull { it.id == id } ?: throw DecoderException("这个网络曲库已被移除")).let { create(it, Secrets.show(it.secret)) } }
+        open.getOrPut(id) { (all.firstOrNull { it.id == id } ?: throw DecoderException(t("这个网络曲库已被移除", "This network library has been removed"))).let { create(it, Secrets.show(it.secret)) } }
     }
 
     fun decoder(uri: String, cancelled: AtomicBoolean = AtomicBoolean()): Decoder {

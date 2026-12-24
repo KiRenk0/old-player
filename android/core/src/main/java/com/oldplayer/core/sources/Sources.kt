@@ -1,5 +1,6 @@
 package com.oldplayer.core.sources
 
+import com.oldplayer.core.t
 import com.oldplayer.core.audio.ByteSource
 import com.oldplayer.core.audio.Decoder
 import com.oldplayer.core.audio.DecoderException
@@ -111,7 +112,7 @@ abstract class FolderSource(final override val id: String, private val read: Tag
 
 class WebDavSource(config: SourceConfig, password: String, private val cache: File?, read: TagReader = TAGS) : FolderSource(config.id, read) {
     private val http: OkHttpClient = Net.client()
-    private val root: HttpUrl = (config.address.trim().trimEnd('/') + "/").toHttpUrlOrNull() ?: throw RefusedException("地址要以 http:// 或 https:// 开头")
+    private val root: HttpUrl = (config.address.trim().trimEnd('/') + "/").toHttpUrlOrNull() ?: throw RefusedException(t("地址要以 http:// 或 https:// 开头", "The address must start with http:// or https://"))
     private val rootParts = root.pathSegments.filter { it.isNotEmpty() }
     private val login = if (config.user.isEmpty()) null else Credentials.basic(config.user, password, Charsets.UTF_8)
 
@@ -126,8 +127,8 @@ class WebDavSource(config: SourceConfig, password: String, private val cache: Fi
         val ask = "<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/><getlastmodified/></prop></propfind>"
         val doc = http.newCall(request(path, true).header("Depth", "1").method("PROPFIND", ask.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()).execute().use { r ->
             Net.check(r)
-            if (r.code != 207) throw RefusedException("这个地址不提供 WebDAV 服务")
-            try { parser().parse(r.body.byteStream()) } catch (_: org.xml.sax.SAXException) { throw RefusedException("这个地址返回的不是 WebDAV 内容，请检查类型和地址") }
+            if (r.code != 207) throw RefusedException(t("这个地址不提供 WebDAV 服务", "This address does not offer WebDAV"))
+            try { parser().parse(r.body.byteStream()) } catch (_: org.xml.sax.SAXException) { throw RefusedException(t("这个地址返回的不是 WebDAV 内容，请检查类型和地址", "What this address returns is not WebDAV. Check kind and address")) }
         }
         val items = doc.getElementsByTagNameNS("DAV:", "response")
         return (0 until items.length).mapNotNull { i ->
@@ -158,7 +159,7 @@ class WebDavSource(config: SourceConfig, password: String, private val cache: Fi
 class SubsonicSource(private val config: SourceConfig, private val password: String, private val cache: File?) : MediaSource {
     override val id get() = config.id
     private val http = Net.client()
-    private val root = (config.address.trim().trimEnd('/') + "/rest/").toHttpUrlOrNull() ?: throw RefusedException("地址要以 http:// 或 https:// 开头")
+    private val root = (config.address.trim().trimEnd('/') + "/rest/").toHttpUrlOrNull() ?: throw RefusedException(t("地址要以 http:// 或 https:// 开头", "The address must start with http:// or https://"))
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 
@@ -173,8 +174,8 @@ class SubsonicSource(private val config: SourceConfig, private val password: Str
 
     private fun call(method: String, vararg args: Pair<String, String>): JSONObject = http.newCall(request(method, *args).build()).execute().use { r ->
         Net.check(r)
-        val answer = try { JSONObject(r.body.string()).getJSONObject("subsonic-response") } catch (_: JSONException) { throw RefusedException("这个地址返回的不是音乐服务的内容，请检查类型和地址") }
-        if (answer.optString("status") != "ok") throw RefusedException("服务器返回错误：${answer.optJSONObject("error")?.optString("message") ?: "未知"}")
+        val answer = try { JSONObject(r.body.string()).getJSONObject("subsonic-response") } catch (_: JSONException) { throw RefusedException(t("这个地址返回的不是音乐服务的内容，请检查类型和地址", "What this address returns is not from a music service. Check kind and address")) }
+        if (answer.optString("status") != "ok") throw RefusedException(t("服务器返回错误：", "The server returned an error: ") + (answer.optJSONObject("error")?.optString("message") ?: t("未知", "unknown")))
         answer
     }
 

@@ -1,5 +1,6 @@
 package com.oldplayer.core.library
 
+import com.oldplayer.core.t
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -19,7 +20,7 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
     fun open(uri: String, cancelled: AtomicBoolean = AtomicBoolean()): Decoder {
         if (uri.startsWith("src://")) return sources.decoder(uri, cancelled)
         val file = try { descriptor(uri, "r") } catch (_: SecurityException) { null } catch (_: FileNotFoundException) { null }
-        return Decoder(file ?: throw DecoderException("文件已不存在，或没有权限读取"), Track.nameOf(uri))
+        return Decoder(file ?: throw DecoderException(t("文件已不存在，或没有权限读取", "The file is gone, or may not be read")), Track.nameOf(uri))
     }
 
     fun descriptor(uri: String, mode: String): ParcelFileDescriptor? =

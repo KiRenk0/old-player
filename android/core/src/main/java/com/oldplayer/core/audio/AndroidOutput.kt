@@ -1,5 +1,6 @@
 package com.oldplayer.core.audio
 
+import com.oldplayer.core.t
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -53,20 +54,20 @@ class AndroidOutput(private val audio: AudioManager, private val request: Output
         val mask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else (1 shl channels) - 1 shl 2
         val frameBytes = channels * when (encoding) { AudioFormat.ENCODING_PCM_16BIT -> 2; AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3; else -> 4 }
         val least = AudioTrack.getMinBufferSize(rate, mask, encoding)
-        if (least <= 0) throw IOException("设备不支持 ${rate / 1000.0} kHz")
+        if (least <= 0) throw IOException(t("设备不支持 ${rate / 1000.0} kHz", "The device does not support ${rate / 1000.0} kHz"))
         track = AudioTrack.Builder()
             .setAudioAttributes(ATTRIBUTES)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(encoding).build())
             .setBufferSizeInBytes(max(least * 2, rate * frameBytes / 4)) // a quarter of a second
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        if (track.state != AudioTrack.STATE_INITIALIZED) { track.release(); throw IOException("无法打开音频设备") }
+        if (track.state != AudioTrack.STATE_INITIALIZED) { track.release(); throw IOException(t("无法打开音频设备", "Cannot open the audio device")) }
         usb?.let { track.preferredDevice = it }
         description = when {
-            exact -> "USB 比特完美 · ${khz(rate)} / ${if (encoding == AudioFormat.ENCODING_PCM_16BIT) 16 else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) 24 else 32} bit"
-            request.mode == OutputMode.BitPerfect -> "系统混音 · ${khz(rate)}（没有可用的 USB 比特完美设备）"
-            request.mode == OutputMode.Source -> "跟随歌曲 · ${khz(rate)}"
-            else -> "系统混音 · ${khz(rate)}"
+            exact -> t("USB 比特完美", "USB bit-perfect") + " · ${khz(rate)} / ${if (encoding == AudioFormat.ENCODING_PCM_16BIT) 16 else if (encoding == AudioFormat.ENCODING_PCM_24BIT_PACKED) 24 else 32} bit"
+            request.mode == OutputMode.BitPerfect -> t("系统混音 · ${khz(rate)}（没有可用的 USB 比特完美设备）", "System mixer · ${khz(rate)} (no USB device for bit-perfect output)")
+            request.mode == OutputMode.Source -> t("跟随歌曲 · ${khz(rate)}", "Song's rate · ${khz(rate)}")
+            else -> t("系统混音 · ${khz(rate)}", "System mixer · ${khz(rate)}")
         }
         feeder = thread(name = "audio-out", isDaemon = true) { feed() }
     }
@@ -107,7 +108,7 @@ class AndroidOutput(private val audio: AudioManager, private val request: Output
             while (done < total && !closed) {
                 val n = if (bytes != null) track.write(bytes, done, total - done, AudioTrack.WRITE_BLOCKING) else track.write(buffer, done, total - done, AudioTrack.WRITE_BLOCKING)
                 if (n < 0) {
-                    if (!closed) broken(IOException(if (n == AudioTrack.ERROR_DEAD_OBJECT) "音频设备已断开" else "音频输出错误 $n"))
+                    if (!closed) broken(IOException(if (n == AudioTrack.ERROR_DEAD_OBJECT) t("音频设备已断开", "The audio device was disconnected") else t("音频输出错误 $n", "Audio output error $n")))
                     return
                 }
                 done += n

@@ -189,7 +189,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         recordListening()
         synchronized(lock) { askedFrom = null; lastOffered = null; _current.value = e }
         replace {
-            val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit("正在连接“${e.track.displayTitle}”…") }, 1, TimeUnit.SECONDS) else null
+            val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit(t("正在连接“${e.track.displayTitle}”…", "Connecting to “${e.track.displayTitle}”…")) }, 1, TimeUnit.SECONDS) else null
             try { engine.play(item(e)) } finally { slow?.cancel(false) }
             seeks.update { it + 1 }
         }
@@ -261,7 +261,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private fun failed(item: PlayItem?, e: Exception) {
         val entry = item?.tag as? QueueEntry
         val why = e.message ?: e.toString()
-        _messages.tryEmit(if (entry == null) why else "无法播放“${entry.track.displayTitle}”：$why")
+        _messages.tryEmit(if (entry == null) why else t("无法播放“${entry.track.displayTitle}”：$why", "Cannot play “${entry.track.displayTitle}”: $why"))
         // Only trouble with this one file moves on. A device problem would fail for every track, so stop there.
         if (e !is DecoderException && e !is IOException || engine.state != PlaybackState.Stopped) return
         val next = synchronized(lock) { if (++failures >= minOf(10, order.size)) null else neighbour(1, _repeat.value == RepeatMode.All) }

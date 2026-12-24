@@ -28,7 +28,7 @@
     <ProjectReference Include="..\OldPlayer.Core\OldPlayer.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\..\shared\**\*" Exclude="..\..\shared\*-testdata\**" LinkBase="shared" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\shared\**\*" Exclude="..\..\shared\testdata\**" LinkBase="shared" CopyToOutputDirectory="PreserveNewest" />
     <!-- native/copy-ffmpeg.sh puts the LGPL DLLs here -->
     <Content Include="..\ffmpeg\*" LinkBase="ffmpeg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
