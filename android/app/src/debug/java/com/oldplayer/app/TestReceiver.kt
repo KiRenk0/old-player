@@ -1,0 +1,94 @@
+package com.oldplayer.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.oldplayer.core.Music
+import com.oldplayer.core.audio.*
+import com.oldplayer.core.library.SongFiles
+import com.oldplayer.core.library.Track
+import java.io.File
+import java.security.MessageDigest
+import kotlin.concurrent.thread
+import kotlin.math.*
+
+/** Lets adb drive the app: am broadcast -n com.oldplayer.app/.TestReceiver --es do NAME --es arg TEXT. Answers go to files/test/NAME.txt. */
+class TestReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val music = Music.of(context)
+        val what = intent.getStringExtra("do") ?: return
+        val arg = intent.getStringExtra("arg") ?: ""
+        val answer = File(context.filesDir, "test").apply { mkdirs() }.resolve("$what.txt")
+        val pending = goAsync()
+        thread(name = "test-$what") {
+            answer.delete()
+            // Reading every sample takes longer than a broadcast may, so let go of it at once.
+            if (what == "decode") pending.finish()
+            val text = try { run(music, what, arg) } catch (e: Throwable) { "FAILED ${e.stackTraceToString()}" }
+            val part = File(answer.path + ".part")
+            part.writeText(text)
+            part.renameTo(answer)
+            if (what != "decode") pending.finish()
+        }
+    }
+
+    private fun run(music: Music, what: String, arg: String): String {
+        val player = music.player
+        when (what) {
+            "decode" -> return File(music.context.filesDir, "samples").walk().filter { it.isFile && it.extension != "lrc" }.sorted().joinToString("\n") { decode(music.files, it) }
+            "play" -> {
+                val all = File(music.context.filesDir, "samples")
+                player.playAll(arg.split(',').map { name ->
+                    val f = File(all, name)
+                    music.files.open(f.path).use { SongFiles.read(it, Track(uri = f.path), f.name) }
+                })
+            }
+            "library" -> music.tracks.value!!.let { t -> player.playAll(t.filter { arg in it.displayTitle || arg in it.uri }.take(20)) }
+            "output" -> player.apply(music.settings.engine.copy(output = OutputMode.valueOf(arg)))
+            "crossfade" -> player.apply(music.settings.engine.copy(crossfadeSeconds = arg.toDouble()))
+            "pause" -> player.pause()
+            "resume" -> player.play()
+            "next" -> player.next()
+            "stop" -> player.stop()
+            "seek" -> player.seek(arg.toDouble())
+            "scan" -> music.rescan(true)
+            "status" -> {}
+            else -> return "unknown"
+        }
+        if (what != "status") Thread.sleep(400)
+        val i = player.playing.value?.second
+        return "state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
+            .format(player.engine.position)
+    }
+
+    /** name|codec|rate|channels|bits|seconds|frames|loudness|md5 of the samples as integers|loudness after a jump to the middle|ms */
+    private fun decode(files: SongFiles, f: File): String = try {
+        val began = System.nanoTime()
+        files.open(f.path).use { d ->
+            val bytes = if (d.info.bitDepth in 1..16) 2 else 3
+            val scale = (1L shl (bytes * 8 - 1)).toDouble()
+            val buffer = FloatArray(8192 * d.outputChannels)
+            val packed = ByteArray(buffer.size * bytes)
+            val md5 = MessageDigest.getInstance("MD5")
+            var samples = 0L
+            var sum = 0.0
+            while (true) {
+                val n = d.read(buffer)
+                if (n <= 0) break
+                for (i in 0 until n) {
+                    sum += buffer[i] * buffer[i]
+                    val v = Math.round(buffer[i] * scale).coerceIn(-scale.toLong(), scale.toLong() - 1)
+                    for (b in 0 until bytes) packed[i * bytes + b] = (v shr (8 * b)).toByte()
+                }
+                md5.update(packed, 0, n * bytes)
+                samples += n
+            }
+            val ms = (System.nanoTime() - began) / 1_000_000
+            d.seek(d.info.seconds / 2)
+            val n = d.read(buffer)
+            val after = sqrt((0 until max(n, 0)).sumOf { (buffer[it] * buffer[it]).toDouble() } / max(n, 1))
+            listOf(f.name, d.info.codec, d.info.sampleRate, d.outputChannels, d.info.bitDepth, "%.3f".format(d.info.seconds), samples / d.outputChannels,
+                "%.4f".format(sqrt(sum / max(samples, 1))), md5.digest().joinToString("") { "%02x".format(it) }, "%.4f".format(after), ms).joinToString("|")
+        }
+    } catch (e: Exception) { "${f.name}|FAILED|${e.message}" }
+}
