@@ -141,18 +141,12 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         order.getOrNull(i) ?: if (wrap) order[(i + order.size) % order.size] else null
     }
 
-    // The engine opens the following track ahead of time, and may ask again after a bad file, so remember how far it got.
-    private var askedFrom: QueueEntry? = null
-    private var lastOffered: QueueEntry? = null
-
-    private fun nextItem(): PlayItem? = synchronized(lock) {
-        val now = _current.value
-        if (_repeat.value == RepeatMode.One && now != null) return item(now)
-        val from = (if (askedFrom === now && lastOffered != null && lastOffered !== now && lastOffered in order) lastOffered else now) ?: return null
+    private fun nextItem(after: PlayItem): PlayItem? = synchronized(lock) {
+        val before = after.tag as QueueEntry
+        if (_repeat.value == RepeatMode.One) return item(before)
+        val from = (if (before in order) before else _current.value) ?: return null
         var i = order.indexOf(from) + 1
         if (i >= order.size) { if (_repeat.value != RepeatMode.All) return null; i = 0 }
-        askedFrom = now
-        lastOffered = order[i]
         item(order[i])
     }
 
@@ -187,7 +181,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
 
     private fun start(e: QueueEntry) {
         recordListening()
-        synchronized(lock) { askedFrom = null; lastOffered = null; _current.value = e }
+        _current.value = e
         replace {
             val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit(t("正在连接“${e.track.displayTitle}”…", "Connecting to “${e.track.displayTitle}”…")) }, 1, TimeUnit.SECONDS) else null
             try { engine.play(item(e)) } finally { slow?.cancel(false) }
@@ -229,8 +223,6 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         recordListening()
         synchronized(lock) {
             _current.value = e
-            askedFrom = null
-            lastOffered = null
             failures = 0
             listeningTo = e.track
             listenedMs = 0

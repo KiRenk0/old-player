@@ -55,7 +55,7 @@ class EngineTest {
 
     private fun run(settings: EngineSettings, first: PlayItem, vararg others: PlayItem) {
         val rest = others.toMutableList()
-        engine = PlaybackEngine({ rest.removeFirstOrNull() }) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }
+        engine = PlaybackEngine({ _ -> rest.removeFirstOrNull() }) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }
         engine.onFinished = { finished = true }
         engine.onFailed = { i, _ -> failures.add(i?.tag) }
         engine.onItemStarted = { i, _ -> started.add(i.tag) }

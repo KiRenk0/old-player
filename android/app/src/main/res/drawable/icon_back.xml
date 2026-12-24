@@ -1,0 +1,29 @@
+<!-- A blue glass ball in a steel ring, like the icon of the Windows version. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0H108V108H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="14" android:endX="0" android:endY="94" android:startColor="#E1E8F0" android:endColor="#3C4858" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,20.5A33.5,33.5 0,1 1,53.9 20.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="20" android:endX="0" android:endY="88" android:startColor="#141A24" android:endColor="#8CA0B4" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,23A31,31 0,1 1,53.9 23Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="23" android:endX="0" android:endY="85">
+                <item android:offset="0" android:color="#60A0E6" />
+                <item android:offset="0.499" android:color="#1446A0" />
+                <item android:offset="0.5" android:color="#0A3078" />
+                <item android:offset="1" android:color="#2A9AE0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,23A31,31 0,1 1,53.9 23Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54" android:centerY="86" android:gradientRadius="26" android:startColor="#D06EE6FF" android:endColor="#006EE6FF" />
+        </aapt:attr>
+    </path>
+</vector>

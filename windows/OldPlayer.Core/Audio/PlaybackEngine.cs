@@ -57,7 +57,7 @@ public sealed class PlaybackEngine : IDisposable
     private readonly Lock _control = new();   // serialises Play/Seek/Stop/settings
     private readonly Lock _ringLock = new();  // guards ring indices and segments; held only briefly
     private readonly AutoResetEvent _wake = new(false);
-    private readonly Func<PlayItem?> _next;
+    private readonly Func<PlayItem, PlayItem?> _next;
 
     private EngineSettings _settings = new();
     private IOutput? _output;
@@ -84,7 +84,8 @@ public sealed class PlaybackEngine : IDisposable
     private readonly Func<OutputRequest, FillBuffer, IOutput> _createOutput;
 
     /// <param name="createOutput">Tests pass a stand-in for the sound card.</param>
-    public PlaybackEngine(Func<PlayItem?> next, Func<OutputRequest, FillBuffer, IOutput>? createOutput = null) =>
+    /// <param name="next">Told after which item the new one will be heard. Items are asked for well before they are heard, short ones several at a time.</param>
+    public PlaybackEngine(Func<PlayItem, PlayItem?> next, Func<OutputRequest, FillBuffer, IOutput>? createOutput = null) =>
         (_next, _createOutput) = (next, createOutput ?? OutputFactory.Create);
 
     public AudioTap Tap { get; } = new();
@@ -314,7 +315,7 @@ public sealed class PlaybackEngine : IDisposable
                 if (!nextAsked && remaining < Math.Max(fade, 0) + rate * 5L)
                 {
                     nextAsked = true;
-                    next = OpenNext(ref failing);
+                    next = OpenNext(current.Item, ref failing);
                     failing = current.Item;
                 }
 
@@ -360,7 +361,7 @@ public sealed class PlaybackEngine : IDisposable
                 }
 
                 // End of this item.
-                if (!nextAsked) next = OpenNext(ref failing);
+                if (!nextAsked) next = OpenNext(current.Item, ref failing);
                 if (next is null) break;
                 if (!Compatible(next))
                 {
@@ -389,13 +390,13 @@ public sealed class PlaybackEngine : IDisposable
     }
 
     /// <summary>Skips items that will not open, reporting each one, so a bad file never stops the queue.</summary>
-    private Voice? OpenNext(ref PlayItem? failing)
+    private Voice? OpenNext(PlayItem after, ref PlayItem? failing)
     {
         for (var attempts = 0; attempts < 50 && !_stopThread; attempts++)
         {
-            var item = _next();
+            var item = _next(after);
             if (item is null) return null;
-            failing = item;
+            failing = after = item;
             try
             {
                 var voice = OpenVoice(item);

@@ -3,6 +3,7 @@ package com.oldplayer.app
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.oldplayer.app.ui.*
 import com.oldplayer.core.Music
 import com.oldplayer.core.audio.*
 import com.oldplayer.core.library.SongFiles
@@ -52,6 +53,17 @@ class TestReceiver : BroadcastReceiver() {
             "stop" -> player.stop()
             "seek" -> player.seek(arg.toDouble())
             "scan" -> music.rescan(true)
+            "skin" -> screen(music) { wear(Skin.entries.first { it.id == arg }) }
+            "viz" -> screen(music) { show(book.presets.first { it.id == arg }) }
+            "lang" -> screen(music) { speak(arg) }
+            "window" -> screen(music) {
+                windows.clear()
+                val songs = tracks.filter { !it.isNetwork }.take(5)
+                when (arg) {
+                    "settings" -> openSettings(); "eq" -> windows.add(Window.Equalizer); "source" -> windows.add(Window.AddSource)
+                    "licences" -> windows.add(Window.Licences); "tag" -> windows.add(Window.Tags(songs.take(1))); "tags" -> windows.add(Window.Tags(songs)); "rename" -> windows.add(Window.Rename(songs))
+                }
+            }
             "status" -> {}
             else -> return "unknown"
         }
@@ -60,6 +72,8 @@ class TestReceiver : BroadcastReceiver() {
         return "state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
             .format(player.engine.position)
     }
+
+    private fun screen(music: Music, change: Ui.() -> Unit) = android.os.Handler(android.os.Looper.getMainLooper()).post { Ui.of(music.context).change() }
 
     /** name|codec|rate|channels|bits|seconds|frames|loudness|md5 of the samples as integers|loudness after a jump to the middle|ms */
     private fun decode(files: SongFiles, f: File): String = try {

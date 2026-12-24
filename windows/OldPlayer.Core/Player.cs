@@ -31,10 +31,10 @@ public sealed class Player : IDisposable
 
     private readonly Stopwatch _listening = new();
 
-    public Player(LibraryDb library)
+    public Player(LibraryDb library, Func<OutputRequest, FillBuffer, IOutput>? createOutput = null)
     {
         Library = library;
-        Engine = new PlaybackEngine(NextItem);
+        Engine = new PlaybackEngine(NextItem, createOutput);
         Engine.ItemStarted += OnItemStarted;
         Engine.StateChanged += OnStateChanged;
         Engine.Finished += () => { RecordListening(); };
@@ -192,16 +192,13 @@ public sealed class Player : IDisposable
         return wrap ? _order[(i + _order.Count) % _order.Count] : null;
     }
 
-    // The engine opens the following track ahead of time, and may ask again after a bad file, so remember how far it got.
-    private QueueEntry? _askedFrom, _lastOffered;
-
-    private PlayItem? NextItem()
+    private PlayItem? NextItem(PlayItem after)
     {
         lock (_lock)
         {
-            if (_repeat == RepeatMode.One && _current != null) return ToItem(_current);
-            var from = _askedFrom == _current && _lastOffered != null && _lastOffered != _current && _order.Contains(_lastOffered)
-                ? _lastOffered : _current;
+            var before = (QueueEntry)after.Tag;
+            if (_repeat == RepeatMode.One) return ToItem(before);
+            var from = _order.Contains(before) ? before : _current;
             if (from is null) return null;
             var i = _order.IndexOf(from) + 1;
             if (i >= _order.Count)
@@ -209,7 +206,6 @@ public sealed class Player : IDisposable
                 if (_repeat != RepeatMode.All) return null;
                 i = 0;
             }
-            (_askedFrom, _lastOffered) = (_current, _order[i]);
             return ToItem(_order[i]);
         }
     }
@@ -266,7 +262,7 @@ public sealed class Player : IDisposable
     private void Start(QueueEntry e, TimeSpan from = default)
     {
         RecordListening();
-        lock (_lock) { _askedFrom = _lastOffered = null; SetCurrent(e); }
+        lock (_lock) SetCurrent(e);
         Replace(() =>
         {
             using var slow = new Timer(_ => Error?.Invoke(Tr($"正在连接“{e.Track.DisplayTitle}”…", $"Connecting to “{e.Track.DisplayTitle}”…")), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
@@ -341,7 +337,6 @@ public sealed class Player : IDisposable
         lock (_lock)
         {
             SetCurrent(e);
-            _askedFrom = _lastOffered = null;
             _failures = 0;
         }
         _listeningTo = e.Track;

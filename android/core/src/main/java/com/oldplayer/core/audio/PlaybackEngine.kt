@@ -47,7 +47,8 @@ typealias OutputFactory = (request: OutputRequest, fill: (FloatArray, Int) -> Un
  * consecutive tracks join with no gap. Position and visuals follow what has actually been heard. A port of
  * windows/OldPlayer.Core/Audio/PlaybackEngine.cs; keep the two in step.
  */
-class PlaybackEngine(private val next: () -> PlayItem?, private val createOutput: OutputFactory) : Closeable {
+/** [next] is told after which item the new one will be heard. Items are asked for well before they are heard, short ones several at a time. */
+class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val createOutput: OutputFactory) : Closeable {
     private class Voice(val item: PlayItem, val source: PcmSource) : Closeable {
         var framesRead = 0L // output frames since the item's start
         var frameLimit = Long.MAX_VALUE
@@ -271,7 +272,7 @@ class PlaybackEngine(private val next: () -> PlayItem?, private val createOutput
 
                 if (!nextAsked && remaining < fade + rate * 5L) {
                     nextAsked = true
-                    next = openNext()
+                    next = openNext(current.item)
                 }
                 if (fadeTotal == 0L && fade > 0 && next != null && remaining <= fade && compatible(next, o)) {
                     fadeTotal = max(1, min(fade, remaining))
@@ -311,7 +312,7 @@ class PlaybackEngine(private val next: () -> PlayItem?, private val createOutput
                 }
 
                 // End of this item.
-                if (!nextAsked) next = openNext()
+                if (!nextAsked) next = openNext(current.item)
                 val coming = next ?: break
                 if (!compatible(coming, o)) {
                     synchronized(ringLock) { reopenWith = coming.item }
@@ -336,10 +337,12 @@ class PlaybackEngine(private val next: () -> PlayItem?, private val createOutput
     }
 
     /** Skips items that will not open, reporting each one, so a bad file never stops the queue. */
-    private fun openNext(): Voice? {
+    private fun openNext(after: PlayItem): Voice? {
+        var last = after
         repeat(50) {
             if (stopping) return null
-            val item = next() ?: return null
+            val item = next(last) ?: return null
+            last = item
             try {
                 val voice = Voice(item, item.open())
                 if (compatible(voice, output!!)) prepare(voice, 0.0)

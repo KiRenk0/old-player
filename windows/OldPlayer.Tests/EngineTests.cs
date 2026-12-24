@@ -60,7 +60,7 @@ public class EngineTests
         var heard = new List<float>();
         var started = new List<string>();
         using var done = new ManualResetEventSlim();
-        using var engine = new PlaybackEngine(() => queue.TryDequeue(out var i) ? i : null, (r, f) => new FakeOutput(r, f, heard));
+        using var engine = new PlaybackEngine(_ => queue.TryDequeue(out var i) ? i : null, (r, f) => new FakeOutput(r, f, heard));
         engine.Apply(settings);
         engine.ItemStarted += (i, _) => { lock (started) started.Add((string)i.Tag); };
         engine.Finished += done.Set;
@@ -70,6 +70,28 @@ public class EngineTests
     }
 
     private static int FirstSound(float[] a) => Array.FindIndex(a, v => v != 0) / 2 * 2;
+
+    /// <summary>Four-second songs fit into the buffer whole, so the engine asks for the next but one before the next is heard.</summary>
+    [Fact]
+    public async Task Short_songs_play_once_each_and_in_order()
+    {
+        using var db = new LibraryDb(":memory:");
+        var heard = new List<float>();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, heard));
+        var started = new List<string>();
+        var done = new TaskCompletionSource();
+        player.TrackChanged += t => { lock (started) started.Add(Path.GetFileName(t.Uri)); };
+        player.Engine.Finished += () => done.TrySetResult();
+        string[] names = ["s.flac", "s.wv", "s.tta", "gap1.flac", "s.aiff", "s.w64"];
+        player.PlayAll(names.Select(n => new Track { Uri = Sample(n), Title = n }));
+        await Task.Delay(300);
+        player.Repeat = RepeatMode.All; // makes the engine throw away what it opened ahead and ask again
+        player.Repeat = RepeatMode.Off;
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await Task.Delay(300);
+        lock (started) Assert.Equal(names, started.Distinct());
+        lock (started) Assert.Equal(names.Length, started.Count);
+    }
 
     [Fact]
     public void Two_halves_play_as_one_unbroken_file()
