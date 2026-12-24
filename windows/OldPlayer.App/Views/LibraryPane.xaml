@@ -56,17 +56,6 @@
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource DimCell}" FontSize="11"/>
             </StackPanel>
         </DataTemplate>
-        <ContextMenu x:Key="SongMenu" Opened="OnMenuOpened">
-            <MenuItem Header="播放" Click="OnPlay"/>
-            <MenuItem Header="下一首播放" Click="OnPlayNext"/>
-            <MenuItem Header="加入播放队列" Click="OnEnqueue"/>
-            <MenuItem Header="添加到播放列表" x:Name="AddTo"/>
-            <Separator/>
-            <MenuItem Header="编辑标签…" Click="OnEditTags"/>
-            <MenuItem Header="批量重命名…" Click="OnRename"/>
-            <MenuItem Header="计算响度 (ReplayGain)" Click="OnMeasureGain"/>
-            <MenuItem Header="打开所在文件夹" Click="OnShowFile"/>
-        </ContextMenu>
     </UserControl.Resources>
 
     <Grid Background="{DynamicResource Pane.Back}" TextElement.Foreground="{DynamicResource Pane.Text}">
@@ -151,7 +140,7 @@
                 </ListBox>
 
                 <ListView x:Name="SongList" ItemsSource="{Binding Songs}" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
-                          ItemContainerStyle="{StaticResource SongRow}" AlternationCount="2" SelectionMode="Extended" ContextMenu="{StaticResource SongMenu}" MouseDoubleClick="OnSongDoubleClick" KeyDown="OnSongKey"
+                          ItemContainerStyle="{StaticResource SongRow}" AlternationCount="2" SelectionMode="Extended" ContextMenuOpening="OnSongMenu" MouseDoubleClick="OnSongDoubleClick" KeyDown="OnSongKey"
                           VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SizeChanged="OnSongListSize">
                     <ListView.View>
                         <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">

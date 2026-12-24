@@ -5,6 +5,7 @@
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Icons.xaml"/></ResourceDictionary.MergedDictionaries>
     <c:ShowIf x:Key="ShowIf"/>
     <c:Same x:Key="Same"/>
+    <c:SameId x:Key="SameId"/>
     <c:Is x:Key="Is"/>
     <c:Share x:Key="Share"/>
 

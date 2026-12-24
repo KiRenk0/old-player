@@ -257,7 +257,7 @@ public sealed class PlaybackEngine : IDisposable
     private void EnsureOutput(FFmpegDecoder decoder)
     {
         var wanted = new OutputRequest(_settings.Output, _settings.DeviceId, _settings.LatencyMs,
-            decoder.OutputRate, decoder.OutputChannels, decoder.Info.BitDepth, decoder.IsDop);
+            decoder.OutputRate, decoder.OutputChannels, decoder.Info.BitDepth, decoder.IsDop, _settings.BitPerfect);
         if (_output != null && _output.Satisfies(wanted)) return;
         CloseOutput();
         _output = _createOutput(wanted, FillDevice);
@@ -410,7 +410,7 @@ public sealed class PlaybackEngine : IDisposable
 
     private bool Compatible(Voice v) => _output!.Satisfies(new OutputRequest(_settings.Output, _settings.DeviceId,
         _settings.LatencyMs, v.Decoder.IsDop || _output.FollowsSource ? NativeRate(v.Decoder) : _output.SampleRate,
-        _output.FollowsSource ? v.Decoder.Info.Channels : _output.Channels, v.Decoder.Info.BitDepth, v.Decoder.IsDop));
+        _output.FollowsSource ? v.Decoder.Info.Channels : _output.Channels, v.Decoder.Info.BitDepth, v.Decoder.IsDop, _settings.BitPerfect));
 
     private static int NativeRate(FFmpegDecoder d) =>
         d.IsDop ? d.OutputRate : d.Info.IsDsd ? 176400 : d.Info.SampleRate;

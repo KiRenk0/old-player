@@ -399,8 +399,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand] private void RemoveQueueEntry(QueueEntry? e) { if (e != null) Player.RemoveFromQueue(e); }
     [RelayCommand] private void ShuffleAll() { Shuffle = true; if (_all.Count > 0) Player.PlayAll(_all, Random.Shared.Next(_all.Count)); }
 
-    [RelayCommand]
-    private async Task Rescan()
+    [RelayCommand] private Task Rescan() => ScanAsync(true);
+
+    /// <param name="byHand">The scan at start-up only speaks when something changed.</param>
+    public async Task ScanAsync(bool byHand)
     {
         if (IsScanning) { _scan?.Cancel(); return; }
         _scan = new CancellationTokenSource();
@@ -420,7 +422,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var remote = await ScanSourcesAsync(cancel);
             Reload();
             var failed = result.Failed.Count > 0 ? $"，{result.Failed.Count} 个文件无法读取" : "";
-            ShowMessage($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}");
+            if (result.Added + remote + result.Removed + result.Failed.Count > 0) ShowMessage($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}");
+            else if (byHand) ShowMessage("曲库已是最新");
         }
         catch (OperationCanceledException) { Reload(); }
         catch (Exception e) { Reload(); ShowMessage($"扫描中断：{e.Message}"); }
@@ -460,6 +463,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Library.AddToPlaylist(id, tracks.Select(t => t.Id));
         Refresh();
+    }
+
+    /// <summary>Shows a playlist again after its content changed.</summary>
+    public void ReopenPlaylist(long id)
+    {
+        Refresh();
+        OpenGroup = Playlists.FirstOrDefault(p => p.PlaylistId == id);
     }
 
     public void AfterTagEdit(IEnumerable<string> paths)

@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using System.IO;
 using System.IO.Pipes;
 using System.Windows;
@@ -42,7 +43,7 @@ public partial class App
         DesktopLyrics.Update(Model);
         Listen();
         if (files.Length > 0) _ = Model.OpenFilesAsync(files);
-        else if (Model.Settings.Folders.Count > 0) _ = Model.RescanCommand.ExecuteAsync(null);
+        else if (Model.Settings.Folders.Count > 0) _ = Model.ScanAsync(false);
     }
 
     /// <summary>--skin=ipod --viz=scope --page=now --section=Songs --do=next. Also reaches a player that is already running.</summary>
@@ -58,6 +59,17 @@ public partial class App
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
             case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Engine.Seek(TimeSpan.FromSeconds(at)); break;
 #if DEBUG
+            case "output": // kind[,part of the device name][,exact]
+                var want = parts[1].Split(',');
+                var kind = Enum.Parse<OutputKind>(want[0]);
+                model.ApplyEngine(model.Settings.Engine with
+                {
+                    Output = kind, BitPerfect = want.Contains("exact"),
+                    DeviceId = want.Length > 1 ? OutputFactory.ListDevices().First(d => d.Kind == kind && d.Name.Contains(want[1])).Id : null,
+                });
+                break;
+            case "desktop": model.Settings.DesktopLyrics = parts[1] == "on"; DesktopLyrics.Update(model); break;
+            case "pose": (Shell as IphoneWindow)?.Pose(parts[1]); (Shell as IpodWindow)?.Pose(parts[1]); break;
             case "dialog":
                 var songs = model.AllTracks.Where(t => !t.IsNetwork && !t.IsCue).Take(6).ToList();
                 System.Windows.Window dialog = parts[1] switch
@@ -89,6 +101,8 @@ public partial class App
         {
             "wmp10" => new Wmp10Window(),
             "wmp12" => new Wmp12Window(),
+            "iphone" => new IphoneWindow(),
+            "ipod" => new IpodWindow(),
             _ => new Wmp11Window(),
         };
         var old = Shell;
@@ -135,24 +149,41 @@ public partial class App
         catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>Receives on a pool thread, so a busy window never makes a second start give up; acts here, in order.</summary>
     private async void Listen()
     {
-        while (true)
+        var inbox = Channel.CreateUnbounded<List<string>>();
+        _ = Task.Run(async () =>
         {
-            var lines = new List<string>();
+            while (true)
+            {
+                var lines = new List<string>();
+                try
+                {
+                    await using var pipe = new NamedPipeServerStream(InstanceName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    await pipe.WaitForConnectionAsync();
+                    using var reader = new StreamReader(pipe);
+                    while (await reader.ReadLineAsync() is { } line) lines.Add(line);
+                }
+                catch (IOException) { await Task.Delay(500); continue; }
+                inbox.Writer.TryWrite(lines);
+            }
+        });
+        await foreach (var lines in inbox.Reader.ReadAllAsync())
+        {
             try
             {
-                await using var pipe = new NamedPipeServerStream(InstanceName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync();
-                using var reader = new StreamReader(pipe);
-                while (await reader.ReadLineAsync() is { } line) lines.Add(line);
+                foreach (var option in lines.Where(l => l.StartsWith("--"))) ApplyOption(option);
+                if (lines.Count == 0 || !lines[0].StartsWith("--do=")) ShowShell(); // remote control should not steal the focus
+                var files = lines.Where(l => !l.StartsWith("--")).ToList();
+                if (files.Count > 0) await Model!.OpenFilesAsync(files);
             }
-            catch (IOException) { await Task.Delay(500); continue; }
-            foreach (var option in lines.Where(l => l.StartsWith("--"))) ApplyOption(option);
-            if (lines.Count == 0 || !lines[0].StartsWith("--do=")) ShowShell(); // remote control should not steal the focus
-            var files = lines.Where(l => !l.StartsWith("--")).ToList();
-            if (files.Count > 0) await Model!.OpenFilesAsync(files);
+            catch (Exception e) // one bad request must not end the listening
+            {
+                Log(e);
+                Model?.ShowMessage($"出错了：{e.Message}");
+            }
         }
     }
 

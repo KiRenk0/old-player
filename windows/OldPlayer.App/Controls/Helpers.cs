@@ -68,6 +68,19 @@ public sealed class CoverImage : FrameworkElement
 
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
+    /// <summary>The empty sleeve as a picture, for places that need a bitmap.</summary>
+    public static ImageSource Blank { get; } = MakeBlank();
+
+    private static ImageSource MakeBlank()
+    {
+        var picture = new DrawingVisual();
+        using (var dc = picture.RenderOpen()) DrawBlank(dc, new Rect(0, 0, 256, 256));
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(picture);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
     private static void DrawBlank(DrawingContext dc, Rect area)
     {
         dc.DrawRectangle(Sleeve, null, area);
@@ -175,5 +188,12 @@ public sealed class Same : IMultiValueConverter
 {
     public object Convert(object[] values, Type type, object? parameter, CultureInfo culture) =>
         values.Length == 2 && values[0] != null && ReferenceEquals(values[0], values[1]);
+    public object[] ConvertBack(object value, Type[] types, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+/// <summary>Compares two database ids; rows are re-created on reload, so object identity will not do.</summary>
+public sealed class SameId : IMultiValueConverter
+{
+    public object Convert(object[] values, Type type, object? parameter, CultureInfo culture) => values is [long a, long b] && a == b && a > 0;
     public object[] ConvertBack(object value, Type[] types, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }

@@ -18,8 +18,8 @@ public class SkinWindow : Window
     private bool _closing;
 
     protected MainViewModel Model { get; } = App.Model!;
-    /// <summary>The iPod has its own fixed shape and does not share the size of the big windows.</summary>
-    protected virtual bool KeepsSize => true;
+    /// <summary>Skins with the same name here share position and size.</summary>
+    protected virtual string PlaceName => "wmp";
 
     public SkinWindow()
     {
@@ -35,11 +35,13 @@ public class SkinWindow : Window
     protected override void OnInitialized(EventArgs e)
     {
         base.OnInitialized(e);
-        if (Model.Settings.WindowPlace is not { Length: 5 } p) { WindowStartupLocation = WindowStartupLocation.CenterScreen; return; }
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (!Model.Settings.WindowPlaces.TryGetValue(PlaceName, out var p) || p.Length != 5) return;
         var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        if (!screen.Contains(new Point(p[0] + 60, p[1] + 20))) { WindowStartupLocation = WindowStartupLocation.CenterScreen; return; }
+        if (!screen.Contains(new Point(p[0] + 60, p[1] + 20))) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
         (Left, Top) = (p[0], p[1]);
-        if (!KeepsSize) return;
+        if (SizeToContent != SizeToContent.Manual) return;
         (Width, Height) = (Math.Max(MinWidth, p[2]), Math.Max(MinHeight, p[3]));
         if (p[4] > 0) WindowState = WindowState.Maximized;
     }
@@ -64,10 +66,7 @@ public class SkinWindow : Window
     {
         var r = RestoreBounds;
         if (r.IsEmpty) return;
-        var old = Model.Settings.WindowPlace;
-        var keep = !KeepsSize && old is { Length: 5 };
-        Model.Settings.WindowPlace = [r.Left, r.Top, keep ? old![2] : KeepsSize ? r.Width : 1080, keep ? old![3] : KeepsSize ? r.Height : 700,
-            KeepsSize && WindowState == WindowState.Maximized ? 1 : 0];
+        Model.Settings.WindowPlaces[PlaceName] = [r.Left, r.Top, r.Width, r.Height, WindowState == WindowState.Maximized ? 1 : 0];
     }
 
     /// <summary>Closes without treating it as the user quitting; used when another skin takes over.</summary>

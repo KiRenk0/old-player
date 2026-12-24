@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -53,52 +51,10 @@ public partial class LibraryPane
         await Model.RescanCommand.ExecuteAsync(null);
     }
 
-    // ---- song menu -----------------------------------------------------------------------------
-
-    private void OnMenuOpened(object sender, RoutedEventArgs e)
+    private void OnSongMenu(object sender, ContextMenuEventArgs e)
     {
-        var menu = (ContextMenu)sender;
-        var add = menu.Items.OfType<MenuItem>().First(m => (string)m.Header == "添加到播放列表");
-        add.Items.Clear();
-        foreach (var p in Model.Playlists)
-        {
-            var item = new MenuItem { Header = p.Title.Replace("_", "__") };
-            item.Click += (_, _) => Model.AddToPlaylist(p.PlaylistId, Selected);
-            add.Items.Add(item);
-        }
-        var create = new MenuItem { Header = "新建播放列表…" };
-        create.Click += (_, _) =>
-        {
-            if (Prompt.Ask(Window.GetWindow(this), "新建播放列表", "") is { } name) Model.AddToPlaylist(Model.Library.CreatePlaylist(name), Selected);
-        };
-        add.Items.Add(create);
-        foreach (var m in menu.Items.OfType<MenuItem>()) m.IsEnabled = SongList.SelectedItems.Count > 0;
-    }
-
-    private void OnPlay(object sender, RoutedEventArgs e) { if (Selected is { Count: > 1 } many) Model.Player.PlayAll(many); else Model.PlaySongCommand.Execute(SongList.SelectedItem); }
-    private void OnPlayNext(object sender, RoutedEventArgs e) => Model.Player.Enqueue(Selected, true);
-    private void OnEnqueue(object sender, RoutedEventArgs e) => Model.Player.Enqueue(Selected, false);
-
-    private void OnEditTags(object sender, RoutedEventArgs e)
-    {
-        var files = Selected.Where(t => !t.IsNetwork && !t.IsCue).ToList();
-        if (files.Count == 0) Model.ShowMessage("网络歌曲和 CUE 分轨不能在这里改标签");
-        else new TagDialog(Model, files) { Owner = Window.GetWindow(this) }.ShowDialog();
-    }
-
-    private void OnRename(object sender, RoutedEventArgs e)
-    {
-        var files = Selected.Where(t => !t.IsNetwork && !t.IsCue).ToList();
-        if (files.Count == 0) Model.ShowMessage("网络歌曲和 CUE 分轨不能重命名");
-        else new RenameDialog(Model, files) { Owner = Window.GetWindow(this) }.ShowDialog();
-    }
-
-    private async void OnMeasureGain(object sender, RoutedEventArgs e) => await Model.MeasureGainAsync(Selected);
-
-    private void OnShowFile(object sender, RoutedEventArgs e)
-    {
-        if (SongList.SelectedItem is Track { IsNetwork: false } t && File.Exists(t.Uri))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{t.Uri}\""));
+        e.Handled = true;
+        if (Selected is { Count: > 0 } tracks) SongMenu.Build(Window.GetWindow(this), Model, tracks).IsOpen = true;
     }
 
     // ---- playlists -----------------------------------------------------------------------------

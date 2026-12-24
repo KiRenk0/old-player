@@ -7,7 +7,7 @@ namespace OldPlayer.Core.Audio;
 public enum OutputKind { WasapiShared, WasapiExclusive, Asio }
 
 public sealed record OutputRequest(OutputKind Kind, string? DeviceId, int LatencyMs,
-    int SampleRate, int Channels, int SourceBits, bool Dop);
+    int SampleRate, int Channels, int SourceBits, bool Dop, bool Exact = false);
 
 public sealed record OutputDevice(OutputKind Kind, string Id, string Name, bool IsDefault);
 
@@ -138,9 +138,10 @@ internal sealed class WasapiOutput : IOutput
         {
             var (format, valid) = Negotiate(_device, request);
             provider = new DeviceProvider(format, valid, false, fill);
+            var changed = format.SampleRate != request.SampleRate ? $"{request.SampleRate / 1000.0:0.#} → " : "";
             Description = request.Dop
                 ? $"WASAPI 独占 · DoP {format.SampleRate / 1000.0:0.#} kHz"
-                : $"WASAPI 独占 · {format.SampleRate / 1000.0:0.#} kHz / {valid} bit";
+                : $"WASAPI 独占 · {changed}{format.SampleRate / 1000.0:0.#} kHz / {valid} bit";
         }
         else
         {
@@ -168,20 +169,25 @@ internal sealed class WasapiOutput : IOutput
         (int Container, int Valid)[] layouts = r.Dop ? [(24, 24), (32, 32)]
             : r.SourceBits is > 0 and <= 16 ? [(16, 16), (24, 24), (32, 32)]
             : [(24, 24), (32, 32), (16, 16)];
-        foreach (var (container, valid) in layouts)
-        {
-            var format = new WaveFormatExtensible(r.SampleRate, container, r.Channels);
-            if (device.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, format)) return (format, valid);
-        }
-        throw new NotSupportedException(
-            $"设备“{device.FriendlyName}”不支持以独占模式播放 {r.SampleRate / 1000.0:0.#} kHz / {r.Channels} 声道");
+        // The song's own rate first. Unless told to be exact, fall back to a rate the device has: whole multiples, then the nearest above.
+        int[] rates = [r.SampleRate, .. r.Exact || r.Dop ? Enumerable.Empty<int>() : new[] { 44100, 48000, 88200, 96000, 176400, 192000 }
+            .Where(x => x != r.SampleRate).OrderBy(x => x % r.SampleRate == 0 ? 0 : x > r.SampleRate ? 1 : 2).ThenBy(x => Math.Abs(x - r.SampleRate))];
+        foreach (var rate in rates)
+            foreach (var channels in r.Channels == 2 ? [2] : new[] { r.Channels, 2 })
+                foreach (var (container, valid) in layouts)
+                {
+                    var format = new WaveFormatExtensible(rate, container, channels);
+                    if (device.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, format)) return (format, valid);
+                }
+        throw new NotSupportedException($"设备“{device.FriendlyName}”不支持以独占模式播放 {r.SampleRate / 1000.0:0.#} kHz"
+                                        + (r.Exact ? "，可以关闭“比特完美”或改用共享模式" : ""));
     }
 
     public bool Satisfies(OutputRequest r)
     {
         if (r.Kind != _request.Kind || r.DeviceId != _request.DeviceId || r.LatencyMs != _request.LatencyMs) return false;
         if (r.DeviceId is null && CurrentDefaultId() != _defaultIdAtOpen) return false;
-        return !_exclusive || (r.SampleRate == SampleRate && r.Channels == Channels && r.Dop == _request.Dop
+        return !_exclusive || (r.SampleRate == _request.SampleRate && r.Channels == _request.Channels && r.Dop == _request.Dop && r.Exact == _request.Exact
                                && (r.SourceBits <= 16) == (_request.SourceBits <= 16));
     }
 
@@ -246,7 +252,7 @@ internal sealed class AsioOutput : IOutput
         Description = $"ASIO · {driver} · {SampleRate / 1000.0:0.#} kHz";
     }
 
-    public bool Satisfies(OutputRequest r) => r.Kind == OutputKind.Asio && r.DeviceId == _request.DeviceId
+    public bool Satisfies(OutputRequest r) => r.Kind == OutputKind.Asio && r.DeviceId == _request.DeviceId && r.Exact == _request.Exact
         && r.SampleRate == SampleRate && r.Channels == _request.Channels && r.Dop == _request.Dop;
 
     public void Play() => _out.Play();

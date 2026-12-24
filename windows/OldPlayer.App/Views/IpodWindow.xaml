@@ -1,0 +1,87 @@
+<v:SkinWindow x:Class="OldPlayer.App.Views.IpodWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:c="clr-namespace:OldPlayer.App.Controls" xmlns:v="clr-namespace:OldPlayer.App.Views"
+              SizeToContent="WidthAndHeight" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="CanMinimize">
+    <Window.Resources>
+        <Style x:Key="Strip" TargetType="Border">
+            <Setter Property="Height" Value="21"/>
+            <Setter Property="BorderBrush" Value="#7E8791"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Background"><Setter.Value><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#FBFCFD"/><GradientStop Offset="0.5" Color="#DDE1E6"/><GradientStop Offset="0.51" Color="#C9CFD6"/><GradientStop Offset="1" Color="#D6DBE1"/></LinearGradientBrush></Setter.Value></Setter>
+        </Style>
+    </Window.Resources>
+    <Grid x:Name="Device" Width="336" Height="566" Margin="16">
+        <!-- anodised case with a polished edge -->
+        <Border CornerRadius="30" Background="#3A3F46"><Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.55"/></Border.Effect></Border>
+        <Border x:Name="Case" CornerRadius="30" MouseLeftButtonDown="OnDrag" MouseRightButtonUp="OnBarMenu">
+            <Border.Background><LinearGradientBrush EndPoint="1,1"><GradientStop Offset="0" Color="#E9ECEF"/><GradientStop Offset="0.3" Color="#C9CED4"/><GradientStop Offset="0.55" Color="#D8DCE1"/><GradientStop Offset="1" Color="#A9B0B8"/></LinearGradientBrush></Border.Background>
+            <Border CornerRadius="29" BorderThickness="1.5"><Border.BorderBrush><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#FFFFFF"/><GradientStop Offset="0.5" Color="#70FFFFFF"/><GradientStop Offset="1" Color="#60606870"/></LinearGradientBrush></Border.BorderBrush></Border>
+        </Border>
+
+        <!-- glass over the display -->
+        <Border VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,22,0,0" Width="296" Height="230" CornerRadius="9" Background="#0B0C0E" BorderBrush="#60000000" BorderThickness="1">
+            <Grid x:Name="Screen" Width="284" Height="216" Background="White" ClipToBounds="True">
+                <Grid x:Name="MenuLayer">
+                    <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition/></Grid.RowDefinitions>
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="SideColumn" Width="142"/></Grid.ColumnDefinitions>
+                        <Border Grid.Column="1" Background="#101216" ClipToBounds="True">
+                            <c:CoverImage x:Name="Drift" Pixels="420" RenderTransformOrigin="0.5,0.5" Width="195" Height="195" Margin="-27,0"/>
+                        </Border>
+                        <c:IpodList x:Name="List" MouseLeftButtonDown="OnListClick"><c:IpodList.RenderTransform><TranslateTransform/></c:IpodList.RenderTransform></c:IpodList>
+                        <Rectangle Width="5" HorizontalAlignment="Right" IsHitTestVisible="False" x:Name="Edge"><Rectangle.Fill><LinearGradientBrush EndPoint="1,0"><GradientStop Offset="0" Color="#00000000"/><GradientStop Offset="1" Color="#38000000"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+                    </Grid>
+                </Grid>
+
+                <Grid x:Name="NowLayer" Visibility="Collapsed" Margin="0,21,0,0" Background="White">
+                    <Grid Height="132" VerticalAlignment="Top" Margin="12,12,10,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <c:ReflectedCover Track="{Binding Current}" Width="106" HorizontalAlignment="Left"><c:ReflectedCover.RenderTransform><SkewTransform AngleY="3.5"/></c:ReflectedCover.RenderTransform></c:ReflectedCover>
+                        <StackPanel Grid.Column="1" Margin="4,8,0,0">
+                            <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue=没有在播放}" FontWeight="Bold" FontSize="13.5" Foreground="Black" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Current.DisplayArtist}" FontSize="12" Foreground="#303338" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
+                            <TextBlock Text="{Binding Current.Album}" FontSize="12" Foreground="#5A6068" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                            <TextBlock x:Name="Counter" FontSize="11" Foreground="#8A9098" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid VerticalAlignment="Bottom" Margin="12,0,12,10" Height="34">
+                        <Grid x:Name="Track" Height="14" VerticalAlignment="Top">
+                            <Border CornerRadius="2" BorderBrush="#7E8791" BorderThickness="1"><Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#C4CAD1"/><GradientStop Offset="1" Color="#F4F6F8"/></LinearGradientBrush></Border.Background></Border>
+                            <Border x:Name="Fill" HorizontalAlignment="Left" CornerRadius="1" Margin="1"><Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#8FCBF8"/><GradientStop Offset="0.5" Color="#3C92E6"/><GradientStop Offset="0.51" Color="#2478D2"/><GradientStop Offset="1" Color="#4FA6EE"/></LinearGradientBrush></Border.Background></Border>
+                            <Path x:Name="Diamond" Data="M0,7 L6,0 L12,7 L6,14 Z" Fill="#2B6FC0" Stroke="White" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                        </Grid>
+                        <TextBlock x:Name="LeftText" FontSize="11.5" FontWeight="SemiBold" Foreground="#303338" VerticalAlignment="Bottom"/>
+                        <TextBlock x:Name="RightText" FontSize="11.5" FontWeight="SemiBold" Foreground="#303338" VerticalAlignment="Bottom" HorizontalAlignment="Right"/>
+                    </Grid>
+                </Grid>
+
+                <Grid x:Name="FlowLayer" Visibility="Collapsed" Background="Black">
+                    <c:CoverFlow x:Name="Flow" Margin="0,18,0,26"/>
+                    <StackPanel VerticalAlignment="Bottom" Margin="10,0,10,6">
+                        <TextBlock x:Name="FlowTitle" Foreground="White" FontWeight="Bold" FontSize="12.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="FlowArtist" Foreground="#B0B6BE" FontSize="11.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="WordsLayer" Visibility="Collapsed" Background="Black" Margin="0,21,0,0">
+                    <Image Source="{Binding Backdrop}" Stretch="UniformToFill" Opacity="0.5"/>
+                    <c:LyricsView ActiveBrush="White" IdleBrush="#90FFFFFF" FontSize="14.5"/>
+                </Grid>
+                <ContentControl x:Name="VizLayer" Visibility="Collapsed" Focusable="False"/>
+
+                <Border x:Name="Status" Style="{StaticResource Strip}" VerticalAlignment="Top">
+                    <Grid>
+                        <Path x:Name="PlayMark" Data="{StaticResource I.Play}" Fill="#2B78D2" Stretch="Uniform" Width="10" Height="10" HorizontalAlignment="Left" Margin="7,0"/>
+                        <TextBlock x:Name="Caption" FontWeight="Bold" FontSize="12.5" Foreground="#1C1F24" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <Border Width="20" Height="10" BorderBrush="#4A5058" BorderThickness="1" CornerRadius="1.5" Padding="1"><Border x:Name="Charge" HorizontalAlignment="Left" Width="16"><Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#B6EE8A"/><GradientStop Offset="1" Color="#4FB51E"/></LinearGradientBrush></Border.Background></Border></Border>
+                            <Rectangle Width="2" Height="4" Fill="#4A5058"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <!-- shine across the glass -->
+                <Path Data="M0,0 H284 L150,216 H0 Z" IsHitTestVisible="False"><Path.Fill><LinearGradientBrush EndPoint="1,1"><GradientStop Offset="0" Color="#20FFFFFF"/><GradientStop Offset="0.6" Color="#05FFFFFF"/></LinearGradientBrush></Path.Fill></Path>
+            </Grid>
+        </Border>
+
+        <c:ClickWheel x:Name="Wheel" Width="232" Height="232" VerticalAlignment="Bottom" Margin="0,0,0,34"/>
+    </Grid>
+</v:SkinWindow>

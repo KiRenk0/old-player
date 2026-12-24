@@ -28,8 +28,11 @@ public sealed class Settings
     public bool DesktopLyricsLocked { get; set; }
     public double DesktopLyricsSize { get; set; } = 34;
     public double[]? DesktopLyricsPlace { get; set; }
-    public double[]? WindowPlace { get; set; }
+    /// <summary>Left, top, width, height, maximised; one entry for each kind of window.</summary>
+    public Dictionary<string, double[]> WindowPlaces { get; set; } = [];
     public bool CloseToTray { get; set; }
+    public double IpodScale { get; set; } = 1;
+    public bool WheelClicks { get; set; } = true;
 
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;

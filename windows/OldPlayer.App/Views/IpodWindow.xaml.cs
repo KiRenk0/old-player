@@ -1,0 +1,305 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using OldPlayer.App.Controls;
+using OldPlayer.App.ViewModels;
+using OldPlayer.Core;
+using Pressed = OldPlayer.App.Controls.ClickWheel.Key;
+
+namespace OldPlayer.App.Views;
+
+/// <summary>The whole player inside a pocket device, run by its wheel. Doubles as the mini mode.</summary>
+public partial class IpodWindow
+{
+    private enum Layer { Menu, Now, Flow, Words, Viz }
+
+    private sealed class Page(string title, IReadOnlyList<IpodEntry> entries, bool wide)
+    {
+        public string Title => title;
+        public IReadOnlyList<IpodEntry> Entries => entries;
+        public bool Wide => wide;
+        public int Index;
+    }
+
+    private readonly Stack<Page> _pages = new();
+    private readonly DispatcherTimer _volumeShown;
+    private readonly DispatcherTimer _clock;
+    private Layer _layer;
+    private bool _scrubbing;
+
+    protected override string PlaceName => "ipod";
+
+    public IpodWindow()
+    {
+        InitializeComponent();
+        SetScale(Model.Settings.IpodScale);
+        Wheel.Clicks = Model.Settings.WheelClicks;
+        Wheel.Turned += OnTurned;
+        Wheel.Pressed += OnPressed;
+        Wheel.Held += k =>
+        {
+            if (k == Pressed.Menu) { while (_pages.Count > 1) _pages.Pop(); Show(Layer.Menu, -1); }
+            else if (k == Pressed.PlayPause) Model.StopCommand.Execute(null);
+        };
+        Flow.Items = Model.GroupsOf(Section.Albums, Model.AllTracks);
+        Flow.IndexChanged += CaptionFlow;
+        Flow.Opened += OpenAlbum;
+        _volumeShown = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+        _volumeShown.Tick += (_, _) => { _volumeShown.Stop(); UpdateBar(); };
+        _clock = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => UpdateBattery(), Dispatcher);
+        UpdateBattery();
+        Model.PropertyChanged += OnModel;
+        Closed += (_, _) => { Model.PropertyChanged -= OnModel; _clock.Stop(); };
+        Push(MainPage());
+        StartDrift();
+        if (Model.Page == "now" && Model.HasTrack) Show(Layer.Now, 0);
+    }
+
+    // ---- menus ---------------------------------------------------------------------------------
+
+    private Page MainPage() => new("Old Player",
+    [
+        new("Cover Flow", () => Show(Layer.Flow, 1), true),
+        new("音乐", () => Push(MusicPage()), true),
+        new("随机播放歌曲", () => { Model.ShuffleAllCommand.Execute(null); Show(Layer.Now, 1); }),
+        new("效果", () => Push(new Page("效果", [.. Model.AllViz.Select(v => new IpodEntry(v.FullName, () => { Model.CurrentViz = v; Show(Layer.Viz, 1); }))], true)), true),
+        new("歌词", () => Show(Layer.Words, 1), true),
+        new("设置", () => Push(SettingsPage()), true),
+        new("正在播放", () => Show(Layer.Now, 1), true),
+    ], false);
+
+    private Page MusicPage() => new("音乐",
+    [
+        .. new[] { Section.Playlists, Section.Artists, Section.Albums, Section.Genres }.Select(s => new IpodEntry(MainViewModel.SectionName(s), () => Push(GroupPage(s)), true)),
+        new("歌曲", () => Push(SongPage("歌曲", [.. Model.AllTracks.OrderBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
+        new("最近播放", () => Push(SongPage("最近播放", [.. Model.Library.RecentHistory(100).Select(h => h.Track).DistinctBy(t => t.Id)])), true),
+    ], false);
+
+    private Page GroupPage(Section section) => new(MainViewModel.SectionName(section),
+        [.. Model.GroupsOf(section, Model.AllTracks).Select(g => new IpodEntry(g.Title, () => OpenGroup(section, g), true, g.Cover))], section != Section.Albums);
+
+    private void OpenGroup(Section section, GroupItem g)
+    {
+        var albums = section is Section.Artists or Section.Genres ? Model.GroupsOf(Section.Albums, g.Tracks) : [];
+        if (albums.Count < 2) { Push(SongPage(g.Title, g.Tracks)); return; }
+        Push(new Page(g.Title, [new IpodEntry("全部歌曲", () => Push(SongPage(g.Title, g.Tracks)), true, g.Cover),
+            .. albums.Select(a => new IpodEntry(a.Title, () => Push(SongPage(a.Title, a.Tracks)), true, a.Cover))], false));
+    }
+
+    private Page SongPage(string title, IReadOnlyList<Track> songs) =>
+        new(title, [.. songs.Select((t, i) => new IpodEntry(t.DisplayTitle, () => { Model.Player.PlayAll(songs, i); Show(Layer.Now, 1); }, Cover: t))], true);
+
+    private Page SettingsPage() => new("设置",
+    [
+        new("随机播放", () => { Model.Shuffle = !Model.Shuffle; List.InvalidateVisual(); }, Value: () => Model.Shuffle ? "开" : "关"),
+        new("重复", () => { Model.CycleRepeatCommand.Execute(null); List.InvalidateVisual(); }, Value: () => Model.Repeat switch { RepeatMode.All => "全部", RepeatMode.One => "一首", _ => "关" }),
+        new("滴答声", () => { Wheel.Clicks = Model.Settings.WheelClicks = !Wheel.Clicks; List.InvalidateVisual(); }, Value: () => Wheel.Clicks ? "开" : "关"),
+        new("大小", () => { SetScale(Model.Settings.IpodScale >= 1.4 ? 0.8 : Model.Settings.IpodScale + 0.2); List.InvalidateVisual(); }, Value: () => $"{Model.Settings.IpodScale:0%}"),
+        new("皮肤", () => Push(new Page("皮肤", [.. Model.AllSkins.Select(s => new IpodEntry(s.Name, () => Dispatcher.BeginInvoke(() => Model.Skin = s.Id)))], true)), true),
+        new("声音与更多…", ShowSettings),
+        new("关闭播放器", Close),
+    ], true);
+
+    private void Push(Page page) { _pages.Push(page); Show(Layer.Menu, 1); }
+
+    private void OpenAlbum(GroupItem g) => Push(SongPage(g.Title, g.Tracks));
+
+    // ---- screen --------------------------------------------------------------------------------
+
+    /// <param name="from">1 slides in from the right (deeper), -1 from the left (back), 0 appears at once.</param>
+    private void Show(Layer layer, int from)
+    {
+        (_layer, _scrubbing) = (layer, false);
+        MenuLayer.Visibility = layer == Layer.Menu ? Visibility.Visible : Visibility.Collapsed;
+        NowLayer.Visibility = layer == Layer.Now ? Visibility.Visible : Visibility.Collapsed;
+        FlowLayer.Visibility = layer == Layer.Flow ? Visibility.Visible : Visibility.Collapsed;
+        WordsLayer.Visibility = layer == Layer.Words ? Visibility.Visible : Visibility.Collapsed;
+        VizLayer.Visibility = layer == Layer.Viz ? Visibility.Visible : Visibility.Collapsed;
+        Status.Visibility = layer is Layer.Flow or Layer.Viz ? Visibility.Collapsed : Visibility.Visible;
+        if (layer == Layer.Viz && VizLayer.Content is null) VizLayer.Content = new VizView();
+        if (layer == Layer.Menu)
+        {
+            var page = _pages.Peek();
+            SideColumn.Width = new GridLength(page.Wide ? 0 : 142);
+            Edge.Visibility = page.Wide ? Visibility.Collapsed : Visibility.Visible;
+            List.Show(page.Entries, page.Index);
+            Caption.Text = page.Title;
+            ShowSide();
+        }
+        else Caption.Text = layer == Layer.Now ? "正在播放" : Model.Current?.DisplayTitle ?? "歌词";
+        if (layer == Layer.Flow) CaptionFlow();
+        UpdateBar();
+        if (from == 0) return;
+        var target = layer switch { Layer.Menu => (FrameworkElement)List, Layer.Now => NowLayer, Layer.Flow => FlowLayer, Layer.Words => WordsLayer, _ => VizLayer };
+        var slide = new TranslateTransform();
+        target.RenderTransform = slide;
+        slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from * Screen.Width, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase() });
+    }
+
+    private void ShowSide() => Drift.Track = (List.Index < List.Entries.Count ? List.Entries[List.Index].Cover : null) ?? Model.Current ?? Model.AllTracks.FirstOrDefault();
+
+    /// <summary>The picture beside the menu wanders slowly.</summary>
+    private void StartDrift()
+    {
+        var zoom = new ScaleTransform();
+        var move = new TranslateTransform();
+        Drift.RenderTransform = new TransformGroup { Children = { zoom, move } };
+        Timeline Wander(double a, double b, double seconds) => new DoubleAnimation(a, b, TimeSpan.FromSeconds(seconds)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        zoom.BeginAnimation(ScaleTransform.ScaleXProperty, (AnimationTimeline)Wander(1.05, 1.4, 17));
+        zoom.BeginAnimation(ScaleTransform.ScaleYProperty, (AnimationTimeline)Wander(1.05, 1.4, 17));
+        move.BeginAnimation(TranslateTransform.XProperty, (AnimationTimeline)Wander(-22, 22, 13));
+    }
+
+    private void CaptionFlow() => (FlowTitle.Text, FlowArtist.Text) = (Flow.Selected?.Title ?? "", Flow.Selected?.Subtitle ?? "");
+
+    private void OnModel(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(MainViewModel.Progress) when _layer == Layer.Now: UpdateBar(); break;
+            case nameof(MainViewModel.IsPlaying): UpdateBar(); break;
+            case nameof(MainViewModel.Current): if (_layer == Layer.Menu) ShowSide(); if (_layer == Layer.Words) Caption.Text = Model.Current?.DisplayTitle; UpdateBar(); break;
+            case nameof(MainViewModel.AllTracks): Flow.Items = Model.GroupsOf(Section.Albums, Model.AllTracks); break;
+        }
+    }
+
+    private void UpdateBar()
+    {
+        PlayMark.Data = (Geometry)FindResource(Model.IsPlaying ? "I.Play" : "I.Pause");
+        PlayMark.Visibility = Model.HasTrack ? Visibility.Visible : Visibility.Collapsed;
+        if (_layer != Layer.Now) return;
+        var queue = Model.Queue;
+        Counter.Text = queue.Count > 0 ? $"第 {(Model.CurrentEntry is { } c ? queue.IndexOf(c) + 1 : 0)} 首，共 {queue.Count} 首" : "";
+        var volume = _volumeShown.IsEnabled;
+        var share = volume ? Model.Volume : Model.Progress;
+        var width = Screen.Width - 26;
+        Fill.Width = Math.Max(0, width * share);
+        Fill.Visibility = _scrubbing ? Visibility.Collapsed : Visibility.Visible;
+        Diamond.Visibility = _scrubbing ? Visibility.Visible : Visibility.Collapsed;
+        Diamond.Margin = new Thickness(Math.Max(0, width * share - 6), 0, 0, 0);
+        (LeftText.Text, RightText.Text) = volume ? ("音量", $"{Model.Volume:0%}") : (Model.PositionText, Model.RemainingText);
+    }
+
+    private void UpdateBattery()
+    {
+        // Desktop PCs report no battery and always show a full one.
+        var power = System.Windows.Forms.SystemInformation.PowerStatus;
+        Charge.Width = 16 * Math.Clamp(power.BatteryLifePercent, 0.08, 1);
+    }
+
+    // ---- wheel ---------------------------------------------------------------------------------
+
+    private void OnTurned(int steps)
+    {
+        switch (_layer)
+        {
+            case Layer.Menu:
+                List.MoveTo(List.Index + steps);
+                _pages.Peek().Index = List.Index;
+                if (!_pages.Peek().Wide) ShowSide();
+                break;
+            case Layer.Flow: Flow.Index += steps; break;
+            case Layer.Now when _scrubbing:
+                Model.BeginSeek();
+                Model.Progress += steps * 0.01;
+                Model.EndSeek();
+                break;
+            default:
+                Model.Volume = Math.Clamp(Model.Volume + steps * 0.02, 0, 1);
+                _volumeShown.Stop();
+                _volumeShown.Start();
+                UpdateBar();
+                break;
+        }
+    }
+
+    private void OnPressed(Pressed key)
+    {
+        switch (key)
+        {
+            case Pressed.PlayPause: Model.PlayPauseCommand.Execute(null); break;
+            case Pressed.Next when _layer == Layer.Viz: Model.NextVizCommand.Execute(null); break;
+            case Pressed.Previous when _layer == Layer.Viz: Model.PreviousVizCommand.Execute(null); break;
+            case Pressed.Next: Model.NextCommand.Execute(null); break;
+            case Pressed.Previous: Model.PreviousCommand.Execute(null); break;
+            case Pressed.Menu:
+                if (_layer == Layer.Menu && _pages.Count > 1) _pages.Pop();
+                else if (_layer == Layer.Menu) break;
+                Show(Layer.Menu, -1);
+                break;
+            case Pressed.Centre: OnCentre(); break;
+        }
+    }
+
+    private void OnCentre()
+    {
+        switch (_layer)
+        {
+            case Layer.Menu when List.Entries.Count > 0: List.Entries[List.Index].Go(); break;
+            case Layer.Flow when Flow.Selected is { } album: OpenAlbum(album); break;
+            // Like the original: each press shows the next side of what is playing.
+            case Layer.Now when !_scrubbing: _scrubbing = true; UpdateBar(); break;
+            case Layer.Now: Show(Layer.Words, 0); break;
+            case Layer.Words: Show(Layer.Viz, 0); break;
+            case Layer.Viz: Show(Layer.Now, 0); break;
+        }
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        e.Handled = true;
+        switch (e.Key)
+        {
+            case Key.Up: OnTurned(-1); break;
+            case Key.Down: OnTurned(1); break;
+            case Key.PageUp: OnTurned(-8); break;
+            case Key.PageDown: OnTurned(8); break;
+            case Key.Enter: OnCentre(); break;
+            case Key.Escape or Key.Back: OnPressed(Pressed.Menu); break;
+            default: e.Handled = false; base.OnPreviewKeyDown(e); break;
+        }
+    }
+
+    // ---- window --------------------------------------------------------------------------------
+
+    private void OnListClick(object sender, MouseButtonEventArgs e)
+    {
+        var row = List.RowAt(e.GetPosition(List).Y);
+        if (row < 0) return;
+        List.MoveTo(row);
+        _pages.Peek().Index = row;
+        OnCentre();
+        e.Handled = true;
+    }
+
+    private void OnDrag(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); }
+
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (Keyboard.Modifiers == ModifierKeys.Control) SetScale(Model.Settings.IpodScale + (e.Delta > 0 ? 0.1 : -0.1));
+        else OnTurned(e.Delta > 0 ? -1 : 1);
+        e.Handled = true;
+    }
+
+    private void SetScale(double scale)
+    {
+        Model.Settings.IpodScale = Math.Clamp(Math.Round(scale, 1), 0.6, 2);
+        Device.LayoutTransform = new ScaleTransform(Model.Settings.IpodScale, Model.Settings.IpodScale);
+    }
+
+#if DEBUG
+    /// <summary>For taking pictures: comma-separated wheel actions, for example "+2,c,menu".</summary>
+    public void Pose(string actions)
+    {
+        foreach (var a in actions.Split(','))
+            if (a == "c") OnCentre();
+            else if (a == "menu") OnPressed(Pressed.Menu);
+            else OnTurned(int.Parse(a));
+    }
+#endif
+}

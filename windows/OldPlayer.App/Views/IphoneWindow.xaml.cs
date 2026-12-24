@@ -1,0 +1,224 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using OldPlayer.App.Controls;
+using OldPlayer.App.ViewModels;
+using OldPlayer.Core;
+
+namespace OldPlayer.App.Views;
+
+/// <summary>The old phone's music app. A wide window shows list and player side by side, a narrow one a single page.</summary>
+public partial class IphoneWindow
+{
+    private sealed record MoreItem(string Text, Geometry Icon, Action Go);
+
+    private bool _wide = true, _more;
+    protected override string PlaceName => "iphone";
+
+    public IphoneWindow()
+    {
+        InitializeComponent();
+        Geometry Icon(string key) => (Geometry)FindResource(key);
+        MoreList.ItemsSource = new MoreItem[]
+        {
+            new("Cover Flow", Icon("I.Disc"), () => OnFlow(this, new RoutedEventArgs())),
+            new("流派", Icon("I.Tag"), () => Go(Section.Genres)),
+            new("最近播放", Icon("I.Clock"), () => Go(Section.Recent)),
+            new("听歌统计", Icon("I.Chart"), () => Go(Section.Stats)),
+            new("效果", Icon("I.Tune"), () => VizMenu().IsOpen = true),
+            new("皮肤", Icon("I.Full"), () => SkinMenu().IsOpen = true),
+            new("声音与设置", Icon("I.Tune"), ShowSettings),
+            new("重新扫描音乐", Icon("I.Repeat"), () => Model.RescanCommand.Execute(null)),
+        };
+        Flow.IndexChanged += () => (FlowTitle.Text, FlowArtist.Text) = (Flow.Selected?.Title ?? "", Flow.Selected?.Subtitle ?? "");
+        Flow.Opened += TurnSleeve;
+        FlowBack.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        FlowSheet.MouseLeftButtonUp += (_, _) => { if (FlowBack.IsVisible) FlowBack.Visibility = Visibility.Collapsed; };
+        Model.PropertyChanged += OnModel;
+        Closed += (_, _) => Model.PropertyChanged -= OnModel;
+        SizeChanged += (_, _) => Lay();
+        if (Model.Section == Section.Queue) Model.Section = Section.Albums;
+        if (Model.Page == "lyrics") { WordsFace.IsChecked = true; Model.Page = "now"; }
+        Head();
+        Lay();
+    }
+
+    // ---- layout --------------------------------------------------------------------------------
+
+    private void Lay()
+    {
+        _wide = ActualWidth is 0 or >= 760;
+        var player = _wide || Model.Page == "now";
+        var list = _wide || Model.Page != "now";
+        ListColumn.Width = _wide ? new GridLength(Math.Clamp(ActualWidth * 0.36, 330, 420)) : list ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        PlayerColumn.Width = player ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        ListSide.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+        PlayerSide.Visibility = player ? Visibility.Visible : Visibility.Collapsed;
+        Crease.Visibility = _wide ? Visibility.Visible : Visibility.Collapsed;
+        ListButton.Visibility = _wide ? Visibility.Collapsed : Visibility.Visible;
+        NowButton.Opacity = _wide ? 0 : 1;
+        NowButton.IsHitTestVisible = !_wide;
+        // On the phone the sleeve fills the screen from edge to edge.
+        BigCover.Margin = _wide ? new Thickness(24, 22, 24, 4) : new Thickness(0);
+    }
+
+    private void Head()
+    {
+        Heading.Text = _more ? "更多" : Model.Title;
+        BackButton.Visibility = _more || (Model.OpenGroup is null && Model.Section is not (Section.Genres or Section.Recent or Section.Stats)) ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Content = Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : "更多";
+        MoreList.Visibility = _more ? Visibility.Visible : Visibility.Collapsed;
+        SearchRow.Visibility = _more || Model.ShowsStats ? Visibility.Collapsed : Visibility.Visible;
+        if (_more || Model.Section is Section.Genres or Section.Recent or Section.Stats) MoreTab.IsChecked = true;
+    }
+
+    private void Slide(double from)
+    {
+        var width = Math.Max(300, ListSide.ActualWidth);
+        ((TranslateTransform)Sheet.RenderTransform).BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(from * width, 0, TimeSpan.FromMilliseconds(280)) { EasingFunction = new CubicEase() });
+    }
+
+    private void OnModel(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(MainViewModel.Title): Head(); break;
+            case nameof(MainViewModel.OpenGroup): Slide(Model.OpenGroup is null ? -1 : 1); break;
+            case nameof(MainViewModel.Page): Lay(); break;
+            case nameof(MainViewModel.AllTracks) when FlowSheet.IsVisible: Flow.Items = Model.GroupsOf(Section.Albums, Model.AllTracks); break;
+        }
+    }
+
+    // ---- list side -----------------------------------------------------------------------------
+
+    private void Go(Section section) { _more = false; Model.Section = section; Head(); Slide(1); }
+
+    private void OnTab(object sender, RoutedEventArgs e) { _more = false; Model.OpenGroup = null; Head(); }
+    private void OnMore(object sender, RoutedEventArgs e) { _more = true; Head(); }
+    private void OnBack(object sender, RoutedEventArgs e)
+    {
+        if (Model.OpenGroup != null) Model.OpenGroup = null;
+        else { _more = true; Head(); Slide(-1); }
+    }
+    private void OnNow(object sender, RoutedEventArgs e) => Model.Page = "now";
+    private void OnList(object sender, RoutedEventArgs e) => Model.Page = "library";
+
+    private static T? Hit<T>(object source) where T : class
+    {
+        for (var d = source as DependencyObject; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is ScrollBar) return null;
+            if (d is ListBoxItem { DataContext: T item }) return item;
+        }
+        return null;
+    }
+
+    private void OnGroupClick(object sender, MouseButtonEventArgs e)
+    {
+        if (Hit<GroupItem>(e.OriginalSource) is not { } g) return;
+        Dispatcher.BeginInvoke(() => { Model.OpenGroup = g; GroupList.SelectedItem = null; });
+    }
+    private void OnGroupKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && GroupList.SelectedItem is GroupItem g) Model.OpenGroup = g; }
+
+    private void OnMoreClick(object sender, MouseButtonEventArgs e)
+    {
+        if (Hit<MoreItem>(e.OriginalSource) is not { } item) return;
+        Dispatcher.BeginInvoke(() => { MoreList.SelectedItem = null; item.Go(); });
+    }
+
+    private void PlaySelected() { if (SongList.SelectedItem is Track t) { Model.PlaySongCommand.Execute(t); if (!_wide) Model.Page = "now"; } }
+    private void OnSongOpen(object sender, MouseButtonEventArgs e) { if (Hit<Track>(e.OriginalSource) != null) PlaySelected(); }
+    private void OnSongKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) PlaySelected(); }
+    private void OnSongMenu(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        List<Track> chosen = [.. SongList.SelectedItems.Cast<Track>().OrderBy(t => SongList.Items.IndexOf(t))];
+        if (chosen.Count > 0) SongMenu.Build(this, Model, chosen).IsOpen = true;
+    }
+
+    private void OnShuffle(object sender, RoutedEventArgs e)
+    {
+        if (Model.Songs.Count == 0) return;
+        Model.Shuffle = true;
+        Model.Player.PlayAll(Model.Songs, Random.Shared.Next(Model.Songs.Count));
+        if (!_wide) Model.Page = "now";
+    }
+
+    // ---- player side ---------------------------------------------------------------------------
+
+    private void OnFace(object sender, RoutedEventArgs e)
+    {
+        if (QueueSheet is null) return; // raised while the XAML is loading
+        CoverSheet.Visibility = CoverFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        WordsSheet.Visibility = WordsFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        VizSheet.Visibility = VizFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        QueueSheet.Visibility = QueueFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (VizFace.IsChecked == true) VizSheet.Content ??= new VizView();
+        if (QueueFace.IsChecked == true && Model.CurrentEntry is { } now) QueueList.ScrollIntoView(now);
+    }
+
+    private void OnQueueOpen(object sender, MouseButtonEventArgs e) { if (Hit<QueueEntry>(e.OriginalSource) is { } entry) Model.PlayQueueEntryCommand.Execute(entry); }
+
+    // ---- Cover Flow ----------------------------------------------------------------------------
+
+    private void OnFlow(object sender, RoutedEventArgs e)
+    {
+        var albums = Model.GroupsOf(Section.Albums, Model.AllTracks);
+        Flow.Items = albums;
+        var index = Model.Current is { } now ? albums.ToList().FindIndex(a => a.Tracks.Any(t => t.Id == now.Id)) : -1;
+        if (index >= 0) Flow.JumpTo(index);
+        FlowBack.Visibility = Visibility.Collapsed;
+        FlowSheet.Visibility = Visibility.Visible;
+    }
+
+    private void OnFlowDone(object sender, RoutedEventArgs e) => FlowSheet.Visibility = Visibility.Collapsed;
+
+    private void TurnSleeve(GroupItem album)
+    {
+        (BackTitle.Text, BackArtist.Text, BackSongs.ItemsSource) = (album.Title, album.Subtitle, album.Tracks);
+        Dispatcher.BeginInvoke(() =>
+        {
+            FlowBack.Visibility = Visibility.Visible;
+            ((ScaleTransform)FlowBack.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase() });
+        });
+    }
+
+    private void OnBackOpen(object sender, MouseButtonEventArgs e)
+    {
+        if (Hit<Track>(e.OriginalSource) is not { } t || BackSongs.ItemsSource is not IReadOnlyList<Track> songs) return;
+        Model.Player.PlayAll(songs, songs.ToList().IndexOf(t));
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && FlowSheet.IsVisible)
+        {
+            if (FlowBack.IsVisible) FlowBack.Visibility = Visibility.Collapsed; else FlowSheet.Visibility = Visibility.Collapsed;
+            e.Handled = true;
+        }
+        else if (FlowSheet.IsVisible && !FlowBack.IsVisible && e.Key is Key.Left or Key.Right && FlowSheet.IsVisible) { Flow.Index += e.Key == Key.Left ? -1 : 1; e.Handled = true; }
+        else if (FlowSheet.IsVisible && e.Key == Key.Enter && Flow.Selected is { } album) { TurnSleeve(album); e.Handled = true; }
+        base.OnKeyDown(e);
+    }
+
+#if DEBUG
+    /// <summary>For taking pictures of each side.</summary>
+    public void Pose(string what)
+    {
+        switch (what)
+        {
+            case "flow": OnFlow(this, new RoutedEventArgs()); break;
+            case "words": WordsFace.IsChecked = true; break;
+            case "viz": VizFace.IsChecked = true; break;
+            case "queue": QueueFace.IsChecked = true; break;
+            case "more": MoreTab.IsChecked = true; OnMore(this, new RoutedEventArgs()); break;
+            case "narrow": (Width, Height) = (375, 667); break;
+        }
+    }
+#endif
+}
