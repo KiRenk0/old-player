@@ -213,7 +213,7 @@ public static class SpokenNames
     {
         if (e.TemplatedParent is ScrollBar or Slider || AutomationProperties.GetName(e).Length > 0) return;
         if (e is Slider s)
-            AutomationProperties.SetName(e, BindingOperations.GetBinding(s, RangeBase.ValueProperty)?.Path.Path switch { "Volume" => "音量", "Progress" => "播放进度", _ => "" });
+            AutomationProperties.SetName(e, BindingOperations.GetBinding(s, RangeBase.ValueProperty)?.Path.Path switch { "Volume" => Tr("音量", "Volume"), "Progress" => Tr("播放进度", "Position"), _ => "" });
         else if (e is ButtonBase { Content: not string } b)
         {
             if (b.ToolTip is string) BindingOperations.SetBinding(e, AutomationProperties.NameProperty, new Binding("ToolTip") { Source = e });
@@ -222,6 +222,6 @@ public static class SpokenNames
     }
 
     private static string NameOf(ICommand? c, MainViewModel m) =>
-        c == m.PlayPauseCommand ? "播放或暂停" : c == m.NextCommand ? "下一首" : c == m.PreviousCommand ? "上一首" : c == m.StopCommand ? "停止"
-        : c == m.CycleRepeatCommand ? "循环方式" : c == m.ToggleShuffleCommand ? "随机播放" : c == m.BackCommand ? "返回" : "";
+        c == m.PlayPauseCommand ? Tr("播放或暂停", "Play or pause") : c == m.NextCommand ? Tr("下一首", "Next") : c == m.PreviousCommand ? Tr("上一首", "Previous") : c == m.StopCommand ? Tr("停止", "Stop")
+        : c == m.CycleRepeatCommand ? Tr("循环方式", "Repeat") : c == m.ToggleShuffleCommand ? Tr("随机播放", "Shuffle") : c == m.BackCommand ? Tr("返回", "Back") : "";
 }

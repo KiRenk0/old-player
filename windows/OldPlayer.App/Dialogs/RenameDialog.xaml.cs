@@ -29,7 +29,7 @@ public partial class RenameDialog
         _plan = BatchRename.Plan(_files, Pattern.Text);
         Steps.ItemsSource = _plan.Select(s => new { From = Path.GetFileName(s.From), To = Path.GetFileName(s.To), s.Problem });
         var ready = _plan.Count(s => s.Problem is null);
-        Status.Text = _plan.Count == 0 ? "文件名已经符合这个格式" : $"{ready} 个可以重命名" + (ready < _plan.Count ? $"，{_plan.Count - ready} 个会跳过" : "");
+        Status.Text = _plan.Count == 0 ? Tr("文件名已经符合这个格式", "The names already look like this") : Tr($"{ready} 个可以重命名", $"{Lang.Many(ready, "file")} can be renamed") + (ready < _plan.Count ? Tr($"，{_plan.Count - ready} 个会跳过", $", {_plan.Count - ready} will be skipped") : "");
         ApplyButton.IsEnabled = ready > 0;
         UndoButton.IsEnabled = _undo.Count > 0;
     }
@@ -43,7 +43,7 @@ public partial class RenameDialog
         string? problem = null;
         foreach (var step in steps.Where(s => s.Problem is null))
             try { done.InsertRange(0, BatchRename.Apply([step])); }
-            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { problem = $"{Path.GetFileName(step.From)}：{x.Message}"; }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { problem = $"{Path.GetFileName(step.From)}: {x.Message}"; }
         _undo = canUndo ? done : [];
         var moved = done.ToDictionary(s => s.To, s => s.From, StringComparer.OrdinalIgnoreCase); // each undo step points back
         foreach (var (from, to) in moved) _model.Library.Rename(from, to);
@@ -52,6 +52,6 @@ public partial class RenameDialog
         _model.Player.RefreshTracks(fresh);
         _files = [.. _files.Select(t => fresh.GetValueOrDefault(t.Id, t))];
         Preview();
-        Status.Text = $"已重命名 {done.Count} 个文件" + (problem is null ? "" : $"；失败：{problem}");
+        Status.Text = Tr($"已重命名 {done.Count} 个文件", $"Renamed {Lang.Many(done.Count, "file")}") + (problem is null ? "" : Tr($"；失败：{problem}", $"; failed: {problem}"));
     }
 }

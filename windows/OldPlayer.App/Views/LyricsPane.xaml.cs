@@ -18,6 +18,6 @@ public partial class LyricsPane
     {
         if (DataContext is not MainViewModel model) return;
         model.Settings.LyricOffsetMs += ms;
-        Offset.Text = $"{model.Settings.LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒";
+        Offset.Text = Tr($"{model.Settings.LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒", $"{model.Settings.LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} s");
     }
 }

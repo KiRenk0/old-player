@@ -22,18 +22,18 @@ public partial class TagDialog
     {
         InitializeComponent();
         (_model, _files) = (model, files);
-        Heading.Text = files.Count == 1 ? files[0].Uri : $"{files.Count} 个文件。留空未改动的项目会保持各文件原来的值。";
+        Heading.Text = files.Count == 1 ? files[0].Uri : Tr($"{files.Count} 个文件。留空未改动的项目会保持各文件原来的值。", $"{files.Count} files. Fields you leave alone keep each file's own value.");
         Heading.ToolTip = Heading.Text;
-        Field("title", "标题", t => t.Title);
-        Field("artist", "艺术家", t => t.Artist);
-        Field("album", "专辑", t => t.Album);
-        Field("albumArtist", "专辑艺术家", t => t.AlbumArtist);
-        Field("genre", "流派", t => t.Genre);
-        Field("composer", "作曲", t => t.Composer);
-        Field("year", "年份", t => t.Year > 0 ? t.Year.ToString() : "");
-        Field("track", "音轨号", t => t.TrackNo > 0 ? t.TrackNo.ToString() : "");
-        Field("disc", "碟号", t => t.DiscNo > 0 ? t.DiscNo.ToString() : "");
-        if (files.Count == 1) Field("lyrics", "歌词", t => TagService.ReadLyrics(t.Uri) ?? "", true);
+        Field("title", Tr("标题", "Title"), t => t.Title);
+        Field("artist", Tr("艺术家", "Artist"), t => t.Artist);
+        Field("album", Tr("专辑", "Album"), t => t.Album);
+        Field("albumArtist", Tr("专辑艺术家", "Album artist"), t => t.AlbumArtist);
+        Field("genre", Tr("流派", "Genre"), t => t.Genre);
+        Field("composer", Tr("作曲", "Composer"), t => t.Composer);
+        Field("year", Tr("年份", "Year"), t => t.Year > 0 ? t.Year.ToString() : "");
+        Field("track", Tr("音轨号", "Track"), t => t.TrackNo > 0 ? t.TrackNo.ToString() : "");
+        Field("disc", Tr("碟号", "Disc"), t => t.DiscNo > 0 ? t.DiscNo.ToString() : "");
+        if (files.Count == 1) Field("lyrics", Tr("歌词", "Lyrics"), t => TagService.ReadLyrics(t.Uri) ?? "", true);
         ShowCover(TagService.ReadCover(files[0].Uri));
     }
 
@@ -43,7 +43,7 @@ public partial class TagDialog
         Fields.RowDefinitions.Add(new RowDefinition { Height = tall ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         var values = _files.Select(value).Distinct().Take(2).ToList();
         var name = new TextBlock { Text = label, Margin = new Thickness(0, 5, 8, 0) };
-        var box = new TextBox { Text = values.Count == 1 ? values[0] : "", Margin = new Thickness(0, 0, 0, 7), ToolTip = values.Count > 1 ? "各文件的值不同" : null };
+        var box = new TextBox { Text = values.Count == 1 ? values[0] : "", Margin = new Thickness(0, 0, 0, 7), ToolTip = values.Count > 1 ? Tr("各文件的值不同", "Different in each file") : null };
         box.SetResourceReference(StyleProperty, "FieldBox");
         if (tall) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
         box.TextChanged += (_, _) => _touched.Add(key);
@@ -75,11 +75,11 @@ public partial class TagDialog
 
     private void OnPickCover(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "图片|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
+        var dialog = new OpenFileDialog { Filter = Tr("图片|*.jpg;*.jpeg;*.png;*.bmp;*.webp", "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.webp") };
         if (dialog.ShowDialog(this) != true) return;
         var bytes = File.ReadAllBytes(dialog.FileName);
         ShowCover(bytes);
-        if (CoverView.Source is null) { Status.Text = "这张图片无法识别"; return; }
+        if (CoverView.Source is null) { Status.Text = Tr("这张图片无法识别", "This picture cannot be read"); return; }
         _cover = bytes;
     }
 
@@ -92,7 +92,7 @@ public partial class TagDialog
         value = null;
         if (Text(key) is not { } text) return true;
         if (text.Length == 0) { value = 0; return true; }
-        if (!int.TryParse(text, out var n) || n < 0) { Status.Text = "年份、音轨号和碟号只能填数字"; _boxes[key].Focus(); return false; }
+        if (!int.TryParse(text, out var n) || n < 0) { Status.Text = Tr("年份、音轨号和碟号只能填数字", "Year, track and disc must be numbers"); _boxes[key].Focus(); return false; }
         value = n;
         return true;
     }
@@ -109,7 +109,7 @@ public partial class TagDialog
         IsEnabled = false;
         var written = new List<string>();
         var problems = new List<string>();
-        var progress = new Progress<int>(n => Status.Text = $"正在写入 {n} / {_files.Count}");
+        var progress = new Progress<int>(n => Status.Text = Tr($"正在写入 {n} / {_files.Count}", $"Writing {n} / {_files.Count}"));
         await Task.Run(() =>
         {
             for (var i = 0; i < _files.Count; i++)
@@ -118,7 +118,7 @@ public partial class TagDialog
                 try { TagService.Write(path, edit); written.Add(path); }
                 catch (Exception x) // whatever goes wrong with one file, the others still get their turn
                 {
-                    problems.Add($"{Path.GetFileName(path)}：{((x.HResult & 0xFFFF) is 32 or 33 or 1175 ? "文件正被占用（正在播放的歌请先停止）" : x.Message)}");
+                    problems.Add($"{Path.GetFileName(path)}：{((x.HResult & 0xFFFF) is 32 or 33 or 1175 ? Tr("文件正被占用（正在播放的歌请先停止）", "The file is in use (stop it first if it is playing)") : x.Message)}");
                 }
                 ((IProgress<int>)progress).Report(i + 1);
             }
@@ -126,6 +126,6 @@ public partial class TagDialog
         if (written.Count > 0) _model.AfterTagEdit(written);
         IsEnabled = true;
         if (problems.Count == 0) { Close(); return; }
-        MessageBox.Show(this, string.Join('\n', problems.Take(12)) + (problems.Count > 12 ? $"\n…共 {problems.Count} 个" : ""), "以下文件没有改动");
+        MessageBox.Show(this, string.Join('\n', problems.Take(12)) + (problems.Count > 12 ? Tr($"\n…共 {problems.Count} 个", $"\n…{problems.Count} in total") : ""), Tr("以下文件没有改动", "These files were not changed"));
     }
 }

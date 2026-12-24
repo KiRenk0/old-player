@@ -128,21 +128,21 @@ public sealed unsafe class FFmpegDecoder : IDisposable
 
         // On failure avformat_open_input frees the context and nulls the pointer.
         fixed (AVFormatContext** fmt = &_fmt)
-            Check(ffmpeg.avformat_open_input(fmt, name, null, null), "无法打开文件");
-        Check(ffmpeg.avformat_find_stream_info(_fmt, null), "无法读取流信息");
+            Check(ffmpeg.avformat_open_input(fmt, name, null, null), Tr("无法打开文件", "Cannot open the file"));
+        Check(ffmpeg.avformat_find_stream_info(_fmt, null), Tr("无法读取流信息", "Cannot read the stream information"));
 
         AVCodec* decoder = null;
         var index = ffmpeg.av_find_best_stream(_fmt, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
-        Check(index, "没有可播放的音轨");
+        Check(index, Tr("没有可播放的音轨", "There is no audio track to play"));
         _stream = _fmt->streams[index];
         for (var i = 0; i < _fmt->nb_streams; i++)
             if (i != index) _fmt->streams[i]->discard = AVDiscard.AVDISCARD_ALL;
 
         _codec = ffmpeg.avcodec_alloc_context3(decoder);
-        Check(ffmpeg.avcodec_parameters_to_context(_codec, _stream->codecpar), "解码参数无效");
+        Check(ffmpeg.avcodec_parameters_to_context(_codec, _stream->codecpar), Tr("解码参数无效", "Invalid decoder parameters"));
         // Needed for the decoder to trim encoder delay and padding, which is what makes MP3/AAC gapless.
         _codec->pkt_timebase = _stream->time_base;
-        Check(ffmpeg.avcodec_open2(_codec, decoder, null), "解码器打开失败");
+        Check(ffmpeg.avcodec_open2(_codec, decoder, null), Tr("解码器打开失败", "Cannot open the decoder"));
 
         _packet = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
@@ -241,7 +241,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         var ts = (long)(target / ffmpeg.av_q2d(_stream->time_base));
         var r = ffmpeg.avformat_seek_file(_fmt, _stream->index, long.MinValue, ts, ts, 0);
         if (r < 0) r = ffmpeg.av_seek_frame(_fmt, _stream->index, ts, ffmpeg.AVSEEK_FLAG_BACKWARD | ffmpeg.AVSEEK_FLAG_ANY);
-        Check(r, "无法跳转");
+        Check(r, Tr("无法跳转", "Cannot seek"));
         ffmpeg.avcodec_flush_buffers(_codec);
         FreeSwr();
         _pendingOffset = _pendingCount = 0;
@@ -284,7 +284,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
 
     private void SkipDamage(int error)
     {
-        if (++_damage > 500) throw new DecoderException($"文件损坏：{ErrorText(error)}");
+        if (++_damage > 500) throw new DecoderException(Tr($"文件损坏：{ErrorText(error)}", $"The file is damaged: {ErrorText(error)}"));
     }
 
     private int ReadPacket()
@@ -339,7 +339,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
             planes[0] = (byte*)output;
             got = ffmpeg.swr_convert(_swr, planes, capacity, input, inputFrames);
         }
-        Check(got, "重采样失败");
+        Check(got, Tr("重采样失败", "Resampling failed"));
         _pendingOffset = 0;
         _pendingCount = got * OutputChannels;
         return got > 0;
@@ -356,10 +356,10 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         ffmpeg.av_channel_layout_default(&output, OutputChannels);
         fixed (SwrContext** swr = &_swr)
             Check(ffmpeg.swr_alloc_set_opts2(swr, &output, AVSampleFormat.AV_SAMPLE_FMT_FLT, OutputRate,
-                &frame->ch_layout, (AVSampleFormat)frame->format, frame->sample_rate, 0, null), "重采样器创建失败");
+                &frame->ch_layout, (AVSampleFormat)frame->format, frame->sample_rate, 0, null), Tr("重采样器创建失败", "Cannot create the resampler"));
         ffmpeg.av_opt_set_int(_swr, "filter_size", 64, 0);
         ffmpeg.av_opt_set_double(_swr, "cutoff", 0.97, 0);
-        Check(ffmpeg.swr_init(_swr), "重采样器初始化失败");
+        Check(ffmpeg.swr_init(_swr), Tr("重采样器初始化失败", "Cannot start the resampler"));
         (_swrRate, _swrFormat, _swrChannels) = (frame->sample_rate, frame->format, frame->ch_layout.nb_channels);
     }
 
@@ -455,7 +455,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
 
     private static void Check(int result, string what)
     {
-        if (result < 0) throw new DecoderException($"{what}：{ErrorText(result)}");
+        if (result < 0) throw new DecoderException($"{what}: {ErrorText(result)}");
     }
 
     public void Dispose()

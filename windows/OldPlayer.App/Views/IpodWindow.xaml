@@ -36,7 +36,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition/></Grid.ColumnDefinitions>
                         <c:ReflectedCover Track="{Binding Current}" Width="106" HorizontalAlignment="Left"><c:ReflectedCover.RenderTransform><SkewTransform AngleY="3.5"/></c:ReflectedCover.RenderTransform></c:ReflectedCover>
                         <StackPanel Grid.Column="1" Margin="4,8,0,0">
-                            <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue=没有在播放}" FontWeight="Bold" FontSize="13.5" Foreground="Black" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue={c:Tr '没有在播放', 'Nothing playing'}}" FontWeight="Bold" FontSize="13.5" Foreground="Black" TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding Current.DisplayArtist}" FontSize="12" Foreground="#303338" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
                             <TextBlock Text="{Binding Current.Album}" FontSize="12" Foreground="#5A6068" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
                             <TextBlock x:Name="Counter" FontSize="11" Foreground="#8A9098" Margin="0,8,0,0"/>

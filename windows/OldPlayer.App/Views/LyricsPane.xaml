@@ -14,9 +14,9 @@
             <c:LyricsView Grid.Column="1" ActiveBrush="White" IdleBrush="#8CFFFFFF" FontSize="22"/>
         </Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Visibility="{Binding Lyrics.Synced, Converter={StaticResource ShowIf}}">
-            <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="早 0.5 秒" Click="OnEarlier" FontSize="11"/>
+            <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="{c:Tr '早 0.5 秒', '0.5 s earlier'}" Click="OnEarlier" FontSize="11"/>
             <TextBlock x:Name="Offset" Foreground="#80FFFFFF" Margin="10,0" FontSize="11"/>
-            <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="晚 0.5 秒" Click="OnLater" FontSize="11"/>
+            <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="{c:Tr '晚 0.5 秒', '0.5 s later'}" Click="OnLater" FontSize="11"/>
         </StackPanel>
     </Grid>
 </UserControl>

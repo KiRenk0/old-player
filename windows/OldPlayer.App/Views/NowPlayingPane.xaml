@@ -5,8 +5,8 @@
         <c:VizView x:Name="Viz"/>
         <!-- effect name and arrows, shown while the pointer is over the picture -->
         <StackPanel x:Name="Bar" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Opacity="0" Background="#01000000">
-            <Button Style="{StaticResource IconButton}" Foreground="White" Content="{StaticResource I.Back}" Command="{Binding PreviousVizCommand}" ToolTip="上一个效果"/>
-            <Button Style="{StaticResource IconButton}" Foreground="White" Content="{StaticResource I.Ahead}" Command="{Binding NextVizCommand}" ToolTip="下一个效果"/>
+            <Button Style="{StaticResource IconButton}" Foreground="White" Content="{StaticResource I.Back}" Command="{Binding PreviousVizCommand}" ToolTip="{c:Tr '上一个效果', 'Previous effect'}"/>
+            <Button Style="{StaticResource IconButton}" Foreground="White" Content="{StaticResource I.Ahead}" Command="{Binding NextVizCommand}" ToolTip="{c:Tr '下一个效果', 'Next effect'}"/>
             <TextBlock Text="{Binding CurrentViz.FullName}" Foreground="White" VerticalAlignment="Center" Margin="8,0,12,0">
                 <TextBlock.Effect><DropShadowEffect ShadowDepth="0" BlurRadius="4"/></TextBlock.Effect>
             </TextBlock>

@@ -64,22 +64,22 @@
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="14,8">
-                    <Button Style="{StaticResource LinkButton}" Content="添加音乐文件夹…" Click="OnAddFolder" HorizontalAlignment="Left"/>
-                    <Button Style="{StaticResource LinkButton}" Content="重新扫描" Command="{Binding RescanCommand}" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+                    <Button Style="{StaticResource LinkButton}" Content="{c:Tr '添加音乐文件夹…', 'Add a music folder…'}" Click="OnAddFolder" HorizontalAlignment="Left"/>
+                    <Button Style="{StaticResource LinkButton}" Content="{c:Tr '重新扫描', 'Scan again'}" Command="{Binding RescanCommand}" HorizontalAlignment="Left" Margin="0,5,0,0"/>
                     <TextBlock Text="{Binding ScanText}" Style="{StaticResource DimCell}" FontSize="11" Margin="0,5,0,0" Visibility="{Binding IsScanning, Converter={StaticResource ShowIf}}"/>
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,10,0,0">
-                        <TextBlock Text="媒体库" Margin="14,0,0,4" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Person}" Content="艺术家" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Artists}"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Disc}" Content="专辑" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Albums}"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Note}" Content="歌曲" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Tag}" Content="流派" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Genres}"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Clock}" Content="最近播放" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Recent}"/>
-                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Chart}" Content="听歌统计" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Stats}"/>
+                        <TextBlock Text="{c:Tr '媒体库', 'Library'}" Margin="14,0,0,4" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Person}" Content="{c:Tr '艺术家', 'Artists'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Artists}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Disc}" Content="{c:Tr '专辑', 'Albums'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Albums}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Note}" Content="{c:Tr '歌曲', 'Songs'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Tag}" Content="{c:Tr '流派', 'Genres'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Genres}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Clock}" Content="{c:Tr '最近播放', 'Recently played'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Recent}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Chart}" Content="{c:Tr '听歌统计', 'Statistics'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Stats}"/>
                         <DockPanel Margin="14,14,14,4">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="新建" FontSize="11" Click="OnNewPlaylist"/>
-                            <TextBlock Text="播放列表" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '新建', 'New'}" FontSize="11" Click="OnNewPlaylist"/>
+                            <TextBlock Text="{c:Tr '播放列表', 'Playlists'}" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
                         </DockPanel>
                         <ItemsControl ItemsSource="{Binding Playlists}">
                             <ItemsControl.ItemTemplate>
@@ -87,8 +87,8 @@
                                     <Button Click="OnOpenPlaylist" Focusable="False" Cursor="Hand">
                                         <Button.ContextMenu>
                                             <ContextMenu>
-                                                <MenuItem Header="重命名…" Click="OnRenamePlaylist"/>
-                                                <MenuItem Header="删除播放列表" Click="OnDeletePlaylist"/>
+                                                <MenuItem Header="{c:Tr '重命名…', 'Rename…'}" Click="OnRenamePlaylist"/>
+                                                <MenuItem Header="{c:Tr '删除播放列表', 'Delete playlist'}" Click="OnDeletePlaylist"/>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                         <Button.Template>
@@ -116,14 +116,14 @@
             <Border DockPanel.Dock="Top" Padding="14,10" Background="{DynamicResource Header.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,0,1">
                 <DockPanel>
                     <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Foreground="{DynamicResource Accent}" Content="{StaticResource I.Back}" Command="{Binding BackCommand}" Margin="-6,0,6,0"
-                            Visibility="{Binding OpenGroup, Converter={StaticResource ShowIf}}" ToolTip="返回"/>
+                            Visibility="{Binding OpenGroup, Converter={StaticResource ShowIf}}" ToolTip="{c:Tr '返回', 'Back'}"/>
                     <Grid DockPanel.Dock="Left" Width="64" Height="64" Margin="0,0,14,0" Visibility="{Binding OpenGroup, Converter={StaticResource ShowIf}}">
                         <c:CoverImage Track="{Binding OpenGroup.Cover}" Pixels="160"/>
                         <Border BorderBrush="#40000000" BorderThickness="1"/>
                     </Grid>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource LinkButton}" Content="全部播放" Click="OnPlayAll" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
-                        <Button Style="{StaticResource LinkButton}" Content="随机播放全部" Command="{Binding ShuffleAllCommand}" Margin="12,0,0,0"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{c:Tr '全部播放', 'Play all'}" Click="OnPlayAll" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{c:Tr '随机播放全部', 'Shuffle all'}" Command="{Binding ShuffleAllCommand}" Margin="12,0,0,0"/>
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{Binding Title}" FontSize="19" TextTrimming="CharacterEllipsis"/>
@@ -145,12 +145,12 @@
                     <ListView.View>
                         <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
                             <GridViewColumn Header="#" Width="40"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="标题" Width="240"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="时长" Width="56"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DurationText}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="艺术家" Width="160"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayArtist}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="专辑" Width="180"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayAlbum}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="格式" Width="58"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Codec}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="次数" Width="46"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding PlayCount, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '标题', 'Title'}" Width="240"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '时长', 'Length'}" Width="56"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DurationText}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '艺术家', 'Artist'}" Width="160"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayArtist}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '专辑', 'Album'}" Width="180"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayAlbum}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '格式', 'Format'}" Width="58"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Codec}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '次数', 'Plays'}" Width="46"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding PlayCount, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                         </GridView>
                     </ListView.View>
                 </ListView>
@@ -170,20 +170,20 @@
                                 </DockPanel>
                             </DataTemplate>
                         </StackPanel.Resources>
-                        <TextBlock><Run Text="最近 7 天："/><Run Text="{Binding Week, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-                        <TextBlock Margin="0,4,0,0"><Run Text="总计："/><Run Text="{Binding Total, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-                        <TextBlock Text="30 天内听得最多的艺术家" FontSize="15" Margin="0,20,0,6"/>
+                        <TextBlock><Run Text="{c:Tr '最近 7 天：', 'Last 7 days: '}"/><Run Text="{Binding Week, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                        <TextBlock Margin="0,4,0,0"><Run Text="{c:Tr '总计：', 'In total: '}"/><Run Text="{Binding Total, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                        <TextBlock Text="{c:Tr '30 天内听得最多的艺术家', 'Most played artists, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
                         <ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource StatRow}"/>
-                        <TextBlock Text="30 天内听得最多的歌曲" FontSize="15" Margin="0,20,0,6"/>
+                        <TextBlock Text="{c:Tr '30 天内听得最多的歌曲', 'Most played songs, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
                         <ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource StatRow}"/>
-                        <TextBlock Text="30 天内听得最多的专辑" FontSize="15" Margin="0,20,0,6"/>
+                        <TextBlock Text="{c:Tr '30 天内听得最多的专辑', 'Most played albums, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
                         <ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource StatRow}"/>
                     </StackPanel>
                 </ScrollViewer>
 
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource ShowIf}}">
-                    <TextBlock Text="媒体库还是空的" FontSize="17" HorizontalAlignment="Center"/>
-                    <Button Style="{StaticResource LinkButton}" Content="选择音乐文件夹" Click="OnAddFolder" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                    <TextBlock Text="{c:Tr '媒体库还是空的', 'The library is still empty'}" FontSize="17" HorizontalAlignment="Center"/>
+                    <Button Style="{StaticResource LinkButton}" Content="{c:Tr '选择音乐文件夹', 'Choose a music folder'}" Click="OnAddFolder" HorizontalAlignment="Center" Margin="0,10,0,0"/>
                 </StackPanel>
             </Grid>
         </DockPanel>

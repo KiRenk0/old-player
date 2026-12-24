@@ -43,7 +43,7 @@ public partial class LibraryPane
 
     private async void OnAddFolder(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = "选择音乐文件夹", Multiselect = true };
+        var dialog = new OpenFolderDialog { Title = Tr("选择音乐文件夹", "Choose a music folder"), Multiselect = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         foreach (var f in dialog.FolderNames)
             if (!Model.Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)) Model.Settings.Folders.Add(f);
@@ -69,7 +69,7 @@ public partial class LibraryPane
 
     private void OnNewPlaylist(object sender, RoutedEventArgs e)
     {
-        if (Prompt.Ask(Window.GetWindow(this), "新建播放列表", "") is not { } name) return;
+        if (Prompt.Ask(Window.GetWindow(this), Tr("新建播放列表", "New playlist"), "") is not { } name) return;
         Model.Library.CreatePlaylist(name);
         Model.Reload();
     }
@@ -77,7 +77,7 @@ public partial class LibraryPane
     private void OnRenamePlaylist(object sender, RoutedEventArgs e)
     {
         var list = ListOf(sender);
-        if (Prompt.Ask(Window.GetWindow(this), "重命名播放列表", list.Title) is not { } name) return;
+        if (Prompt.Ask(Window.GetWindow(this), Tr("重命名播放列表", "Rename playlist"), list.Title) is not { } name) return;
         Model.Library.RenamePlaylist(list.PlaylistId, name);
         Model.Reload();
     }
@@ -85,7 +85,7 @@ public partial class LibraryPane
     private void OnDeletePlaylist(object sender, RoutedEventArgs e)
     {
         var list = ListOf(sender);
-        if (MessageBox.Show(Window.GetWindow(this)!, $"删除播放列表“{list.Title}”？歌曲文件不会被删除。", "Old Player", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        if (MessageBox.Show(Window.GetWindow(this)!, Tr($"删除播放列表“{list.Title}”？歌曲文件不会被删除。", $"Delete the playlist “{list.Title}”? The song files stay."), "Old Player", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
         Model.OpenGroup = null;
         Model.Library.DeletePlaylist(list.PlaylistId);
         Model.Reload();

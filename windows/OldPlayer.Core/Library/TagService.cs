@@ -169,7 +169,7 @@ public static class TagService
                 try { file = TagLib.File.Create(temp); }
                 catch (Exception e) when (e is not IOException && BlankStrayHandler(temp)) { file = TagLib.File.Create(temp); }
             }
-            catch (Exception e) when (e is not IOException) { throw new NotSupportedException("这个文件里的标签结构不规范，无法安全改写", e); }
+            catch (Exception e) when (e is not IOException) { throw new NotSupportedException(Tr("这个文件里的标签结构不规范，无法安全改写", "The tags in this file are malformed and cannot be rewritten safely"), e); }
             using (file)
             {
                 Apply(file.Tag, edit);
@@ -179,7 +179,7 @@ public static class TagService
             using (var d = new FFmpegDecoder(temp))
             {
                 if (Math.Abs((d.Info.Duration - before).TotalSeconds) > 0.5 || d.Read(new float[4096 * d.OutputChannels]) == 0)
-                    throw new InvalidDataException("写入标签后音频校验未通过，已保留原文件");
+                    throw new InvalidDataException(Tr("写入标签后音频校验未通过，已保留原文件", "The audio did not verify after writing the tags; the original file was kept"));
             }
             File.Replace(temp, path, null);
         }
@@ -267,9 +267,9 @@ public static class BatchRename
                 .Replace("{album}", t.DisplayAlbum).Replace("{year}", t.Year > 0 ? t.Year.ToString() : ""));
             var to = Path.Combine(Path.GetDirectoryName(t.Uri)!, name + Path.GetExtension(t.Uri));
             if (to == t.Uri) continue;
-            var problem = name.Length == 0 ? "文件名为空"
-                : !taken.Add(to) ? "与另一首重名"
-                : File.Exists(to) && !string.Equals(to, t.Uri, StringComparison.OrdinalIgnoreCase) ? "目标已存在"
+            var problem = name.Length == 0 ? Tr("文件名为空", "The name is empty")
+                : !taken.Add(to) ? Tr("与另一首重名", "Same name as another song")
+                : File.Exists(to) && !string.Equals(to, t.Uri, StringComparison.OrdinalIgnoreCase) ? Tr("目标已存在", "The file already exists")
                 : null;
             steps.Add(new RenameStep(t.Uri, to, problem));
         }

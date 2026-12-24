@@ -140,15 +140,15 @@ internal sealed class WasapiOutput : IOutput
             provider = new DeviceProvider(format, valid, false, fill);
             var changed = format.SampleRate != request.SampleRate ? $"{request.SampleRate / 1000.0:0.#} → " : "";
             Description = request.Dop
-                ? $"WASAPI 独占 · DoP {format.SampleRate / 1000.0:0.#} kHz"
-                : $"WASAPI 独占 · {changed}{format.SampleRate / 1000.0:0.#} kHz / {valid} bit";
+                ? Tr($"WASAPI 独占 · DoP {format.SampleRate / 1000.0:0.#} kHz", $"WASAPI exclusive · DoP {format.SampleRate / 1000.0:0.#} kHz")
+                : Tr($"WASAPI 独占 · {changed}{format.SampleRate / 1000.0:0.#} kHz / {valid} bit", $"WASAPI exclusive · {changed}{format.SampleRate / 1000.0:0.#} kHz / {valid} bit");
         }
         else
         {
             var mix = _device.AudioClient.MixFormat;
             var format = WaveFormat.CreateIeeeFloatWaveFormat(mix.SampleRate, 2);
             provider = new DeviceProvider(format, 32, true, fill);
-            Description = $"WASAPI 共享 · {mix.SampleRate / 1000.0:0.#} kHz";
+            Description = Tr($"WASAPI 共享 · {mix.SampleRate / 1000.0:0.#} kHz", $"WASAPI shared · {mix.SampleRate / 1000.0:0.#} kHz");
         }
         SampleRate = provider.WaveFormat.SampleRate;
         Channels = provider.WaveFormat.Channels;
@@ -179,8 +179,8 @@ internal sealed class WasapiOutput : IOutput
                     var format = new WaveFormatExtensible(rate, container, channels);
                     if (device.AudioClient.IsFormatSupported(AudioClientShareMode.Exclusive, format)) return (format, valid);
                 }
-        throw new NotSupportedException($"设备“{device.FriendlyName}”不支持以独占模式播放 {r.SampleRate / 1000.0:0.#} kHz"
-                                        + (r.Exact ? "，可以关闭“比特完美”或改用共享模式" : ""));
+        throw new NotSupportedException(Tr($"设备“{device.FriendlyName}”不支持以独占模式播放 {r.SampleRate / 1000.0:0.#} kHz", $"“{device.FriendlyName}” cannot play {r.SampleRate / 1000.0:0.#} kHz in exclusive mode")
+                                        + (r.Exact ? Tr("，可以关闭“比特完美”或改用共享模式", ". Turn off bit-perfect or use shared mode") : ""));
     }
 
     public bool Satisfies(OutputRequest r)
@@ -229,12 +229,12 @@ internal sealed class AsioOutput : IOutput
     {
         _request = request;
         var driver = request.DeviceId ?? AsioOut.GetDriverNames().FirstOrDefault()
-            ?? throw new NotSupportedException("没有找到 ASIO 驱动");
+            ?? throw new NotSupportedException(Tr("没有找到 ASIO 驱动", "No ASIO driver found"));
         _out = new AsioOut(driver);
         try
         {
             if (!_out.IsSampleRateSupported(request.SampleRate))
-                throw new NotSupportedException($"ASIO 驱动“{driver}”不支持 {request.SampleRate / 1000.0:0.#} kHz");
+                throw new NotSupportedException(Tr($"ASIO 驱动“{driver}”不支持 {request.SampleRate / 1000.0:0.#} kHz", $"The ASIO driver “{driver}” does not support {request.SampleRate / 1000.0:0.#} kHz"));
             SampleRate = request.SampleRate;
             Channels = Math.Min(request.Channels, _out.DriverOutputChannelCount);
             var format = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);

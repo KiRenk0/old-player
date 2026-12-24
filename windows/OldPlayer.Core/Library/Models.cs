@@ -39,14 +39,14 @@ public sealed record Track
     public int Rating { get; init; }
 
     /// <summary>Lists hand this to screen readers.</summary>
-    public override string ToString() => $"{DisplayTitle}，{DisplayArtist}，{DurationText}";
+    public override string ToString() => $"{DisplayTitle}, {DisplayArtist}, {DurationText}";
 
     public bool IsNetwork => Uri.StartsWith("src://", StringComparison.Ordinal);
     public bool IsCue => CueStartMs > 0 || CueEndMs != null;
     public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
     public string DisplayTitle => Title.Length > 0 ? Title : Path.GetFileNameWithoutExtension(Uri);
-    public string DisplayArtist => Artist.Length > 0 ? Artist : "未知艺术家";
-    public string DisplayAlbum => Album.Length > 0 ? Album : "未知专辑";
+    public string DisplayArtist => Artist.Length > 0 ? Artist : Tr("未知艺术家", "Unknown artist");
+    public string DisplayAlbum => Album.Length > 0 ? Album : Tr("未知专辑", "Unknown album");
     public string GroupArtist => AlbumArtist.Length > 0 ? AlbumArtist : DisplayArtist;
     /// <summary>Without an album artist, songs of one album in one folder belong together even when the singers differ.</summary>
     public string AlbumKey => $"{(AlbumArtist.Length > 0 || Album.Length == 0 ? AlbumArtist : Uri[..(Uri.LastIndexOfAny(['/', '\\']) + 1)])}\u001f{DisplayAlbum}";
@@ -74,6 +74,9 @@ public static class AudioFiles
         ".aiff", ".aifc", ".au", ".snd", ".caf", ".ogg", ".oga", ".opus", ".spx", ".wma", ".asf", ".ape", ".wv", ".tta",
         ".tak", ".mpc", ".mp+", ".mpp", ".dsf", ".dff", ".dts", ".dtshd", ".ac3", ".eac3", ".ec3", ".thd", ".mlp",
         ".amr", ".awb", ".3gp", ".ra", ".rm", ".mka", ".webm", ".shn", ".voc", ".gsm", ".at3", ".oma", ".aa3",
+        // Tracker music, played by libopenmpt.
+        ".mod", ".xm", ".it", ".s3m", ".mptm", ".stm", ".mtm", ".med", ".okt", ".mo3",
+        ".umx", ".ult", ".far", ".mdl", ".dbm", ".amf", ".ptm", ".psm", ".669",
     };
 
     public static bool IsAudio(string path) => Extensions.Contains(Path.GetExtension(path));

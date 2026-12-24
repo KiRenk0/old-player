@@ -152,9 +152,9 @@
             <Line X2="4000" Y1="26" Y2="26" Stroke="#D9C29A" StrokeThickness="1.4" StrokeDashArray="5.7 3.4"/>
             <TextBlock Text="Old Player" Foreground="#F0DFC4" FontWeight="Bold" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,5" Effect="{StaticResource Engraved}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" TextElement.Foreground="#F0DFC4">
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="{c:Tr '最小化', 'Minimise'}"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="{c:Tr '最大化', 'Maximise'}"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="{c:Tr '关闭', 'Close'}"/>
             </StackPanel>
         </Grid>
 
@@ -166,19 +166,19 @@
                 <Border DockPanel.Dock="Top" Height="44" Background="{StaticResource NavBlue}" BorderBrush="#2D3642" BorderThickness="0,0,0,1">
                     <Grid Margin="6,0">
                         <TextBlock x:Name="Heading" Style="{StaticResource NavTitle}" Margin="84,0"/>
-                        <Button x:Name="BackButton" Style="{StaticResource BarButton}" Tag="back" Content="返回" HorizontalAlignment="Left" MinWidth="58" Click="OnBack"/>
+                        <Button x:Name="BackButton" Style="{StaticResource BarButton}" Tag="back" Content="{c:Tr '返回', 'Back'}" HorizontalAlignment="Left" MinWidth="58" Click="OnBack"/>
                         <Button x:Name="NowButton" Style="{StaticResource BarButton}" HorizontalAlignment="Right" Click="OnNow" Visibility="{Binding HasTrack, Converter={StaticResource ShowIf}}">
-                            <TextBlock TextAlignment="Center" FontSize="10.5" LineHeight="11.5" LineStackingStrategy="BlockLineHeight">正在<LineBreak/>播放</TextBlock>
+                            <TextBlock TextAlignment="Center" FontSize="10.5" LineHeight="11.5" LineStackingStrategy="BlockLineHeight"><Run Text="{c:Tr '正在', 'Now'}"/><LineBreak/><Run Text="{c:Tr '播放', 'Playing'}"/></TextBlock>
                         </Button>
                     </Grid>
                 </Border>
                 <Border DockPanel.Dock="Bottom" Height="52" Background="{StaticResource NavBlack}">
                     <UniformGrid Rows="1">
-                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.List}" Content="播放列表" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Playlists}" Click="OnTab"/>
-                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Person}" Content="艺术家" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Artists}" Click="OnTab"/>
-                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Note}" Content="歌曲" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}" Click="OnTab"/>
-                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Disc}" Content="专辑" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Albums}" Click="OnTab"/>
-                        <RadioButton x:Name="MoreTab" Style="{StaticResource TabItem}" Tag="{StaticResource I.Dots}" Content="更多" Click="OnMore"/>
+                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.List}" Content="{c:Tr '播放列表', 'Playlists'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Playlists}" Click="OnTab"/>
+                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Person}" Content="{c:Tr '艺术家', 'Artists'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Artists}" Click="OnTab"/>
+                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Note}" Content="{c:Tr '歌曲', 'Songs'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}" Click="OnTab"/>
+                        <RadioButton Style="{StaticResource TabItem}" Tag="{StaticResource I.Disc}" Content="{c:Tr '专辑', 'Albums'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Albums}" Click="OnTab"/>
+                        <RadioButton x:Name="MoreTab" Style="{StaticResource TabItem}" Tag="{StaticResource I.Dots}" Content="{c:Tr '更多', 'More'}" Click="OnMore"/>
                     </UniformGrid>
                 </Border>
                 <Border x:Name="SearchRow" DockPanel.Dock="Top" Height="42" BorderBrush="#8A97A6" BorderThickness="0,0,0,1">
@@ -186,8 +186,8 @@
                     <Border Margin="7,6" CornerRadius="15" Background="White" BorderBrush="#7D8B9B" BorderThickness="1">
                         <Grid>
                             <Path Data="{StaticResource I.Search}" Fill="#8A9097" Stretch="Uniform" Width="13" HorizontalAlignment="Left" Margin="9,0,0,0"/>
-                            <TextBlock Text="搜索" Foreground="#B4B9BF" FontSize="14" VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False" Visibility="{Binding Search.Length, Converter={StaticResource ShowIf}, ConverterParameter=not}"/>
-                            <TextBox AutomationProperties.Name="搜索" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
+                            <TextBlock Text="{c:Tr '搜索', 'Search'}" Foreground="#B4B9BF" FontSize="14" VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False" Visibility="{Binding Search.Length, Converter={StaticResource ShowIf}, ConverterParameter=not}"/>
+                            <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
                         </Grid>
                     </Border>
                 </Border>
@@ -214,13 +214,13 @@
                                 <StackPanel Margin="12,2,0,0">
                                     <TextBlock Text="{Binding OpenGroup.Subtitle}" FontWeight="Bold" FontSize="13" Foreground="#5B6168" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding OpenGroup.Title}" FontWeight="Bold" FontSize="16" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis" Foreground="Black"/>
-                                    <TextBlock Text="{Binding Songs.Count, StringFormat={}{0} 首歌曲}" Foreground="#7F858C" FontSize="12" Margin="0,4,0,0"/>
+                                    <TextBlock Text="{Binding Songs.Count, StringFormat={c:Tr '共 {0} 首歌曲', 'Songs: {0}'}}" Foreground="#7F858C" FontSize="12" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
                         <Button DockPanel.Dock="Top" Click="OnShuffle" Focusable="False" Visibility="{Binding Songs.Count, Converter={StaticResource ShowIf}}">
                             <Button.Template><ControlTemplate TargetType="Button">
-                                <Border x:Name="B" Background="White" BorderBrush="#DDDFE2" BorderThickness="0,0,0,1" Height="42"><DockPanel Margin="12,0"><Path DockPanel.Dock="Right" Data="{StaticResource I.Shuffle}" Fill="#3A62A8" Stretch="Uniform" Width="18"/><TextBlock Text="随机播放" FontWeight="Bold" FontSize="15.5" Foreground="Black" VerticalAlignment="Center"/></DockPanel></Border>
+                                <Border x:Name="B" Background="White" BorderBrush="#DDDFE2" BorderThickness="0,0,0,1" Height="42"><DockPanel Margin="12,0"><Path DockPanel.Dock="Right" Data="{StaticResource I.Shuffle}" Fill="#3A62A8" Stretch="Uniform" Width="18"/><TextBlock Text="{c:Tr '随机播放', 'Shuffle'}" FontWeight="Bold" FontSize="15.5" Foreground="Black" VerticalAlignment="Center"/></DockPanel></Border>
                                 <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F1F6FC"/></Trigger></ControlTemplate.Triggers>
                             </ControlTemplate></Button.Template>
                         </Button>
@@ -250,11 +250,11 @@
                                 <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="#F9FAFB"/><Setter Property="BorderBrush" Value="#80000000"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/><Setter Property="Margin" Value="0,6,0,14"/></Style>
                                 <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="14.5"/><Setter Property="Margin" Value="8,0"/><Setter Property="Effect" Value="{StaticResource Engraved}"/></Style>
                             </StackPanel.Resources>
-                            <TextBlock Text="听歌时间" Style="{StaticResource CardTitle}"/>
-                            <Border Style="{StaticResource Card}" Padding="12,9"><StackPanel TextElement.Foreground="Black" TextElement.FontSize="14"><TextBlock><Run Text="最近 7 天：" FontWeight="Bold"/><Run Text="{Binding Week, Mode=OneWay}"/></TextBlock><TextBlock Margin="0,6,0,0"><Run Text="总计：" FontWeight="Bold"/><Run Text="{Binding Total, Mode=OneWay}"/></TextBlock></StackPanel></Border>
-                            <TextBlock Text="30 天内的艺术家" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Artists.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource Stat}"/></Border>
-                            <TextBlock Text="30 天内的歌曲" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Songs.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource Stat}"/></Border>
-                            <TextBlock Text="30 天内的专辑" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Albums.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource Stat}"/></Border>
+                            <TextBlock Text="{c:Tr '听歌时间', 'Listening time'}" Style="{StaticResource CardTitle}"/>
+                            <Border Style="{StaticResource Card}" Padding="12,9"><StackPanel TextElement.Foreground="Black" TextElement.FontSize="14"><TextBlock><Run Text="{c:Tr '最近 7 天：', 'Last 7 days: '}" FontWeight="Bold"/><Run Text="{Binding Week, Mode=OneWay}"/></TextBlock><TextBlock Margin="0,6,0,0"><Run Text="{c:Tr '总计：', 'In total: '}" FontWeight="Bold"/><Run Text="{Binding Total, Mode=OneWay}"/></TextBlock></StackPanel></Border>
+                            <TextBlock Text="{c:Tr '30 天内的艺术家', 'Artists of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Artists.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource Stat}"/></Border>
+                            <TextBlock Text="{c:Tr '30 天内的歌曲', 'Songs of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Songs.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource Stat}"/></Border>
+                            <TextBlock Text="{c:Tr '30 天内的专辑', 'Albums of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Albums.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource Stat}"/></Border>
                         </StackPanel>
                     </ScrollViewer>
                     <!-- more -->
@@ -262,8 +262,8 @@
                         <ListBox.ItemTemplate><DataTemplate><DockPanel Height="46" Margin="12,0"><Path Data="{Binding Icon}" Fill="#5F6871" Stretch="Uniform" Width="22" Height="20" Margin="0,0,14,0"/><Path DockPanel.Dock="Right" Data="M0,0 L2,0 L8,6 L2,12 L0,12 L6,6 Z" Fill="#A4AAB2" VerticalAlignment="Center"/><TextBlock Text="{Binding Text}" Style="{StaticResource Main}" VerticalAlignment="Center"/></DockPanel></DataTemplate></ListBox.ItemTemplate>
                     </ListBox>
                     <StackPanel VerticalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource ShowIf}}">
-                        <TextBlock Text="没有音乐" FontSize="20" FontWeight="Bold" Foreground="#8A9097" HorizontalAlignment="Center"/>
-                        <Button Style="{StaticResource BarButton}" Content="选择音乐文件夹" HorizontalAlignment="Center" Margin="0,14,0,0" Click="OnSettings"/>
+                        <TextBlock Text="{c:Tr '没有音乐', 'No music'}" FontSize="20" FontWeight="Bold" Foreground="#8A9097" HorizontalAlignment="Center"/>
+                        <Button Style="{StaticResource BarButton}" Content="{c:Tr '选择音乐文件夹', 'Choose a music folder'}" HorizontalAlignment="Center" Margin="0,14,0,0" Click="OnSettings"/>
                     </StackPanel>
                 </Grid>
             </DockPanel>
@@ -272,10 +272,10 @@
             <DockPanel x:Name="PlayerSide" Grid.Column="1" Background="{x:Static c:Textures.Linen}">
                 <Border DockPanel.Dock="Top" Height="48" Background="{StaticResource NavBlack}">
                     <Grid Margin="6,0">
-                        <Button x:Name="ListButton" Style="{StaticResource BlackButton}" Tag="back" Content="返回" HorizontalAlignment="Left" MinWidth="54" Click="OnList"/>
+                        <Button x:Name="ListButton" Style="{StaticResource BlackButton}" Tag="back" Content="{c:Tr '返回', 'Back'}" HorizontalAlignment="Left" MinWidth="54" Click="OnList"/>
                         <StackPanel VerticalAlignment="Center" Margin="76,0">
                             <TextBlock Text="{Binding Current.DisplayArtist}" Foreground="#B4B4B4" FontWeight="Bold" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue=没有在播放}" Foreground="White" FontWeight="Bold" FontSize="12.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue={c:Tr '没有在播放', 'Nothing playing'}}" Foreground="White" FontWeight="Bold" FontSize="12.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding Current.Album}" Foreground="#B4B4B4" FontWeight="Bold" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <Button Style="{StaticResource BlackButton}" HorizontalAlignment="Right" Width="38" Click="OnFlow" ToolTip="Cover Flow"><Path Style="{StaticResource BarIcon}" Data="M7,4 H17 V20 H7 Z M1,6 L5,7.4 V16.6 L1,18 Z M23,6 L19,7.4 V16.6 L23,18 Z"/></Button>
@@ -306,10 +306,10 @@
                             <Button HorizontalAlignment="Left" Command="{Binding CycleRepeatCommand}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Mode}"><Setter Property="Content" Value="{StaticResource I.Repeat}"/><Style.Triggers><DataTrigger Binding="{Binding IsRepeating}" Value="True"><Setter Property="Foreground" Value="#4FA2FF"/></DataTrigger><DataTrigger Binding="{Binding IsRepeatOne}" Value="True"><Setter Property="Content" Value="{StaticResource I.RepeatOne}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
                             <Border HorizontalAlignment="Center" CornerRadius="5" BorderBrush="#80000000" BorderThickness="1" ClipToBounds="True">
                                 <StackPanel Orientation="Horizontal">
-                                    <RadioButton x:Name="CoverFace" Style="{StaticResource Segment}" Content="封面" IsChecked="True" Checked="OnFace"/>
-                                    <RadioButton x:Name="WordsFace" Style="{StaticResource Segment}" Content="歌词" Checked="OnFace"/>
-                                    <RadioButton x:Name="VizFace" Style="{StaticResource Segment}" Content="效果" Checked="OnFace"/>
-                                    <RadioButton x:Name="QueueFace" Style="{StaticResource Segment}" Content="列表" Checked="OnFace"/>
+                                    <RadioButton x:Name="CoverFace" Style="{StaticResource Segment}" Content="{c:Tr '封面', 'Cover'}" IsChecked="True" Checked="OnFace"/>
+                                    <RadioButton x:Name="WordsFace" Style="{StaticResource Segment}" Content="{c:Tr '歌词', 'Lyrics'}" Checked="OnFace"/>
+                                    <RadioButton x:Name="VizFace" Style="{StaticResource Segment}" Content="{c:Tr '效果', 'Effects'}" Checked="OnFace"/>
+                                    <RadioButton x:Name="QueueFace" Style="{StaticResource Segment}" Content="{c:Tr '列表', 'Queue'}" Checked="OnFace"/>
                                 </StackPanel>
                             </Border>
                             <Button HorizontalAlignment="Right" Command="{Binding ToggleShuffleCommand}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Mode}"><Setter Property="Content" Value="{StaticResource I.Shuffle}"/><Style.Triggers><DataTrigger Binding="{Binding Shuffle}" Value="True"><Setter Property="Foreground" Value="#4FA2FF"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
@@ -353,7 +353,7 @@
                 <TextBlock x:Name="FlowArtist" Foreground="#A8AEB6" FontSize="13.5" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
             </StackPanel>
             <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Width="42" Style="{StaticResource BlackButton}" Command="{Binding PlayPauseCommand}"><Path><Path.Style><Style TargetType="Path" BasedOn="{StaticResource BarIcon}"><Setter Property="Data" Value="{StaticResource I.Play}"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Data" Value="{StaticResource I.Pause}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path></Button>
-            <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Style="{StaticResource BlackButton}" Content="完成" Click="OnFlowDone"/>
+            <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Style="{StaticResource BlackButton}" Content="{c:Tr '完成', 'Done'}" Click="OnFlowDone"/>
             <!-- back of the sleeve -->
             <Border x:Name="FlowBack" Width="380" Margin="0,24,0,84" Visibility="Collapsed" Background="White" BorderBrush="#505860" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
                 <Border.RenderTransform><ScaleTransform/></Border.RenderTransform>

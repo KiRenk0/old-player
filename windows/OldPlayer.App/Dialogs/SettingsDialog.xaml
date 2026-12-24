@@ -1,5 +1,5 @@
 <d:DialogWindow x:Class="OldPlayer.App.Dialogs.SettingsDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" xmlns:c="clr-namespace:OldPlayer.App.Controls" Title="设置" Width="720" Height="540" MinWidth="640" MinHeight="460">
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" xmlns:c="clr-namespace:OldPlayer.App.Controls" Title="{c:Tr '设置', 'Settings'}" Width="720" Height="540" MinWidth="640" MinHeight="460">
     <d:DialogWindow.Resources>
         <Style x:Key="Head" TargetType="TextBlock"><Setter Property="FontSize" Value="15"/><Setter Property="Margin" Value="0,0,0,10"/></Style>
         <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Pane.Dim}"/><Setter Property="FontSize" Value="11.5"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,3,0,12"/></Style>
@@ -35,93 +35,96 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="声音输出"/><ListBoxItem Content="均衡器"/><ListBoxItem Content="歌词"/><ListBoxItem Content="音乐文件夹"/><ListBoxItem Content="网络曲库"/><ListBoxItem Content="其他"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="声音输出" Style="{StaticResource Head}"/>
-                    <TextBlock Text="设备"/>
+                    <TextBlock Text="{c:Tr '声音输出', 'Sound output'}" Style="{StaticResource Head}"/>
+                    <TextBlock Text="{c:Tr '设备', 'Device'}"/>
                     <ComboBox x:Name="Device" Margin="0,4,0,10" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <CheckBox x:Name="BitPerfect" Content="比特完美：不经过均衡器、响度平衡和软件音量" Click="OnSound"/>
-                    <TextBlock Style="{StaticResource Hint}" Text="只对独占和 ASIO 输出有效，此时用设备自己的音量调节。ASIO 尚未在真实声卡上验证。"/>
-                    <CheckBox x:Name="Dop" Content="DSD 以 DoP 方式直通" Click="OnSound"/>
-                    <TextBlock Style="{StaticResource Hint}" Text="解码器必须支持 DoP，否则会听到噪声。关闭时 DSD 会转换成 PCM。尚未在真实设备上验证。"/>
-                    <TextBlock Text="缓冲"/>
+                    <CheckBox x:Name="BitPerfect" Content="{c:Tr '比特完美：不经过均衡器、响度平衡和软件音量', 'Bit-perfect: bypass equaliser, loudness levelling and software volume'}" Click="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '只对独占和 ASIO 输出有效，此时用设备自己的音量调节。ASIO 尚未在真实声卡上验证。', 'Only for exclusive and ASIO output; use the volume control of the device itself. ASIO is not yet verified on a real sound card.'}"/>
+                    <CheckBox x:Name="Dop" Content="{c:Tr 'DSD 以 DoP 方式直通', 'Pass DSD through as DoP'}" Click="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '解码器必须支持 DoP，否则会听到噪声。关闭时 DSD 会转换成 PCM。尚未在真实设备上验证。', 'The DAC must support DoP, otherwise you hear noise. When off, DSD is converted to PCM. Not yet verified on a real device.'}"/>
+                    <TextBlock Text="{c:Tr '缓冲', 'Buffer'}"/>
                     <ComboBox x:Name="Latency" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <TextBlock Text="响度平衡 (ReplayGain)"/>
+                    <TextBlock Text="{c:Tr '响度平衡 (ReplayGain)', 'Loudness levelling (ReplayGain)'}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,14">
                         <ComboBox x:Name="GainMode" Width="160" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                        <TextBlock Text="前级" Margin="16,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{c:Tr '前级', 'Preamp'}" Margin="16,0,8,0" VerticalAlignment="Center"/>
                         <ComboBox x:Name="GainPreamp" Width="90" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     </StackPanel>
-                    <TextBlock Text="交叉淡化"/>
+                    <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
                     <ComboBox x:Name="Crossfade" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <TextBlock Style="{StaticResource Hint}"><Run Text="当前输出："/><Run Text="{Binding OutputText, Mode=OneWay}"/></TextBlock>
+                    <TextBlock Style="{StaticResource Hint}"><Run Text="{c:Tr '当前输出：', 'Output now: '}"/><Run Text="{Binding OutputText, Mode=OneWay}"/></TextBlock>
                 </StackPanel>
             </ScrollViewer>
 
             <DockPanel Visibility="Collapsed">
                 <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,14">
-                    <TextBlock Text="均衡器" Style="{StaticResource Head}" Margin="0,0,18,0"/>
-                    <CheckBox x:Name="EqOn" Content="启用" VerticalAlignment="Center" Click="OnEq"/>
+                    <TextBlock Text="{c:Tr '均衡器', 'Equaliser'}" Style="{StaticResource Head}" Margin="0,0,18,0"/>
+                    <CheckBox x:Name="EqOn" Content="{c:Tr '启用', 'On'}" VerticalAlignment="Center" Click="OnEq"/>
                     <ComboBox x:Name="EqPreset" DockPanel.Dock="Right" Width="150" DisplayMemberPath="Label" SelectionChanged="OnEqPreset"/>
-                    <TextBlock DockPanel.Dock="Right" Text="预设" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock DockPanel.Dock="Right" Text="{c:Tr '预设', 'Preset'}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="双击推子归零。提升频段时把前级调低一些可以避免触发限幅。"/>
+                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="{c:Tr '双击推子归零。提升频段时把前级调低一些可以避免触发限幅。', 'Double-click a fader to centre it. Lower the preamp when you raise bands, so the limiter stays out of it.'}"/>
                 <UniformGrid x:Name="Faders" Rows="1"/>
             </DockPanel>
 
             <StackPanel Visibility="Collapsed">
-                <TextBlock Text="歌词" Style="{StaticResource Head}"/>
-                <CheckBox x:Name="Online" Content="本地没有歌词时，到 LRCLIB 在线查找" Click="OnLyrics"/>
-                <TextBlock Style="{StaticResource Hint}" Text="开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。"/>
-                <CheckBox x:Name="Desktop" Content="显示桌面歌词" Click="OnLyrics"/>
-                <CheckBox x:Name="DesktopLocked" Content="锁定桌面歌词（鼠标可以穿过它点到下面的窗口）" Margin="0,8,0,0" Click="OnLyrics"/>
+                <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>
+                <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Click="OnLyrics"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。', 'When on, title and artist of the song being played are sent to lrclib.net.'}"/>
+                <CheckBox x:Name="Desktop" Content="{c:Tr '显示桌面歌词', 'Show desktop lyrics'}" Click="OnLyrics"/>
+                <CheckBox x:Name="DesktopLocked" Content="{c:Tr '锁定桌面歌词（鼠标可以穿过它点到下面的窗口）', 'Lock desktop lyrics (clicks go through to the window below)'}" Margin="0,8,0,0" Click="OnLyrics"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                    <TextBlock Text="桌面歌词字号" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="{c:Tr '桌面歌词字号', 'Desktop lyrics size'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <ComboBox x:Name="DesktopSize" Width="90" DisplayMemberPath="Label" SelectionChanged="OnLyrics"/>
                 </StackPanel>
             </StackPanel>
 
             <DockPanel Visibility="Collapsed">
-                <TextBlock DockPanel.Dock="Top" Text="音乐文件夹" Style="{StaticResource Head}"/>
+                <TextBlock DockPanel.Dock="Top" Text="{c:Tr '音乐文件夹', 'Music folders'}" Style="{StaticResource Head}"/>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
-                    <Button Style="{StaticResource GlossButton}" Content="添加…" Click="OnAddFolder" Margin="0,0,8,0"/>
-                    <Button Style="{StaticResource GlossButton}" Content="移除" Click="OnRemoveFolder" Margin="0,0,8,0"/>
-                    <Button Style="{StaticResource GlossButton}" Content="重新扫描" Command="{Binding RescanCommand}"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '添加…', 'Add…'}" Click="OnAddFolder" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '移除', 'Remove'}" Click="OnRemoveFolder" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '重新扫描', 'Scan again'}" Command="{Binding RescanCommand}"/>
                 </StackPanel>
-                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="局域网共享按 \\服务器\共享 的形式添加即可。移除文件夹不会删除里面的文件。"/>
+                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{c:Tr '局域网共享按 \\\\服务器\\共享 的形式添加即可。移除文件夹不会删除里面的文件。', 'Add network shares as \\\\server\\share. Removing a folder does not delete its files.'}"/>
                 <ListBox x:Name="FolderList" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}"/>
             </DockPanel>
 
             <DockPanel Visibility="Collapsed">
-                <TextBlock DockPanel.Dock="Top" Text="网络曲库" Style="{StaticResource Head}"/>
+                <TextBlock DockPanel.Dock="Top" Text="{c:Tr '网络曲库', 'Network libraries'}" Style="{StaticResource Head}"/>
                 <ListBox x:Name="SourceList" DockPanel.Dock="Top" Height="130" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}" DisplayMemberPath="Label"/>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,16">
-                    <Button Style="{StaticResource GlossButton}" Content="移除所选" Click="OnRemoveSource"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '移除所选', 'Remove selected'}" Click="OnRemoveSource"/>
                 </StackPanel>
                 <Grid DockPanel.Dock="Top">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                    <TextBlock Text="类型" VerticalAlignment="Center"/><ComboBox x:Name="SourceKindBox" Grid.Column="1" Margin="0,3" SelectedIndex="0"><ComboBoxItem Content="WebDAV"/><ComboBoxItem Content="Subsonic / Navidrome"/></ComboBox>
-                    <TextBlock Grid.Row="1" Text="名称" VerticalAlignment="Center"/><TextBox x:Name="SourceName" Grid.Row="1" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Grid.Row="2" Text="地址" VerticalAlignment="Center"/><TextBox x:Name="SourceAddress" Grid.Row="2" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Grid.Row="3" Text="用户名" VerticalAlignment="Center"/><TextBox x:Name="SourceUser" Grid.Row="3" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
-                    <TextBlock Grid.Row="4" Text="密码" VerticalAlignment="Center"/><PasswordBox x:Name="SourcePassword" Grid.Row="4" Grid.Column="1" Margin="0,3" Padding="4,3"/>
+                    <TextBlock Text="{c:Tr '类型', 'Kind'}" VerticalAlignment="Center"/><ComboBox x:Name="SourceKindBox" Grid.Column="1" Margin="0,3" SelectedIndex="0"><ComboBoxItem Content="WebDAV"/><ComboBoxItem Content="Subsonic / Navidrome"/></ComboBox>
+                    <TextBlock Grid.Row="1" Text="{c:Tr '名称', 'Name'}" VerticalAlignment="Center"/><TextBox x:Name="SourceName" Grid.Row="1" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                    <TextBlock Grid.Row="2" Text="{c:Tr '地址', 'Address'}" VerticalAlignment="Center"/><TextBox x:Name="SourceAddress" Grid.Row="2" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                    <TextBlock Grid.Row="3" Text="{c:Tr '用户名', 'User'}" VerticalAlignment="Center"/><TextBox x:Name="SourceUser" Grid.Row="3" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                    <TextBlock Grid.Row="4" Text="{c:Tr '密码', 'Password'}" VerticalAlignment="Center"/><PasswordBox x:Name="SourcePassword" Grid.Row="4" Grid.Column="1" Margin="0,3" Padding="4,3"/>
                 </Grid>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="70,8,0,0">
-                    <Button x:Name="AddSource" Style="{StaticResource GlossButton}" Content="连接并添加" Click="OnAddSource"/>
+                    <Button x:Name="AddSource" Style="{StaticResource GlossButton}" Content="{c:Tr '连接并添加', 'Connect and add'}" Click="OnAddSource"/>
                     <TextBlock x:Name="SourceStatus" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="330"/>
                 </StackPanel>
-                <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Bottom" Text="密码用 Windows 账户加密后保存在本机。"/>
+                <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Bottom" Text="{c:Tr '密码用 Windows 账户加密后保存在本机。', 'Passwords are stored on this computer, encrypted with your Windows account.'}"/>
             </DockPanel>
 
             <StackPanel Visibility="Collapsed">
-                <TextBlock Text="其他" Style="{StaticResource Head}"/>
-                <CheckBox x:Name="Tray" Content="关闭窗口时留在托盘继续播放" Click="OnOther"/>
-                <TextBlock Text="网络歌曲缓存上限" Margin="0,16,0,4"/>
+                <TextBlock Text="{c:Tr '其他', 'Other'}" Style="{StaticResource Head}"/>
+                <TextBlock Text="语言 / Language" Margin="0,0,0,4"/>
+                <ComboBox x:Name="LanguageBox" Width="250" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
+                <TextBlock x:Name="LanguageHint" Style="{StaticResource Hint}" Visibility="Hidden"/>
+                <CheckBox x:Name="Tray" Content="{c:Tr '关闭窗口时留在托盘继续播放', 'Keep playing in the tray when the window is closed'}" Click="OnOther"/>
+                <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,16,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <TextBlock x:Name="DataPlace" Style="{StaticResource Hint}" Margin="0,18,0,0"/>
             </StackPanel>

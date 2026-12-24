@@ -36,8 +36,8 @@ public static class Prompt
     {
         var box = new TextBox { Text = initial, MinWidth = 300, Margin = new Thickness(0, 0, 0, 14) };
         box.SetResourceReference(FrameworkElement.StyleProperty, "FieldBox");
-        var ok = new Button { Content = "确定", IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "取消", IsCancel = true };
+        var ok = new Button { Content = Tr("确定", "OK"), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = Tr("取消", "Cancel"), IsCancel = true };
         foreach (var b in new[] { ok, cancel }) b.SetResourceReference(FrameworkElement.StyleProperty, "GlossButton");
         var window = new DialogWindow
         {

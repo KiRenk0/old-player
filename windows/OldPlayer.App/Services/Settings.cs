@@ -8,6 +8,8 @@ namespace OldPlayer.App.Services;
 
 public sealed class Settings
 {
+    /// <summary>"zh", "en", or empty for the language of Windows.</summary>
+    public string Language { get; set; } = "";
     public string Skin { get; set; } = "wmp11";
     public string Viz { get; set; } = "alchemy";
     public List<string> Folders { get; set; } = [];

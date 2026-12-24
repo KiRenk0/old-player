@@ -18,6 +18,8 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <Using Include="OldPlayer.Core" />
+    <Using Include="OldPlayer.Core.Lang" Static="true" />
     <!-- WPF has types of the same names -->
     <Using Include="OldPlayer.Core.Library.Track" Alias="Track" />
     <Using Include="OldPlayer.App.ViewModels.GroupItem" Alias="GroupItem" />

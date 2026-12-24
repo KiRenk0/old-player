@@ -23,9 +23,9 @@
         <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="36"/><RowDefinition Height="32"/><RowDefinition/><RowDefinition Height="76"/></Grid.RowDefinitions>
         <DockPanel Background="{DynamicResource Title.Back}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="{c:Tr '最小化', 'Minimise'}"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="{c:Tr '最大化', 'Maximise'}"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="{c:Tr '关闭', 'Close'}"/>
             </StackPanel>
             <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Note}" Fill="{DynamicResource Accent}" Margin="10,0,6,0"/>
             <TextBlock Text="Old Player" Foreground="{DynamicResource Chrome.Text}" VerticalAlignment="Center"/>
@@ -33,9 +33,9 @@
 
         <!-- breadcrumbs -->
         <DockPanel Grid.Row="1" Background="{DynamicResource Title.Back}">
-            <Button Style="{StaticResource RoundNav}" Content="{StaticResource I.Back}" Command="{Binding BackCommand}" Margin="8,0,8,0" ToolTip="返回"/>
+            <Button Style="{StaticResource RoundNav}" Content="{StaticResource I.Back}" Command="{Binding BackCommand}" Margin="8,0,8,0" ToolTip="{c:Tr '返回', 'Back'}"/>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource LinkButton}" Foreground="{DynamicResource Chrome.Text}" Content="媒体库" FontSize="14" Click="OnHome"/>
+                <Button Style="{StaticResource LinkButton}" Foreground="{DynamicResource Chrome.Text}" Content="{c:Tr '媒体库', 'Library'}" FontSize="14" Click="OnHome"/>
                 <TextBlock Text="  ▸  " Foreground="{DynamicResource Chrome.Dim}" FontSize="14"/>
                 <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Chrome.Text}" FontSize="14" MaxWidth="600" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
@@ -43,16 +43,16 @@
 
         <Border Grid.Row="2" Background="{DynamicResource Tabs.Back}" BorderBrush="{DynamicResource Frame.Edge}" BorderThickness="0,1,0,1">
             <DockPanel>
-                <TextBox AutomationProperties.Name="搜索" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
+                <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="6,0">
-                    <Button Style="{StaticResource Tool}" Content="文件 ▾" Click="OnMainMenu"/>
-                    <Button Style="{StaticResource Tool}" Content="效果 ▾" Click="OnVizMenu"/>
-                    <Button Style="{StaticResource Tool}" Content="皮肤 ▾" Click="OnSkinMenu"/>
-                    <Button Style="{StaticResource Tool}" Content="设置" Click="OnSettings"/>
+                    <Button Style="{StaticResource Tool}" Content="{c:Tr '文件 ▾', 'File ▾'}" Click="OnMainMenu"/>
+                    <Button Style="{StaticResource Tool}" Content="{c:Tr '效果 ▾', 'Effects ▾'}" Click="OnVizMenu"/>
+                    <Button Style="{StaticResource Tool}" Content="{c:Tr '皮肤 ▾', 'Skins ▾'}" Click="OnSkinMenu"/>
+                    <Button Style="{StaticResource Tool}" Content="{c:Tr '设置', 'Settings'}" Click="OnSettings"/>
                     <Rectangle Width="1" Fill="#A9C6E2" Margin="6,6"/>
-                    <RadioButton Style="{StaticResource Tool}" Content="媒体库" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=library}"/>
-                    <RadioButton Style="{StaticResource Tool}" Content="正在播放" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=now}"/>
-                    <RadioButton Style="{StaticResource Tool}" Content="歌词" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=lyrics}"/>
+                    <RadioButton Style="{StaticResource Tool}" Content="{c:Tr '媒体库', 'Library'}" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=library}"/>
+                    <RadioButton Style="{StaticResource Tool}" Content="{c:Tr '正在播放', 'Now Playing'}" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=now}"/>
+                    <RadioButton Style="{StaticResource Tool}" Content="{c:Tr '歌词', 'Lyrics'}" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=lyrics}"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -83,15 +83,15 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,6">
                         <Button Style="{StaticResource ShuffleButton}"/>
                         <Button Style="{StaticResource RepeatButton}"/>
-                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Stop}" Command="{Binding StopCommand}" ToolTip="停止"/>
-                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Previous}" Command="{Binding PreviousCommand}" ToolTip="上一首" Width="36"/>
+                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Stop}" Command="{Binding StopCommand}" ToolTip="{c:Tr '停止', 'Stop'}"/>
+                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Previous}" Command="{Binding PreviousCommand}" ToolTip="{c:Tr '上一首', 'Previous'}" Width="36"/>
                         <Button Style="{StaticResource PlayOrbButton}" Width="52" Height="52" Margin="6,-4,6,-4"/>
-                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Next}" Command="{Binding NextCommand}" ToolTip="下一首" Width="36"/>
+                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Next}" Command="{Binding NextCommand}" ToolTip="{c:Tr '下一首', 'Next'}" Width="36"/>
                         <Button Style="{StaticResource MuteButton}"/>
                         <c:DragSlider Style="{StaticResource VolumeWedge}" Value="{Binding Volume}"/>
                     </StackPanel>
                     <DockPanel Grid.Column="2" Margin="16,0,8,6" LastChildFill="False">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="{StaticResource I.Full}" Click="OnFullScreen" ToolTip="全屏效果"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="{StaticResource I.Full}" Click="OnFullScreen" ToolTip="{c:Tr '全屏效果', 'Full-screen effects'}"/>
                         <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,8,0" MaxWidth="230">
                             <TextBlock Text="{Binding FormatText}" Foreground="{DynamicResource Chrome.Dim}" FontSize="11" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding OutputText}" Foreground="{DynamicResource Chrome.Dim}" FontSize="11" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding OutputText}"/>

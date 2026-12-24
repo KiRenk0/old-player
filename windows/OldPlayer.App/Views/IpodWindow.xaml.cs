@@ -64,19 +64,19 @@ public partial class IpodWindow
     private Page MainPage() => new("Old Player",
     [
         new("Cover Flow", () => Show(Layer.Flow, 1), true),
-        new("音乐", () => Push(MusicPage()), true),
-        new("随机播放歌曲", () => { Model.ShuffleAllCommand.Execute(null); Show(Layer.Now, 1); }),
-        new("效果", () => Push(new Page("效果", [.. Model.AllViz.Select(v => new IpodEntry(v.FullName, () => { Model.CurrentViz = v; Show(Layer.Viz, 1); }))], true)), true),
-        new("歌词", () => Show(Layer.Words, 1), true),
-        new("设置", () => Push(SettingsPage()), true),
-        new("正在播放", () => Show(Layer.Now, 1), true),
+        new(Tr("音乐", "Music"), () => Push(MusicPage()), true),
+        new(Tr("随机播放歌曲", "Shuffle Songs"), () => { Model.ShuffleAllCommand.Execute(null); Show(Layer.Now, 1); }),
+        new(Tr("效果", "Effects"), () => Push(new Page(Tr("效果", "Effects"), [.. Model.AllViz.Select(v => new IpodEntry(v.FullName, () => { Model.CurrentViz = v; Show(Layer.Viz, 1); }))], true)), true),
+        new(Tr("歌词", "Lyrics"), () => Show(Layer.Words, 1), true),
+        new(Tr("设置", "Settings"), () => Push(SettingsPage()), true),
+        new(Tr("正在播放", "Now Playing"), () => Show(Layer.Now, 1), true),
     ], false);
 
-    private Page MusicPage() => new("音乐",
+    private Page MusicPage() => new(Tr("音乐", "Music"),
     [
         .. new[] { Section.Playlists, Section.Artists, Section.Albums, Section.Genres }.Select(s => new IpodEntry(MainViewModel.SectionName(s), () => Push(GroupPage(s)), true)),
-        new("歌曲", () => Push(SongPage("歌曲", [.. Model.AllTracks.OrderBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
-        new("最近播放", () => Push(SongPage("最近播放", [.. Model.Library.RecentHistory(100).Select(h => h.Track).DistinctBy(t => t.Id)])), true),
+        new(Tr("歌曲", "Songs"), () => Push(SongPage(Tr("歌曲", "Songs"), [.. Model.AllTracks.OrderBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
+        new(Tr("最近播放", "Recently played"), () => Push(SongPage(Tr("最近播放", "Recently played"), [.. Model.Library.RecentHistory(100).Select(h => h.Track).DistinctBy(t => t.Id)])), true),
     ], false);
 
     private Page GroupPage(Section section) => new(MainViewModel.SectionName(section),
@@ -86,22 +86,22 @@ public partial class IpodWindow
     {
         var albums = section is Section.Artists or Section.Genres ? Model.GroupsOf(Section.Albums, g.Tracks) : [];
         if (albums.Count < 2) { Push(SongPage(g.Title, g.Tracks)); return; }
-        Push(new Page(g.Title, [new IpodEntry("全部歌曲", () => Push(SongPage(g.Title, g.Tracks)), true, g.Cover),
+        Push(new Page(g.Title, [new IpodEntry(Tr("全部歌曲", "All Songs"), () => Push(SongPage(g.Title, g.Tracks)), true, g.Cover),
             .. albums.Select(a => new IpodEntry(a.Title, () => Push(SongPage(a.Title, a.Tracks)), true, a.Cover))], false));
     }
 
     private Page SongPage(string title, IReadOnlyList<Track> songs) =>
         new(title, [.. songs.Select((t, i) => new IpodEntry(t.DisplayTitle, () => { Model.Player.PlayAll(songs, i); Show(Layer.Now, 1); }, Cover: t))], true);
 
-    private Page SettingsPage() => new("设置",
+    private Page SettingsPage() => new(Tr("设置", "Settings"),
     [
-        new("随机播放", () => { Model.Shuffle = !Model.Shuffle; List.InvalidateVisual(); }, Value: () => Model.Shuffle ? "开" : "关"),
-        new("重复", () => { Model.CycleRepeatCommand.Execute(null); List.InvalidateVisual(); }, Value: () => Model.Repeat switch { RepeatMode.All => "全部", RepeatMode.One => "一首", _ => "关" }),
-        new("滴答声", () => { Wheel.Clicks = Model.Settings.WheelClicks = !Wheel.Clicks; List.InvalidateVisual(); }, Value: () => Wheel.Clicks ? "开" : "关"),
-        new("大小", () => { SetScale(Model.Settings.IpodScale >= 1.4 ? 0.8 : Model.Settings.IpodScale + 0.2); List.InvalidateVisual(); }, Value: () => $"{Model.Settings.IpodScale:0%}"),
-        new("皮肤", () => Push(new Page("皮肤", [.. Model.AllSkins.Select(s => new IpodEntry(s.Name, () => Dispatcher.BeginInvoke(() => Model.Skin = s.Id)))], true)), true),
-        new("声音与更多…", ShowSettings),
-        new("关闭播放器", Close),
+        new(Tr("随机播放", "Shuffle"), () => { Model.Shuffle = !Model.Shuffle; List.InvalidateVisual(); }, Value: () => Model.Shuffle ? Tr("开", "On") : Tr("关", "Off")),
+        new(Tr("重复", "Repeat"), () => { Model.CycleRepeatCommand.Execute(null); List.InvalidateVisual(); }, Value: () => Model.Repeat switch { RepeatMode.All => Tr("全部", "All"), RepeatMode.One => Tr("一首", "One"), _ => Tr("关", "Off") }),
+        new(Tr("滴答声", "Clicker"), () => { Wheel.Clicks = Model.Settings.WheelClicks = !Wheel.Clicks; List.InvalidateVisual(); }, Value: () => Wheel.Clicks ? Tr("开", "On") : Tr("关", "Off")),
+        new(Tr("大小", "Size"), () => { SetScale(Model.Settings.IpodScale >= 1.4 ? 0.8 : Model.Settings.IpodScale + 0.2); List.InvalidateVisual(); }, Value: () => $"{Model.Settings.IpodScale:0%}"),
+        new(Tr("皮肤", "Skin"), () => Push(new Page(Tr("皮肤", "Skin"), [.. Model.AllSkins.Select(s => new IpodEntry(s.Name, () => Dispatcher.BeginInvoke(() => Model.Skin = s.Id)))], true)), true),
+        new(Tr("声音与更多…", "Sound and More…"), ShowSettings),
+        new(Tr("关闭播放器", "Close Player"), Close),
     ], true);
 
     private void Push(Page page) { _pages.Push(page); Show(Layer.Menu, 1); }
@@ -130,7 +130,7 @@ public partial class IpodWindow
             Caption.Text = page.Title;
             ShowSide();
         }
-        else Caption.Text = layer == Layer.Now ? "正在播放" : Model.Current?.DisplayTitle ?? "歌词";
+        else Caption.Text = layer == Layer.Now ? Tr("正在播放", "Now Playing") : Model.Current?.DisplayTitle ?? Tr("歌词", "Lyrics");
         if (layer == Layer.Flow) CaptionFlow();
         UpdateBar();
         if (from == 0) return;
@@ -173,7 +173,8 @@ public partial class IpodWindow
         PlayMark.Visibility = Model.HasTrack ? Visibility.Visible : Visibility.Collapsed;
         if (_layer != Layer.Now) return;
         var queue = Model.Queue;
-        Counter.Text = queue.Count > 0 ? $"第 {(Model.CurrentEntry is { } c ? queue.IndexOf(c) + 1 : 0)} 首，共 {queue.Count} 首" : "";
+        var at = Model.CurrentEntry is { } c ? queue.IndexOf(c) + 1 : 0;
+        Counter.Text = queue.Count > 0 ? Tr($"第 {at} 首，共 {queue.Count} 首", $"{at} of {queue.Count}") : "";
         var volume = _volumeShown.IsEnabled;
         var share = volume ? Model.Volume : Model.Progress;
         var width = Screen.Width - 26;
@@ -181,7 +182,7 @@ public partial class IpodWindow
         Fill.Visibility = _scrubbing ? Visibility.Collapsed : Visibility.Visible;
         Diamond.Visibility = _scrubbing ? Visibility.Visible : Visibility.Collapsed;
         Diamond.Margin = new Thickness(Math.Max(0, width * share - 6), 0, 0, 0);
-        (LeftText.Text, RightText.Text) = volume ? ("音量", $"{Model.Volume:0%}") : (Model.PositionText, Model.RemainingText);
+        (LeftText.Text, RightText.Text) = volume ? (Tr("音量", "Volume"), $"{Model.Volume:0%}") : (Model.PositionText, Model.RemainingText);
     }
 
     private void UpdateBattery()

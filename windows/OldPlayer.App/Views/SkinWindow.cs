@@ -151,7 +151,7 @@ public class SkinWindow : Window
             menu.Items.Add(sub);
         }
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("全屏显示", () => FullScreenViz.Show(Model), keys: "F11"));
+        menu.Items.Add(Item(Tr("全屏显示", "Full screen"), () => FullScreenViz.Show(Model), keys: "F11"));
         return menu;
 
         void Choose(Core.Visuals.VizPreset v) => (Model.CurrentViz, Model.Page) = (v, "now");
@@ -167,18 +167,18 @@ public class SkinWindow : Window
     protected ContextMenu MainMenu()
     {
         var menu = new ContextMenu();
-        menu.Items.Add(Item("打开文件…", OpenFiles, keys: "Ctrl+O"));
-        menu.Items.Add(Item("打开文件夹…", OpenFolder));
+        menu.Items.Add(Item(Tr("打开文件…", "Open files…"), OpenFiles, keys: "Ctrl+O"));
+        menu.Items.Add(Item(Tr("打开文件夹…", "Open folder…"), OpenFolder));
         menu.Items.Add(new Separator());
-        foreach (var (name, source) in new[] { ("效果", VizMenu()), ("皮肤", SkinMenu()) })
+        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()) })
         {
             var sub = new MenuItem { Header = name };
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }
             menu.Items.Add(sub);
         }
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("设置…", ShowSettings));
-        menu.Items.Add(Item("退出", App.Quit));
+        menu.Items.Add(Item(Tr("设置…", "Settings…"), ShowSettings));
+        menu.Items.Add(Item(Tr("退出", "Exit"), App.Quit));
         return menu;
     }
 
@@ -192,7 +192,7 @@ public class SkinWindow : Window
     private async void OpenFiles()
     {
         var filter = string.Join(';', Core.Library.AudioFiles.Extensions.Select(x => "*" + x));
-        var dialog = new OpenFileDialog { Multiselect = true, Filter = $"音频文件|{filter}|所有文件|*.*" };
+        var dialog = new OpenFileDialog { Multiselect = true, Filter = Tr($"音频文件|{filter}|所有文件|*.*", $"Audio files|{filter}|All files|*.*") };
         if (dialog.ShowDialog(this) == true) await Model.OpenFilesAsync(dialog.FileNames);
     }
 
@@ -221,7 +221,7 @@ public class SkinWindow : Window
         }
         ThumbButtonInfo Button(string key, string text, ICommand command) => new() { ImageSource = Icon(key), Description = text, Command = command };
         ImageSource play = Icon("I.Play"), pause = Icon("I.Pause");
-        var middle = Button("I.Play", "播放 / 暂停", Model.PlayPauseCommand);
+        var middle = Button("I.Play", Tr("播放 / 暂停", "Play / Pause"), Model.PlayPauseCommand);
         void Update(object? s, PropertyChangedEventArgs e)
         {
             if (e.PropertyName is null or nameof(MainViewModel.IsPlaying)) middle.ImageSource = Model.IsPlaying ? pause : play;
@@ -231,7 +231,7 @@ public class SkinWindow : Window
         Closed += (_, _) => Model.PropertyChanged -= Update;
         return new TaskbarItemInfo
         {
-            ThumbButtonInfos = [Button("I.Previous", "上一首", Model.PreviousCommand), middle, Button("I.Next", "下一首", Model.NextCommand)],
+            ThumbButtonInfos = [Button("I.Previous", Tr("上一首", "Previous"), Model.PreviousCommand), middle, Button("I.Next", Tr("下一首", "Next"), Model.NextCommand)],
         };
     }
 }

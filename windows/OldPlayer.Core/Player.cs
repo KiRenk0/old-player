@@ -224,7 +224,7 @@ public sealed class Player : IDisposable
     private FFmpegDecoder OpenDecoder(Track t, bool dop)
     {
         if (!t.IsNetwork) return new FFmpegDecoder(t.Uri, dop);
-        var source = SourceOf(t) ?? throw new DecoderException("这首歌所在的网络曲库已被移除");
+        var source = SourceOf(t) ?? throw new DecoderException(Tr("这首歌所在的网络曲库已被移除", "The network library of this song has been removed"));
         var path = SourceUri.Parse(t.Uri).Path;
         return new FFmpegDecoder(source.Open(path, _reading.Token), path, dop);
     }
@@ -269,7 +269,7 @@ public sealed class Player : IDisposable
         lock (_lock) { _askedFrom = _lastOffered = null; SetCurrent(e); }
         Replace(() =>
         {
-            using var slow = new Timer(_ => Error?.Invoke($"正在连接“{e.Track.DisplayTitle}”…"), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
+            using var slow = new Timer(_ => Error?.Invoke(Tr($"正在连接“{e.Track.DisplayTitle}”…", $"Connecting to “{e.Track.DisplayTitle}”…")), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
             Engine.Play(ToItem(e), from);
         });
     }
@@ -366,7 +366,7 @@ public sealed class Player : IDisposable
     private void OnFailed(PlayItem? item, Exception e)
     {
         var entry = item?.Tag as QueueEntry;
-        Error?.Invoke(entry is null ? e.Message : $"无法播放“{entry.Track.DisplayTitle}”：{e.Message}");
+        Error?.Invoke(entry is null ? e.Message : Tr($"无法播放“{entry.Track.DisplayTitle}”：{e.Message}", $"Cannot play “{entry.Track.DisplayTitle}”: {e.Message}"));
         // Only decoder trouble is about this one file. A device problem would fail for every track, so stop there.
         if (e is not DecoderException and not IOException and not HttpRequestException) return;
         if (Engine.State != PlaybackState.Stopped) return;

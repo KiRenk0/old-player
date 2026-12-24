@@ -8,14 +8,14 @@
                 <Border BorderBrush="#50808080" BorderThickness="1"/>
             </Grid>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue=没有在播放}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Current.DisplayTitle}"/>
+                <TextBlock Text="{Binding Current.DisplayTitle, FallbackValue={c:Tr '没有在播放', 'Nothing playing'}}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Current.DisplayTitle}"/>
                 <TextBlock Text="{Binding Current.DisplayArtist}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" Opacity="0.8"/>
                 <TextBlock Text="{Binding Current.Album}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" Opacity="0.6" FontSize="11.5"/>
             </StackPanel>
         </Grid>
         <DockPanel DockPanel.Dock="Bottom" Margin="12,6" LastChildFill="False">
-            <TextBlock Text="{Binding Queue.Count, StringFormat={}{0} 首}" Opacity="0.6" FontSize="11"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="存为播放列表" FontSize="11" Click="OnSave" Visibility="{Binding Queue.Count, Converter={StaticResource ShowIf}}"/>
+            <TextBlock Text="{Binding Queue.Count, StringFormat={c:Tr '共 {0} 首', 'Songs: {0}'}}" Opacity="0.6" FontSize="11"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '存为播放列表', 'Save as playlist'}" FontSize="11" Click="OnSave" Visibility="{Binding Queue.Count, Converter={StaticResource ShowIf}}"/>
         </DockPanel>
         <Border DockPanel.Dock="Top" Height="1" Background="#30808080"/>
         <ListBox x:Name="List" ItemsSource="{Binding Queue}" Style="{StaticResource PlainList}" Foreground="{DynamicResource Side.Text}" Margin="4,4,2,0"
@@ -24,7 +24,7 @@
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource QueueRow}">
                     <Setter Property="ContextMenu">
                         <Setter.Value>
-                            <ContextMenu><MenuItem Header="播放" Click="OnMenuPlay"/><MenuItem Header="从队列移除" Click="OnMenuRemove"/></ContextMenu>
+                            <ContextMenu><MenuItem Header="{c:Tr '播放', 'Play'}" Click="OnMenuPlay"/><MenuItem Header="{c:Tr '从队列移除', 'Remove from queue'}" Click="OnMenuRemove"/></ContextMenu>
                         </Setter.Value>
                     </Setter>
                 </Style>

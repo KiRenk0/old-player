@@ -102,7 +102,7 @@ public sealed class LyricsView : FrameworkElement
         if (_rows.Count == 0)
         {
             if (Model?.HasTrack != true) return;
-            var none = new FormattedText("没有找到歌词", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            var none = new FormattedText(Tr("没有找到歌词", "No lyrics found"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 new Typeface(FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), FontSize * 0.8, IdleBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(none, new Point((ActualWidth - none.Width) / 2, (ActualHeight - none.Height) / 2));
             return;

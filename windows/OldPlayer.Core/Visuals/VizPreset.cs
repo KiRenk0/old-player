@@ -12,6 +12,8 @@ public sealed record VizPreset
     public required string Id { get; init; }
     public required string Group { get; init; }
     public required string Name { get; init; }
+    public string? GroupEn { get; init; }
+    public string? NameEn { get; init; }
     public required string Kind { get; init; }
     public float[] WarpA { get; init; } = [1, 0, 0, 0];
     public float[] WarpB { get; init; } = [0, 1, 0, 1];
@@ -27,7 +29,7 @@ public sealed record VizPreset
     public string[] Palette { get; init; } = ["#ffffff", "#ffffff", "#ffffff", "#ffffff"];
     public VizLine[] Lines { get; init; } = [];
 
-    [JsonIgnore] public string FullName => $"{Group}：{Name}";
+    [JsonIgnore] public string FullName => $"{Group}{Tr("：", ": ")}{Name}";
     [JsonIgnore] public int BarCount => (int)Bars[0];
 
     public Rgb Color(int i) => Rgb.Parse(Palette[i]);
@@ -57,7 +59,11 @@ public sealed record AlchemyBook(double[] SceneSeconds, double BlendSeconds, Alc
 
 public sealed record VizBook(AlchemyBook Alchemy, VizPreset[] Presets)
 {
-    public static VizBook Load(string json) => JsonSerializer.Deserialize<VizBook>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    public static VizBook Load(string json)
+    {
+        var book = JsonSerializer.Deserialize<VizBook>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        return book with { Presets = [.. book.Presets.Select(p => p with { Group = Tr(p.Group, p.GroupEn ?? p.Group), Name = Tr(p.Name, p.NameEn ?? p.Name) })] };
+    }
 }
 
 /// <summary>What one frame needs, whether it came from a fixed preset or from the Alchemy director.</summary>

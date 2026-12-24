@@ -29,13 +29,13 @@ public partial class IphoneWindow
         MoreList.ItemsSource = new MoreItem[]
         {
             new("Cover Flow", Icon("I.Disc"), () => OnFlow(this, new RoutedEventArgs())),
-            new("流派", Icon("I.Tag"), () => Go(Section.Genres)),
-            new("最近播放", Icon("I.Clock"), () => Go(Section.Recent)),
-            new("听歌统计", Icon("I.Chart"), () => Go(Section.Stats)),
-            new("效果", Icon("I.Tune"), () => VizMenu().IsOpen = true),
-            new("皮肤", Icon("I.Full"), () => SkinMenu().IsOpen = true),
-            new("声音与设置", Icon("I.Tune"), ShowSettings),
-            new("重新扫描音乐", Icon("I.Repeat"), () => Model.RescanCommand.Execute(null)),
+            new(Tr("流派", "Genres"), Icon("I.Tag"), () => Go(Section.Genres)),
+            new(Tr("最近播放", "Recently played"), Icon("I.Clock"), () => Go(Section.Recent)),
+            new(Tr("听歌统计", "Statistics"), Icon("I.Chart"), () => Go(Section.Stats)),
+            new(Tr("效果", "Effects"), Icon("I.Tune"), () => VizMenu().IsOpen = true),
+            new(Tr("皮肤", "Skin"), Icon("I.Full"), () => SkinMenu().IsOpen = true),
+            new(Tr("声音与设置", "Sound and settings"), Icon("I.Tune"), ShowSettings),
+            new(Tr("重新扫描音乐", "Scan for music"), Icon("I.Repeat"), () => Model.RescanCommand.Execute(null)),
         };
         Flow.IndexChanged += () => (FlowTitle.Text, FlowArtist.Text) = (Flow.Selected?.Title ?? "", Flow.Selected?.Subtitle ?? "");
         Flow.Opened += TurnSleeve;
@@ -71,9 +71,9 @@ public partial class IphoneWindow
 
     private void Head()
     {
-        Heading.Text = _more ? "更多" : Model.Title;
+        Heading.Text = _more ? Tr("更多", "More") : Model.Title;
         BackButton.Visibility = _more || (Model.OpenGroup is null && Model.Section is not (Section.Genres or Section.Recent or Section.Stats)) ? Visibility.Collapsed : Visibility.Visible;
-        BackButton.Content = Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : "更多";
+        BackButton.Content = Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : Tr("更多", "More");
         MoreList.Visibility = _more ? Visibility.Visible : Visibility.Collapsed;
         SearchRow.Visibility = _more || Model.ShowsStats ? Visibility.Collapsed : Visibility.Visible;
         if (_more || Model.Section is Section.Genres or Section.Recent or Section.Stats) MoreTab.IsChecked = true;

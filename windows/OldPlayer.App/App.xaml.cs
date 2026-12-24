@@ -35,7 +35,9 @@ public partial class App
 
         DispatcherUnhandledException += OnCrash;
         FFmpegDecoder.Initialize(Path.Combine(AppContext.BaseDirectory, "ffmpeg"));
-        Model = new MainViewModel(Settings.Load());
+        var settings = Settings.Load();
+        Lang.Choose(e.Args.LastOrDefault(a => a.StartsWith("--lang="))?[7..] ?? settings.Language);
+        Model = new MainViewModel(settings);
         foreach (var a in e.Args.Where(a => a.StartsWith("--"))) ApplyOption(a);
         Model.PropertyChanged += (_, p) => { if (p.PropertyName == nameof(MainViewModel.Skin)) ShowSkin(); };
         Controls.SpokenNames.Register();
@@ -47,7 +49,7 @@ public partial class App
         else if (Model.Settings.Folders.Count > 0) _ = Model.ScanAsync(false);
     }
 
-    /// <summary>--skin=ipod --viz=scope --page=now --section=Songs --do=next. Also reaches a player that is already running.</summary>
+    /// <summary>--skin=ipod --viz=scope --page=now --section=Songs --do=next, and --lang=en at the start only. Also reaches a player that is already running.</summary>
     private static void ApplyOption(string option)
     {
         var parts = option[2..].Split('=', 2);
@@ -187,7 +189,7 @@ public partial class App
             catch (Exception e) // one bad request must not end the listening
             {
                 Log(e);
-                Model?.ShowMessage($"出错了：{e.Message}");
+                Model?.ShowMessage(Tr($"出错了：{e.Message}", $"Something went wrong: {e.Message}"));
             }
         }
     }
@@ -198,7 +200,7 @@ public partial class App
     {
         Log(e.Exception);
         if (Shell is null) return; // could not even start: let it end
-        Model?.ShowMessage($"出错了：{e.Exception.Message}");
+        Model?.ShowMessage(Tr($"出错了：{e.Exception.Message}", $"Something went wrong: {e.Exception.Message}"));
         e.Handled = true;
     }
 }

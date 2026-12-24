@@ -326,7 +326,7 @@
                 <ControlTemplate TargetType="TextBox">
                     <Border Background="{DynamicResource Field.Back}" BorderBrush="{DynamicResource Field.Edge}" BorderThickness="1" CornerRadius="3">
                         <Grid>
-                            <TextBlock x:Name="Hint" Text="搜索" Margin="9,0" VerticalAlignment="Center" FontStyle="Italic" Foreground="{DynamicResource Pane.Dim}" Visibility="Collapsed"/>
+                            <TextBlock x:Name="Hint" Text="{c:Tr '搜索', 'Search'}" Margin="9,0" VerticalAlignment="Center" FontStyle="Italic" Foreground="{DynamicResource Pane.Dim}" Visibility="Collapsed"/>
                             <ScrollViewer x:Name="PART_ContentHost" Margin="5,0,24,0" VerticalAlignment="Center"/>
                             <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Search}" Fill="{DynamicResource Pane.Dim}" Width="12" HorizontalAlignment="Right" Margin="0,0,7,0"/>
                         </Grid>
@@ -356,32 +356,32 @@
     <Style x:Key="PlayOrbButton" TargetType="Button" BasedOn="{StaticResource PlayOrb}">
         <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
         <Setter Property="Content" Value="{StaticResource I.Play}"/>
-        <Setter Property="ToolTip" Value="播放"/>
+        <Setter Property="ToolTip" Value="{c:Tr '播放', 'Play'}"/>
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsPlaying}" Value="True">
-                <Setter Property="Content" Value="{StaticResource I.Pause}"/><Setter Property="ToolTip" Value="暂停"/>
+                <Setter Property="Content" Value="{StaticResource I.Pause}"/><Setter Property="ToolTip" Value="{c:Tr '暂停', 'Pause'}"/>
             </DataTrigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="ShuffleButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
         <Setter Property="Command" Value="{Binding ToggleShuffleCommand}"/>
         <Setter Property="Content" Value="{StaticResource I.Shuffle}"/>
-        <Setter Property="ToolTip" Value="随机播放"/>
+        <Setter Property="ToolTip" Value="{c:Tr '随机播放', 'Shuffle'}"/>
         <Style.Triggers><DataTrigger Binding="{Binding Shuffle}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Seek.Fill}"/></DataTrigger></Style.Triggers>
     </Style>
     <Style x:Key="RepeatButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
         <Setter Property="Command" Value="{Binding CycleRepeatCommand}"/>
         <Setter Property="Content" Value="{StaticResource I.Repeat}"/>
-        <Setter Property="ToolTip" Value="不循环"/>
+        <Setter Property="ToolTip" Value="{c:Tr '不循环', 'No repeat'}"/>
         <Style.Triggers>
-            <DataTrigger Binding="{Binding IsRepeating}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Seek.Fill}"/><Setter Property="ToolTip" Value="列表循环"/></DataTrigger>
-            <DataTrigger Binding="{Binding IsRepeatOne}" Value="True"><Setter Property="Content" Value="{StaticResource I.RepeatOne}"/><Setter Property="ToolTip" Value="单曲循环"/></DataTrigger>
+            <DataTrigger Binding="{Binding IsRepeating}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Seek.Fill}"/><Setter Property="ToolTip" Value="{c:Tr '列表循环', 'Repeat all'}"/></DataTrigger>
+            <DataTrigger Binding="{Binding IsRepeatOne}" Value="True"><Setter Property="Content" Value="{StaticResource I.RepeatOne}"/><Setter Property="ToolTip" Value="{c:Tr '单曲循环', 'Repeat one'}"/></DataTrigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="MuteButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
         <Setter Property="Command" Value="{Binding ToggleMuteCommand}"/>
         <Setter Property="Content" Value="{StaticResource I.Volume}"/>
-        <Setter Property="ToolTip" Value="静音"/>
+        <Setter Property="ToolTip" Value="{c:Tr '静音', 'Mute'}"/>
         <Style.Triggers><DataTrigger Binding="{Binding IsMuted}" Value="True"><Setter Property="Content" Value="{StaticResource I.Mute}"/></DataTrigger></Style.Triggers>
     </Style>
 

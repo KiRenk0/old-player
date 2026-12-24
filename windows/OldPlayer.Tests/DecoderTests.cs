@@ -75,6 +75,17 @@ public class DecoderTests
     }
 
     [Fact]
+    public void Tracker_music_plays()
+    {
+        Assert.True(OldPlayer.Core.Library.AudioFiles.IsAudio("tracker.mod"));
+        using var d = new FFmpegDecoder(Sample("tracker.mod"));
+        Assert.InRange(d.Info.Duration.TotalSeconds, 30, 31.5);
+        var all = ReadAll(d);
+        Assert.InRange(all.Length / (double)d.OutputChannels / d.OutputRate, 30, 31.5);
+        Assert.True(all.Max() > 0.05);
+    }
+
+    [Fact]
     public void Stream_input_equals_file_input()
     {
         using var d = new FFmpegDecoder(File.OpenRead(Sample("s.flac")), "s.flac");

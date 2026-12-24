@@ -78,10 +78,10 @@ public sealed partial class HttpRangeStream : Stream
                 Http.Check(response);
                 // Subsonic reports errors as a normal answer with a text body.
                 if (response.Content.Headers.ContentType?.MediaType is "application/json" or "application/xml" or "text/xml" or "text/html")
-                    throw new FileNotFoundException("服务器没有返回这首歌的内容");
+                    throw new FileNotFoundException(Tr("服务器没有返回这首歌的内容", "The server did not send this song"));
                 var whole = response.StatusCode != HttpStatusCode.PartialContent;
                 var length = whole ? response.Content.Headers.ContentLength ?? -1
-                    : response.Content.Headers.ContentRange?.Length ?? throw new IOException("服务器没有说明文件长度");
+                    : response.Content.Headers.ContentRange?.Length ?? throw new IOException(Tr("服务器没有说明文件长度", "The server did not tell the file's length"));
                 var stamp = $"{length}|{response.Headers.ETag?.Tag ?? response.Content.Headers.LastModified?.ToString("O", CultureInfo.InvariantCulture)}";
                 if (stamp == knownStamp) foreach (var b in have) _blocks[b] = Task.CompletedTask;
                 if (!whole)
@@ -108,11 +108,11 @@ public sealed partial class HttpRangeStream : Stream
                     total += n;
                     if (n < Block) break;
                 }
-                if (length >= 0 && total != length) throw new IOException("文件没有下载完整");
+                if (length >= 0 && total != length) throw new IOException(Tr("文件没有下载完整", "The file was not downloaded completely"));
                 return (total, stamp);
             }
             catch (Exception e) when (WorthRetry(e, attempt)) { await Task.Delay(300 * attempt, _life.Token); }
-            catch (OperationCanceledException) when (!_life.IsCancellationRequested) { throw new IOException("网络连接超时"); }
+            catch (OperationCanceledException) when (!_life.IsCancellationRequested) { throw new IOException(Tr("网络连接超时", "The network connection timed out")); }
         }
     }
 
@@ -163,12 +163,12 @@ public sealed partial class HttpRangeStream : Stream
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
                 Http.Check(response);
                 if (response.StatusCode != HttpStatusCode.PartialContent || response.Content.Headers.ContentRange?.From != from)
-                    throw new IOException("服务器没有按要求返回文件片段");
+                    throw new IOException(Tr("服务器没有按要求返回文件片段", "The server did not send the requested part of the file"));
                 await StoreAsync(block, await ReadAsync(response, (int)(to - from + 1), limit.Token), limit.Token);
                 return;
             }
             catch (Exception e) when (WorthRetry(e, attempt)) { await Task.Delay(300 * attempt, _life.Token); }
-            catch (OperationCanceledException) when (!_life.IsCancellationRequested) { throw new IOException("网络连接超时"); }
+            catch (OperationCanceledException) when (!_life.IsCancellationRequested) { throw new IOException(Tr("网络连接超时", "The network connection timed out")); }
         }
     }
 
@@ -269,11 +269,11 @@ internal static class Http
         if (r.IsSuccessStatusCode) return;
         throw r.StatusCode switch
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new UnauthorizedAccessException("用户名或密码不正确，或没有访问权限"),
-            HttpStatusCode.NotFound or HttpStatusCode.Gone => new FileNotFoundException("服务器上找不到这个地址或文件"),
-            HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented => new NotSupportedException("这个地址不提供这种服务"),
-            HttpStatusCode.RequestedRangeNotSatisfiable => new FileNotFoundException("服务器上的文件是空的"),
-            var code => new HttpRequestException($"服务器返回错误 {(int)code}"),
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new UnauthorizedAccessException(Tr("用户名或密码不正确，或没有访问权限", "Wrong user name or password, or no permission")),
+            HttpStatusCode.NotFound or HttpStatusCode.Gone => new FileNotFoundException(Tr("服务器上找不到这个地址或文件", "The server does not have this address or file")),
+            HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented => new NotSupportedException(Tr("这个地址不提供这种服务", "This address does not offer this service")),
+            HttpStatusCode.RequestedRangeNotSatisfiable => new FileNotFoundException(Tr("服务器上的文件是空的", "The file on the server is empty")),
+            var code => new HttpRequestException(Tr($"服务器返回错误 {(int)code}", $"The server returned error {(int)code}")),
         };
     }
 }

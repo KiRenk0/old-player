@@ -57,7 +57,7 @@ public static class SourceFactory
     {
         SourceKind.WebDav => new WebDavSource(config, cacheFolder),
         SourceKind.Subsonic => new SubsonicSource(config, cacheFolder),
-        _ => throw new ArgumentException("SMB 共享在 Windows 上按 \\\\服务器\\共享 作为普通文件夹添加"),
+        _ => throw new ArgumentException(Tr("SMB 共享在 Windows 上按 \\\\服务器\\共享 作为普通文件夹添加", "On Windows, add SMB shares as normal folders: \\\\server\\share")),
     };
 }
 
@@ -94,7 +94,7 @@ public sealed class WebDavSource : IMediaSource
         request.Headers.Add("Depth", "1");
         using var response = await _http.SendAsync(request, cancel);
         Http.Check(response);
-        if (response.StatusCode != HttpStatusCode.MultiStatus) throw new NotSupportedException("这个地址不提供 WebDAV 服务");
+        if (response.StatusCode != HttpStatusCode.MultiStatus) throw new NotSupportedException(Tr("这个地址不提供 WebDAV 服务", "This address does not offer WebDAV"));
         var xml = XDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
 
         var result = new List<RemoteEntry>();
@@ -242,7 +242,8 @@ public sealed class SubsonicSource : IMediaSource
         var r = json.RootElement.GetProperty("subsonic-response").Clone();
         if (r.GetProperty("status").GetString() == "ok") return r;
         var message = r.TryGetProperty("error", out var e) && e.TryGetProperty("message", out var m) ? m.GetString() : null;
-        throw new InvalidOperationException($"服务器返回错误：{message ?? "未知"}");
+        message ??= Tr("未知", "unknown");
+        throw new InvalidOperationException(Tr($"服务器返回错误：{message}", $"The server returned an error: {message}"));
     }
 
     public Task TestAsync(CancellationToken cancel) => CallAsync("ping", cancel);

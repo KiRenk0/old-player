@@ -73,7 +73,7 @@ public sealed class VizView : Border
             Shut();
             Child = new TextBlock
             {
-                Text = $"此显卡驱动无法显示动效\n{e.Message}", Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap,
+                Text = Tr($"此显卡驱动无法显示动效\n{e.Message}", $"This graphics driver cannot show the visualisation\n{e.Message}"), Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20),
             };
         });

@@ -39,7 +39,7 @@ public partial class QueuePane
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        if (_model is null || Prompt.Ask(Window.GetWindow(this), "存为播放列表", "") is not { } name) return;
+        if (_model is null || Prompt.Ask(Window.GetWindow(this), Tr("存为播放列表", "Save as playlist"), "") is not { } name) return;
         _model.AddToPlaylist(_model.Library.CreatePlaylist(name), _model.Queue.Select(q => q.Track).Where(t => t.Id > 0));
     }
 }

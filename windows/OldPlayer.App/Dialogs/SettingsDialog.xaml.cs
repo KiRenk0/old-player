@@ -61,22 +61,22 @@ public partial class SettingsDialog
     private void LoadSound()
     {
         var engine = Settings.Engine;
-        var devices = new List<Choice> { new("系统默认设备（共享）", (OutputKind.WasapiShared, (string?)null)) };
+        var devices = new List<Choice> { new(Tr("系统默认设备（共享）", "System default (shared)"), (OutputKind.WasapiShared, (string?)null)) };
         try
         {
             devices.AddRange(OutputFactory.ListDevices().OrderBy(d => d.Kind).Select(d => new Choice(d.Kind switch
             {
-                OutputKind.WasapiShared => $"{d.Name}（共享）", OutputKind.WasapiExclusive => $"{d.Name}（独占）", _ => $"ASIO：{d.Name}",
+                OutputKind.WasapiShared => Tr($"{d.Name}（共享）", $"{d.Name} (shared)"), OutputKind.WasapiExclusive => Tr($"{d.Name}（独占）", $"{d.Name} (exclusive)"), _ => $"ASIO: {d.Name}",
             }, (d.Kind, (string?)d.Id))));
         }
         catch (System.Runtime.InteropServices.COMException) { } // audio service stopped: only the default stays
         Fill(Device, devices, (engine.Output, engine.DeviceId));
         BitPerfect.IsChecked = engine.BitPerfect;
         Dop.IsChecked = engine.Dop;
-        Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice($"{v} 毫秒", v)), engine.LatencyMs);
-        Fill(GainMode, [new("关闭", ReplayGainMode.Off), new("按单曲", ReplayGainMode.Track), new("按专辑", ReplayGainMode.Album)], engine.ReplayGain);
+        Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice(Tr($"{v} 毫秒", $"{v} ms"), v)), engine.LatencyMs);
+        Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album)], engine.ReplayGain);
         Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
-        Fill(Crossfade, new[] { 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v == 0 ? "关闭（无缝衔接）" : $"{v} 秒", (double)v)), engine.CrossfadeSeconds);
+        Fill(Crossfade, new[] { 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v == 0 ? Tr("关闭（无缝衔接）", "Off (gapless)") : Tr($"{v} 秒", $"{v} s"), (double)v)), engine.CrossfadeSeconds);
         UpdateSound();
     }
 
@@ -107,7 +107,7 @@ public partial class SettingsDialog
     private void LoadEq()
     {
         EqOn.IsChecked = Settings.EqEnabled;
-        AddFader("前级", Settings.EqPreamp);
+        AddFader(Tr("前级", "Preamp"), Settings.EqPreamp);
         for (var i = 0; i < Equalizer.Frequencies.Length; i++)
         {
             var f = Equalizer.Frequencies[i];
@@ -115,7 +115,7 @@ public partial class SettingsDialog
         }
         var file = Path.Combine(AppContext.BaseDirectory, "shared", "eq-presets.json");
         var presets = JsonSerializer.Deserialize<EqPresetFile[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        EqPreset.ItemsSource = presets.Select(p => new Choice(p.Zh, p.Gains)).ToList();
+        EqPreset.ItemsSource = presets.Select(p => new Choice(Tr(p.Zh, p.En), p.Gains)).ToList();
         EqPreset.SelectedItem = EqPreset.Items.Cast<Choice>().FirstOrDefault(c => ((double[])c.Value!).SequenceEqual(Settings.EqGains));
     }
 
@@ -169,9 +169,10 @@ public partial class SettingsDialog
         Fill(DesktopSize, new[] { 22, 28, 34, 42, 52, 64 }.Select(v => new Choice(v.ToString(), (double)v)), Settings.DesktopLyricsSize);
         FolderList.ItemsSource = Settings.Folders.ToList();
         ShowSources();
+        Fill(LanguageBox, [new("跟随 Windows / Same as Windows", ""), new("中文", "zh"), new("English", "en")], Settings.Language);
         Tray.IsChecked = Settings.CloseToTray;
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
-        DataPlace.Text = $"设置、曲库和缓存保存在 {Settings.DataFolder}";
+        DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
     }
 
     private void OnLyrics(object sender, RoutedEventArgs e)
@@ -187,7 +188,7 @@ public partial class SettingsDialog
 
     private async void OnAddFolder(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = "选择音乐文件夹", Multiselect = true };
+        var dialog = new OpenFolderDialog { Title = Tr("选择音乐文件夹", "Choose a music folder"), Multiselect = true };
         if (dialog.ShowDialog(this) != true) return;
         foreach (var f in dialog.FolderNames)
             if (!Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)) Settings.Folders.Add(f);
@@ -208,17 +209,17 @@ public partial class SettingsDialog
         if (!_model.IsScanning) await _model.RescanCommand.ExecuteAsync(null);
     }
 
-    private void ShowSources() => SourceList.ItemsSource = Settings.Sources.Select(s => new Choice($"{s.Name}（{s.Address}）", s)).ToList();
+    private void ShowSources() => SourceList.ItemsSource = Settings.Sources.Select(s => new Choice($"{s.Name} ({s.Address})", s)).ToList();
 
     private async void OnAddSource(object sender, RoutedEventArgs e)
     {
         var address = SourceAddress.Text.Trim();
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { SourceStatus.Text = "地址要以 http:// 或 https:// 开头"; return; }
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { SourceStatus.Text = Tr("地址要以 http:// 或 https:// 开头", "The address must start with http:// or https://"); return; }
         var config = new SourceConfig(Guid.NewGuid().ToString("N")[..8], SourceKindBox.SelectedIndex == 0 ? SourceKind.WebDav : SourceKind.Subsonic,
             SourceName.Text.Trim() is { Length: > 0 } name ? name : uri.Host, address, SourceUser.Text.Trim(),
             SourcePassword.Password.Length > 0 ? SourceConfig.Protect(SourcePassword.Password) : "");
         AddSource.IsEnabled = false;
-        SourceStatus.Text = "正在连接…";
+        SourceStatus.Text = Tr("正在连接…", "Connecting…");
         try
         {
             using var source = SourceFactory.Create(config, MainViewModel.CacheFolder);
@@ -230,8 +231,8 @@ public partial class SettingsDialog
         {
             SourceStatus.Text = x switch
             {
-                OperationCanceledException => "连接超时",
-                JsonException or System.Xml.XmlException or KeyNotFoundException => "这个地址返回的不是音乐服务的内容，请检查类型和地址",
+                OperationCanceledException => Tr("连接超时", "The connection timed out"),
+                JsonException or System.Xml.XmlException or KeyNotFoundException => Tr("这个地址返回的不是音乐服务的内容，请检查类型和地址", "What this address returns is not from a music service. Check kind and address"),
                 _ => x.Message,
             };
             return;
@@ -241,10 +242,10 @@ public partial class SettingsDialog
         Settings.Save();
         _model.ReloadSources();
         ShowSources();
-        SourceStatus.Text = "已添加，正在读取歌曲";
+        SourceStatus.Text = Tr("已添加，正在读取歌曲", "Added, reading songs");
         SourcePassword.Clear();
         if (!_model.IsScanning) await _model.RescanCommand.ExecuteAsync(null);
-        SourceStatus.Text = "已添加";
+        SourceStatus.Text = Tr("已添加", "Added");
     }
 
     private void OnRemoveSource(object sender, RoutedEventArgs e)
@@ -261,6 +262,12 @@ public partial class SettingsDialog
     private void OnOther(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        if (Picked<string>(LanguageBox) is var code && code != Settings.Language)
+        {
+            Settings.Language = code;
+            LanguageHint.Text = code == "en" ? "Takes effect at the next start" : "下次启动时生效 / Takes effect at the next start";
+            LanguageHint.Visibility = Visibility.Visible;
+        }
         Settings.CloseToTray = Tray.IsChecked == true;
         Settings.CacheLimitMb = Picked<long>(Cache);
         Settings.Save();

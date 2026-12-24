@@ -22,7 +22,7 @@ public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Stats, 
 /// <summary>A row in an artist, album, genre or playlist list.</summary>
 public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0)
 {
-    public override string ToString() => $"{Title}，{Subtitle}";
+    public override string ToString() => $"{Title}, {Subtitle}";
     public Track? Cover => Tracks.Count > 0 ? Tracks[0] : null;
 }
 
@@ -33,8 +33,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     public static readonly IReadOnlyList<SkinInfo> Skins =
     [
-        new("wmp11", "WMP 11 黑色玻璃"), new("wmp10", "WMP 10 XP 蓝"), new("wmp12", "WMP 12 浅蓝"),
-        new("iphone", "老 iPhone 音乐"), new("ipod", "iPod 转盘"),
+        new("wmp11", Tr("WMP 11 黑色玻璃", "WMP 11 black glass")), new("wmp10", Tr("WMP 10 XP 蓝", "WMP 10 XP blue")), new("wmp12", Tr("WMP 12 浅蓝", "WMP 12 pale blue")),
+        new("iphone", Tr("老 iPhone 音乐", "Old iPhone Music")), new("ipod", Tr("iPod 转盘", "iPod click wheel")),
     ];
 
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
@@ -311,8 +311,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public static string SectionName(Section s) => s switch
     {
-        Section.Artists => "艺术家", Section.Albums => "专辑", Section.Songs => "歌曲", Section.Genres => "流派",
-        Section.Playlists => "播放列表", Section.Recent => "最近播放", Section.Stats => "听歌统计", _ => "正在播放列表",
+        Section.Artists => Tr("艺术家", "Artists"), Section.Albums => Tr("专辑", "Albums"), Section.Songs => Tr("歌曲", "Songs"), Section.Genres => Tr("流派", "Genres"),
+        Section.Playlists => Tr("播放列表", "Playlists"), Section.Recent => Tr("最近播放", "Recently played"), Section.Stats => Tr("听歌统计", "Statistics"), _ => Tr("正在播放列表", "Now playing list"),
     };
 
     partial void OnSectionChanged(Section value) { OpenGroup = null; Refresh(); }
@@ -343,13 +343,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<GroupItem> GroupsOf(Section section, IEnumerable<Track> from) => section switch
     {
         Section.Artists => [.. from.GroupBy(t => t.GroupArtist, Names).OrderBy(g => g.Key, Names)
-            .Select(g => new GroupItem(g.Key, $"{g.Select(t => t.DisplayAlbum).Distinct().Count()} 张专辑，{g.Count()} 首", InAlbumOrder(g)))],
+            .Select(g => new GroupItem(g.Key, Tr($"{g.Select(t => t.DisplayAlbum).Distinct().Count()} 张专辑，{g.Count()} 首", $"{Lang.Many(g.Select(t => t.DisplayAlbum).Distinct().Count(), "album")}, {Lang.Many(g.Count(), "song")}"), InAlbumOrder(g)))],
         Section.Albums => [.. from.GroupBy(t => t.AlbumKey, Names).Select(g => (Key: g.First(), Items: g))
             .OrderBy(g => g.Key.DisplayAlbum, Names)
-            .Select(g => new GroupItem(g.Key.DisplayAlbum, g.Items.Select(t => t.GroupArtist).Distinct(Names).Take(2).Count() > 1 ? "群星" : g.Key.GroupArtist, InAlbumOrder(g.Items)))],
-        Section.Genres => [.. from.GroupBy(t => t.Genre.Length > 0 ? t.Genre : "未知流派", Names).OrderBy(g => g.Key, Names)
-            .Select(g => new GroupItem(g.Key, $"{g.Count()} 首", InAlbumOrder(g)))],
-        Section.Playlists => [.. Library.Playlists().Select(p => new GroupItem(p.Name, $"{p.Count} 首", Library.PlaylistTracks(p.Id), p.Id))],
+            .Select(g => new GroupItem(g.Key.DisplayAlbum, g.Items.Select(t => t.GroupArtist).Distinct(Names).Take(2).Count() > 1 ? Tr("群星", "Various artists") : g.Key.GroupArtist, InAlbumOrder(g.Items)))],
+        Section.Genres => [.. from.GroupBy(t => t.Genre.Length > 0 ? t.Genre : Tr("未知流派", "Unknown genre"), Names).OrderBy(g => g.Key, Names)
+            .Select(g => new GroupItem(g.Key, Tr($"{g.Count()} 首", $"{Lang.Many(g.Count(), "song")}"), InAlbumOrder(g)))],
+        Section.Playlists => [.. Library.Playlists().Select(p => new GroupItem(p.Name, Tr($"{p.Count} 首", $"{Lang.Many(p.Count, "song")}"), Library.PlaylistTracks(p.Id), p.Id))],
         _ => [],
     };
 
@@ -370,7 +370,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Section == Section.Stats) Stats = StatsView.Build(Library);
         Playlists = GroupsOf(Section.Playlists, _all);
         var total = TimeSpan.FromMilliseconds(visible.Sum(t => t.DurationMs));
-        Summary = $"{visible.Count} 首，{(int)total.TotalHours} 小时 {total.Minutes} 分";
+        Summary = Tr($"{visible.Count} 首，{(int)total.TotalHours} 小时 {total.Minutes} 分", $"{Lang.Many(visible.Count, "song")}, {(int)total.TotalHours} h {total.Minutes} min");
         foreach (var n in new[] { nameof(ShowsGroups), nameof(ShowsSongs), nameof(ShowsStats), nameof(Title) }) OnPropertyChanged(n);
     }
 
@@ -413,7 +413,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _scan = new CancellationTokenSource();
         var cancel = _scan.Token;
         IsScanning = true;
-        ScanText = "正在查找音乐…";
+        ScanText = Tr("正在查找音乐…", "Looking for music…");
         try
         {
             var last = DateTime.MinValue;
@@ -421,18 +421,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (DateTime.UtcNow - last < TimeSpan.FromMilliseconds(100) && p.Done < p.Total) return;
                 last = DateTime.UtcNow;
-                ScanText = $"正在读取 {p.Done} / {p.Total}";
+                ScanText = Tr($"正在读取 {p.Done} / {p.Total}", $"Reading {p.Done} / {p.Total}");
             });
             var result = await Task.Run(() => _scanner.Scan(Settings.Folders, progress, cancel), cancel);
             var (remote, troubles) = await ScanSourcesAsync(cancel);
             Reload();
             if (troubles.Count > 0) { ShowMessage(string.Join('\n', troubles)); return; }
-            var failed = result.Failed.Count > 0 ? $"，{result.Failed.Count} 个文件无法读取" : "";
-            if (result.Added + remote + result.Removed + result.Failed.Count > 0) ShowMessage($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}");
-            else if (byHand) ShowMessage("曲库已是最新");
+            var failed = result.Failed.Count > 0 ? Tr($"，{result.Failed.Count} 个文件无法读取", $", {Lang.Many(result.Failed.Count, "file")} could not be read") : "";
+            if (result.Added + remote + result.Removed + result.Failed.Count > 0) ShowMessage(Tr($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}", $"{result.Added + remote} updated, {result.Removed} removed{failed}"));
+            else if (byHand) ShowMessage(Tr("曲库已是最新", "The library is up to date"));
         }
         catch (OperationCanceledException) { Reload(); }
-        catch (Exception e) { Reload(); ShowMessage($"扫描中断：{e.Message}"); }
+        catch (Exception e) { Reload(); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
         finally { IsScanning = false; ScanText = ""; }
     }
 
@@ -443,8 +443,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var troubles = new List<string>();
         foreach (var config in Settings.Sources.ToList())
         {
-            ScanText = $"正在读取 {config.Name}…";
-            var progress = new Progress<int>(n => ScanText = $"正在读取 {config.Name}：{n} 首");
+            ScanText = Tr($"正在读取 {config.Name}…", $"Reading {config.Name}…");
+            var progress = new Progress<int>(n => ScanText = Tr($"正在读取 {config.Name}：{n} 首", $"Reading {config.Name}: {Lang.Many(n, "song")}"));
             try
             {
                 added += await Task.Run(async () =>
@@ -470,7 +470,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             catch (Exception e) when (e is not OperationCanceledException || !cancel.IsCancellationRequested)
             {
-                troubles.Add($"{config.Name}：{(e is OperationCanceledException ? "连接超时" : e.Message)}");
+                troubles.Add($"{config.Name}：{(e is OperationCanceledException ? Tr("连接超时", "The connection timed out") : e.Message)}");
             }
         }
         return (added, troubles);
@@ -518,15 +518,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return (found, bad);
         });
         if (tracks.Count > 0) Player.PlayAll(tracks);
-        if (failed > 0) ShowMessage($"{failed} 个文件无法打开");
+        if (failed > 0) ShowMessage(Tr($"{failed} 个文件无法打开", $"{Lang.Many(failed, "file")} could not be opened"));
     }
 
     /// <summary>Measures loudness and stores the ReplayGain in the library. The files themselves are not touched.</summary>
     public async Task MeasureGainAsync(IReadOnlyList<Track> tracks)
     {
         var local = tracks.Where(t => !t.IsNetwork).ToList();
-        if (local.Count == 0) { ShowMessage("网络歌曲不能在这里计算响度"); return; }
-        if (IsScanning) { ShowMessage("请等当前扫描结束"); return; }
+        if (local.Count == 0) { ShowMessage(Tr("网络歌曲不能在这里计算响度", "The loudness of network songs cannot be measured here")); return; }
+        if (IsScanning) { ShowMessage(Tr("请等当前扫描结束", "Wait until the current scan is done")); return; }
         _scan = new CancellationTokenSource();
         var cancel = _scan.Token;
         IsScanning = true;
@@ -548,7 +548,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     }
                     catch (Exception e) when (e is DecoderException or IOException) { Interlocked.Increment(ref failed); }
                     var n = Interlocked.Increment(ref done);
-                    _ui.BeginInvoke(() => ScanText = $"正在计算响度 {n} / {local.Count}");
+                    _ui.BeginInvoke(() => ScanText = Tr($"正在计算响度 {n} / {local.Count}", $"Measuring loudness {n} / {local.Count}"));
                     return ValueTask.CompletedTask;
                 });
                 // An album figure only makes sense when the whole album was measured.
@@ -556,9 +556,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     && LoudnessMeter.Integrated(meters.Select(m => m.Meter)) is { } whole)
                     Library.SetAlbumGain(meters.Select(m => m.Track.Id), LoudnessMeter.TargetLufs - whole, meters.Max(m => m.Meter.Peak));
             }
-            ShowMessage($"已计算 {done - failed} 首的响度" + (failed > 0 ? $"，{failed} 首失败" : ""));
+            ShowMessage(Tr($"已计算 {done - failed} 首的响度", $"Loudness measured for {Lang.Many(done - failed, "song")}") + (failed > 0 ? Tr($"，{failed} 首失败", $", {failed} failed") : ""));
         }
-        catch (OperationCanceledException) { ShowMessage("已停止计算响度"); }
+        catch (OperationCanceledException) { ShowMessage(Tr("已停止计算响度", "Measuring stopped")); }
         finally
         {
             (IsScanning, ScanText) = (false, "");
@@ -618,12 +618,12 @@ public sealed record StatsView(string Week, string Total, IReadOnlyList<StatRow>
     public static StatsView Build(LibraryDb db)
     {
         var month = DateTimeOffset.Now.AddDays(-30);
-        static string Text((int Plays, long Ms) t) => $"{t.Plays} 次，{t.Ms / 3_600_000.0:0.0} 小时";
+        static string Text((int Plays, long Ms) t) => Tr($"{t.Plays} 次，{t.Ms / 3_600_000.0:0.0} 小时", $"{Lang.Many(t.Plays, "play")}, {t.Ms / 3_600_000.0:0.0} h");
         IReadOnlyList<StatRow> Top(string column)
         {
             var list = db.TopPlayed(column, month, 8);
             var max = Math.Max(1, list.Count > 0 ? list[0].Plays : 1);
-            return [.. list.Select(s => new StatRow(s.Label, $"{s.Plays} 次", s.Plays / (double)max))];
+            return [.. list.Select(s => new StatRow(s.Label, Tr($"{s.Plays} 次", $"{Lang.Many(s.Plays, "play")}"), s.Plays / (double)max))];
         }
         return new StatsView(Text(db.Totals(DateTimeOffset.Now.AddDays(-7))), Text(db.Totals(DateTimeOffset.UnixEpoch)),
             Top("artist"), Top("title"), Top("album"));

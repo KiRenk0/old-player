@@ -37,12 +37,12 @@ public sealed class SystemControls : IDisposable
         _smtc.PlaybackPositionChangeRequested += (_, e) => model.Player.Seek(e.RequestedPlaybackPosition);
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("显示播放器", null, (_, _) => App.ShowShell());
-        menu.Items.Add("播放 / 暂停", null, (_, _) => model.PlayPauseCommand.Execute(null));
-        menu.Items.Add("上一首", null, (_, _) => model.PreviousCommand.Execute(null));
-        menu.Items.Add("下一首", null, (_, _) => model.NextCommand.Execute(null));
+        menu.Items.Add(Tr("显示播放器", "Show player"), null, (_, _) => App.ShowShell());
+        menu.Items.Add(Tr("播放 / 暂停", "Play / Pause"), null, (_, _) => model.PlayPauseCommand.Execute(null));
+        menu.Items.Add(Tr("上一首", "Previous"), null, (_, _) => model.PreviousCommand.Execute(null));
+        menu.Items.Add(Tr("下一首", "Next"), null, (_, _) => model.NextCommand.Execute(null));
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("退出", null, (_, _) => App.Quit());
+        menu.Items.Add(Tr("退出", "Exit"), null, (_, _) => App.Quit());
         _tray = new System.Windows.Forms.NotifyIcon
         {
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Text = "Old Player", ContextMenuStrip = menu, Visible = true,

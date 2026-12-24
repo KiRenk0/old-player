@@ -29,7 +29,7 @@ public sealed class DesktopLyrics : Window
         _model = model;
         (WindowStyle, AllowsTransparency, Background, Topmost, ShowInTaskbar, ShowActivated, ResizeMode) =
             (WindowStyle.None, true, Brushes.Transparent, true, false, false, ResizeMode.NoResize);
-        Title = "桌面歌词";
+        Title = Tr("桌面歌词", "Desktop lyrics");
         Content = _face = new Face(model);
         Closed += (_, _) => _face.Stop();
         LocationChanged += (_, _) => { if (IsLoaded) model.Settings.DesktopLyricsPlace = [Left, Top]; };
