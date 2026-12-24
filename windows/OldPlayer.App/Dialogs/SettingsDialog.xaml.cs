@@ -259,6 +259,18 @@ public partial class SettingsDialog
         ShowSources();
     }
 
+    private void OnLicences(object sender, RoutedEventArgs e)
+    {
+        var text = new TextBox
+        {
+            Text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "licences.txt")), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            BorderThickness = new Thickness(0), Padding = new Thickness(14), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        text.SetResourceReference(BackgroundProperty, "Pane.Back");
+        text.SetResourceReference(ForegroundProperty, "Pane.Text");
+        new DialogWindow { Title = Tr("第三方软件许可", "Third-party licences"), Owner = this, Width = 680, Height = 560, Content = text }.ShowDialog();
+    }
+
     private void OnOther(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
