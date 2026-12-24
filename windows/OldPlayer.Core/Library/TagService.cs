@@ -30,10 +30,16 @@ public static class TagService
             Uri = path, Title = Path.GetFileNameWithoutExtension(path), Size = info.Length,
             ModifiedAt = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
         };
+        return Fill(track, new TagLib.File.LocalFileAbstraction(path), () => new FFmpegDecoder(path));
+    }
+
+    /// <summary>Completes <paramref name="track"/> from any kind of file, local or on a server.</summary>
+    internal static Track Fill(Track track, TagLib.File.IFileAbstraction source, Func<FFmpegDecoder> open)
+    {
         var haveAudio = false;
         try
         {
-            using var file = TagLib.File.Create(path, TagLib.ReadStyle.Average);
+            using var file = TagLib.File.Create(source, null, TagLib.ReadStyle.Average);
             var tag = file.Tag;
             var audio = file.Properties;
             var codec = audio.Codecs.OfType<TagLib.IAudioCodec>().FirstOrDefault();
@@ -41,12 +47,12 @@ public static class TagService
             track = track with
             {
                 Title = Clean(tag.Title) is { Length: > 0 } title ? title : track.Title,
-                Artist = Join(tag.Performers), Album = Clean(tag.Album), AlbumArtist = Join(tag.AlbumArtists),
+                Artist = Join(tag.Performers), Album = Clean(tag.Album) is { Length: > 0 } album ? album : track.Album, AlbumArtist = Join(tag.AlbumArtists),
                 Genre = Join(tag.Genres), Composer = Join(tag.Composers), Year = (int)tag.Year,
                 TrackNo = (int)tag.Track, DiscNo = (int)tag.Disc,
                 DurationMs = (long)audio.Duration.TotalMilliseconds, SampleRate = audio.AudioSampleRate,
                 BitDepth = audio.BitsPerSample, Channels = audio.AudioChannels, BitRate = audio.AudioBitrate,
-                Codec = CodecName(path, codec?.Description),
+                Codec = CodecName(source.Name, codec?.Description),
                 TrackGain = Known(tag.ReplayGainTrackGain), TrackPeak = Known(tag.ReplayGainTrackPeak),
                 AlbumGain = Known(tag.ReplayGainAlbumGain), AlbumPeak = Known(tag.ReplayGainAlbumPeak),
             };
@@ -58,10 +64,22 @@ public static class TagService
         }
         if (haveAudio) return track;
 
-        using var decoder = new FFmpegDecoder(path);
+        using var decoder = open();
         var d = decoder.Info;
+        var tags = decoder.ReadTags();
+        string Text(string key, string old) => old.Length > 0 ? old : Clean(tags.GetValueOrDefault(key));
+        int Number(string key, int old) => old > 0 ? old
+            : int.TryParse(new string([.. (tags.GetValueOrDefault(key) ?? "").TrimStart().TakeWhile(char.IsAsciiDigit)]), out var n) ? n : 0;
+        double? Gain(string key, double? old) => old ?? (double.TryParse((tags.GetValueOrDefault(key) ?? "").Split(' ')[0],
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null);
         return track with
         {
+            Title = Clean(tags.GetValueOrDefault("title")) is { Length: > 0 } name ? name : track.Title,
+            Album = Clean(tags.GetValueOrDefault("album")) is { Length: > 0 } album2 ? album2 : track.Album,
+            Artist = Text("artist", track.Artist), AlbumArtist = Text("album_artist", track.AlbumArtist), Genre = Text("genre", track.Genre),
+            Composer = Text("composer", track.Composer), Year = Number("date", track.Year), TrackNo = Number("track", track.TrackNo), DiscNo = Number("disc", track.DiscNo),
+            TrackGain = Gain("replaygain_track_gain", track.TrackGain), TrackPeak = Gain("replaygain_track_peak", track.TrackPeak),
+            AlbumGain = Gain("replaygain_album_gain", track.AlbumGain), AlbumPeak = Gain("replaygain_album_peak", track.AlbumPeak),
             DurationMs = (long)d.Duration.TotalMilliseconds, SampleRate = d.SampleRate, BitDepth = d.BitDepth,
             Channels = d.Channels, BitRate = (int)(d.BitRate / 1000), Codec = d.Codec.ToUpperInvariant(),
         };
@@ -84,15 +102,8 @@ public static class TagService
 
     public static byte[]? ReadCover(string path)
     {
-        try
-        {
-            using var file = TagLib.File.Create(path, TagLib.ReadStyle.None);
-            var pictures = file.Tag.Pictures;
-            var best = pictures.FirstOrDefault(p => p.Type == TagLib.PictureType.FrontCover) ?? pictures.FirstOrDefault();
-            if (best?.Data?.Data is { Length: > 0 } data) return data;
-        }
-        catch (Exception) { /* fall through to a folder image */ }
-
+        if (CoverIn(new TagLib.File.LocalFileAbstraction(path)) is { } inside) return inside;
+        if (WithDecoder(path, d => d.ReadPicture()) is { } picture) return picture;
         var folder = Path.GetDirectoryName(path);
         if (folder is null || !Directory.Exists(folder)) return null;
         foreach (var name in new[] { "cover", "folder", "front", "album", Path.GetFileNameWithoutExtension(path) })
@@ -104,11 +115,35 @@ public static class TagService
         return null;
     }
 
-    public static string? ReadLyrics(string path)
+    internal static byte[]? CoverIn(TagLib.File.IFileAbstraction source)
     {
         try
         {
-            using var file = TagLib.File.Create(path, TagLib.ReadStyle.None);
+            using var file = TagLib.File.Create(source, null, TagLib.ReadStyle.None);
+            var pictures = file.Tag.Pictures;
+            var best = pictures.FirstOrDefault(p => p.Type == TagLib.PictureType.FrontCover) ?? pictures.FirstOrDefault();
+            return best?.Data?.Data is { Length: > 0 } data ? data : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    public static string? ReadLyrics(string path) => LyricsIn(new TagLib.File.LocalFileAbstraction(path))
+        ?? WithDecoder(path, d => d.ReadTags().FirstOrDefault(t => t.Key.StartsWith("lyrics", StringComparison.OrdinalIgnoreCase)).Value);
+
+    /// <summary>Second opinion, only for files TagLib gives up on: opening a decoder is slower.</summary>
+    private static T? WithDecoder<T>(string path, Func<FFmpegDecoder, T?> read) where T : class
+    {
+        try { using (TagLib.File.Create(path, TagLib.ReadStyle.None)) return null; }
+        catch (Exception) { /* so ask FFmpeg */ }
+        try { using var d = new FFmpegDecoder(path); return read(d); }
+        catch (Exception) { return null; }
+    }
+
+    internal static string? LyricsIn(TagLib.File.IFileAbstraction source)
+    {
+        try
+        {
+            using var file = TagLib.File.Create(source, null, TagLib.ReadStyle.None);
             return Clean(file.Tag.Lyrics) is { Length: > 0 } lyrics ? lyrics : null;
         }
         catch (Exception) { return null; }
@@ -128,7 +163,14 @@ public static class TagService
             TimeSpan before;
             using (var d = new FFmpegDecoder(path)) before = d.Info.Duration;
 
-            using (var file = TagLib.File.Create(temp))
+            TagLib.File file;
+            try
+            {
+                try { file = TagLib.File.Create(temp); }
+                catch (Exception e) when (e is not IOException && BlankStrayHandler(temp)) { file = TagLib.File.Create(temp); }
+            }
+            catch (Exception e) when (e is not IOException) { throw new NotSupportedException("这个文件里的标签结构不规范，无法安全改写", e); }
+            using (file)
             {
                 Apply(file.Tag, edit);
                 file.Save();
@@ -145,6 +187,45 @@ public static class TagService
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    /// <summary>
+    /// Some music shops leave an empty "hdlr" box among the iTunes tags, which TagLib cannot pass. Renames it to
+    /// "free", which has the same size and means nothing.
+    /// </summary>
+    private static bool BlankStrayHandler(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite);
+        var head = new byte[8];
+        var changed = false;
+        (long Start, long End) Find(long from, long to, string name)
+        {
+            while (from + 8 <= to)
+            {
+                f.Position = from;
+                f.ReadExactly(head);
+                long size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head);
+                if (size < 8 || from + size > to) break; // also ends at boxes over 4 GB, which only audio data can be
+                if (System.Text.Encoding.Latin1.GetString(head, 4, 4) == name)
+                {
+                    if (name != "hdlr") return (from + 8, from + size);
+                    f.Position = from + 4;
+                    f.Write("free"u8);
+                    changed = true;
+                }
+                from += size;
+            }
+            return (0, 0);
+        }
+        var box = (Start: 0L, End: f.Length);
+        foreach (var name in new[] { "moov", "udta", "meta", "ilst" })
+        {
+            box = Find(box.Start, box.End, name);
+            if (box.End == 0) return false;
+            if (name == "meta") box.Start += 4; // version and flags
+        }
+        Find(box.Start, box.End, "hdlr");
+        return changed;
     }
 
     private static void Apply(TagLib.Tag tag, TagEdit e)

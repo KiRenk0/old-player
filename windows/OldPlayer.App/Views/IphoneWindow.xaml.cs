@@ -14,7 +14,10 @@ namespace OldPlayer.App.Views;
 /// <summary>The old phone's music app. A wide window shows list and player side by side, a narrow one a single page.</summary>
 public partial class IphoneWindow
 {
-    private sealed record MoreItem(string Text, Geometry Icon, Action Go);
+    private sealed record MoreItem(string Text, Geometry Icon, Action Go)
+    {
+        public override string ToString() => Text;
+    }
 
     private bool _wide = true, _more;
     protected override string PlaceName => "iphone";

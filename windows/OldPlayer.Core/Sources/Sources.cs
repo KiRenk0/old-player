@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using OldPlayer.Core.Audio;
 using OldPlayer.Core.Library;
 
 namespace OldPlayer.Core.Sources;
@@ -14,6 +15,8 @@ public enum SourceKind { WebDav, Subsonic, Smb }
 /// <summary>Saved connection. The password is encrypted for the current Windows user and never stored in clear.</summary>
 public sealed record SourceConfig(string Id, SourceKind Kind, string Name, string Address, string User, string ProtectedPassword)
 {
+    public override string ToString() => Name; // never the password, not even encrypted
+
     public static string Protect(string password) => Convert.ToBase64String(
         ProtectedData.Protect(Encoding.UTF8.GetBytes(password), "OldPlayer"u8.ToArray(), DataProtectionScope.CurrentUser));
 
@@ -28,10 +31,10 @@ public interface IMediaSource : IDisposable
     string Id { get; }
     /// <summary>Throws with a readable message when the address or login is wrong.</summary>
     Task TestAsync(CancellationToken cancel);
-    /// <summary>Everything playable, as library rows.</summary>
-    IAsyncEnumerable<Track> EnumerateAsync(CancellationToken cancel);
-    /// <summary>A seekable stream; the decoder reads it exactly like a local file.</summary>
-    Stream Open(string path);
+    /// <summary>Everything playable. Files that match <paramref name="known"/> (size and time by uri) come without a track.</summary>
+    IAsyncEnumerable<(string Uri, Track? Fresh)> EnumerateAsync(IReadOnlyDictionary<string, (long Size, long Modified)> known, CancellationToken cancel);
+    /// <summary>A seekable stream for playing; the decoder reads it exactly like a local file.</summary>
+    Stream Open(string path, CancellationToken cancel = default);
     Task<byte[]?> CoverAsync(string path, CancellationToken cancel);
     Task<string?> LyricsAsync(string path, CancellationToken cancel);
 }
@@ -56,132 +59,6 @@ public static class SourceFactory
         SourceKind.Subsonic => new SubsonicSource(config, cacheFolder),
         _ => throw new ArgumentException("SMB 共享在 Windows 上按 \\\\服务器\\共享 作为普通文件夹添加"),
     };
-}
-
-/// <summary>
-/// Seekable view of an HTTP resource. Reads 512 KB blocks by range request and keeps them on disk, so seeking back
-/// or replaying costs nothing.
-/// </summary>
-public sealed class HttpRangeStream : Stream
-{
-    private const int Block = 512 * 1024;
-    private readonly HttpClient _http;
-    private readonly Func<HttpRequestMessage> _request;
-    private readonly string _file;
-    private readonly FileStream _cache;
-    private readonly HashSet<long> _have;
-    private long _position;
-
-    public HttpRangeStream(HttpClient http, Func<HttpRequestMessage> request, string cacheKey, string cacheFolder)
-    {
-        (_http, _request) = (http, request);
-        Directory.CreateDirectory(cacheFolder);
-        _file = Path.Combine(cacheFolder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey)))[..32]);
-        _cache = new FileStream(_file + ".dat", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
-        _have = File.Exists(_file + ".map") ? [.. File.ReadAllLines(_file + ".map").Select(long.Parse)] : [];
-
-        using var probe = _request();
-        probe.Headers.Range = new RangeHeaderValue(0, 0);
-        using var response = _http.Send(probe, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
-        if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.Length is { } total)
-            Length = total;
-        else
-        {
-            // The server ignores ranges, so take the whole file once and serve seeks from disk.
-            using var body = response.Content.ReadAsStream();
-            _cache.SetLength(0);
-            body.CopyTo(_cache);
-            Length = _cache.Length;
-            for (long b = 0; b * Block < Length; b++) _have.Add(b);
-            SaveMap();
-        }
-        if (_cache.Length > 0 && _cache.Length != Length && _have.Count > 0 && _cache.Length > Length) _have.Clear(); // changed on the server
-        File.SetLastAccessTimeUtc(_file + ".dat", DateTime.UtcNow);
-    }
-
-    public override long Length { get; }
-    public override bool CanRead => true;
-    public override bool CanSeek => true;
-    public override bool CanWrite => false;
-    public override long Position { get => _position; set => _position = value; }
-
-    public override int Read(Span<byte> buffer)
-    {
-        if (_position >= Length || buffer.Length == 0) return 0;
-        var block = _position / Block;
-        if (!_have.Contains(block)) Fetch(block);
-        var n = (int)Math.Min(buffer.Length, Math.Min((block + 1) * Block, Length) - _position);
-        _cache.Position = _position;
-        n = _cache.Read(buffer[..n]);
-        _position += n;
-        return n;
-    }
-
-    private void Fetch(long block)
-    {
-        var from = block * Block;
-        var to = Math.Min(Length, from + Block) - 1;
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                using var request = _request();
-                request.Headers.Range = new RangeHeaderValue(from, to);
-                using var response = _http.Send(request, HttpCompletionOption.ResponseHeadersRead);
-                response.EnsureSuccessStatusCode();
-                using var body = response.Content.ReadAsStream();
-                var data = new byte[to - from + 1];
-                body.ReadExactly(data);
-                _cache.Position = from;
-                _cache.Write(data);
-                _cache.Flush();
-                _have.Add(block);
-                return;
-            }
-            catch (Exception e) when (attempt < 4 && e is HttpRequestException or IOException) { Thread.Sleep(300 * attempt); }
-        }
-    }
-
-    private void SaveMap() => File.WriteAllLines(_file + ".map", _have.Select(b => b.ToString(CultureInfo.InvariantCulture)));
-
-    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-    public override long Seek(long offset, SeekOrigin origin) => _position = origin switch
-    {
-        SeekOrigin.Begin => offset, SeekOrigin.Current => _position + offset, _ => Length + offset,
-    };
-    public override void Flush() { }
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _cache.Dispose();
-            try { SaveMap(); } catch (IOException) { }
-        }
-        base.Dispose(disposing);
-    }
-
-    /// <summary>Deletes the least recently used files until the folder fits.</summary>
-    public static void Trim(string folder, long maxBytes)
-    {
-        if (!Directory.Exists(folder)) return;
-        var files = new DirectoryInfo(folder).GetFiles("*.dat").OrderByDescending(f => f.LastAccessTimeUtc).ToList();
-        long total = 0;
-        foreach (var f in files)
-        {
-            total += f.Length;
-            if (total <= maxBytes) continue;
-            try
-            {
-                f.Delete();
-                File.Delete(Path.ChangeExtension(f.FullName, ".map"));
-            }
-            catch (IOException) { /* playing right now */ }
-        }
-    }
 }
 
 public sealed class WebDavSource : IMediaSource
@@ -216,9 +93,8 @@ public sealed class WebDavSource : IMediaSource
         };
         request.Headers.Add("Depth", "1");
         using var response = await _http.SendAsync(request, cancel);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new UnauthorizedAccessException("用户名或密码不正确，或没有访问权限");
-        response.EnsureSuccessStatusCode();
+        Http.Check(response);
+        if (response.StatusCode != HttpStatusCode.MultiStatus) throw new NotSupportedException("这个地址不提供 WebDAV 服务");
         var xml = XDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
 
         var result = new List<RemoteEntry>();
@@ -241,74 +117,99 @@ public sealed class WebDavSource : IMediaSource
 
     public Task TestAsync(CancellationToken cancel) => ListAsync("", cancel);
 
-    public async IAsyncEnumerable<Track> EnumerateAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
+    public async IAsyncEnumerable<(string Uri, Track? Fresh)> EnumerateAsync(IReadOnlyDictionary<string, (long Size, long Modified)> known,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
     {
         var folders = new Queue<string>([""]);
         var seen = new HashSet<string>();
         while (folders.TryDequeue(out var folder))
         {
-            if (!seen.Add(folder)) continue;
-            foreach (var e in await ListAsync(folder, cancel))
+            if (!seen.Add(folder) || folder.Count(c => c == '/') > 30) continue; // links may form a circle
+            List<RemoteEntry> entries;
+            try { entries = await ListAsync(folder, cancel); }
+            catch (UnauthorizedAccessException) when (folder.Length > 0) { continue; } // a private folder inside an open one
+            var fresh = new List<RemoteEntry>();
+            foreach (var e in entries)
             {
                 if (e.IsFolder) { folders.Enqueue(e.Path); continue; }
                 if (!AudioFiles.IsAudio(e.Name)) continue;
-                yield return ReadTags(e);
+                var uri = SourceUri.Make(Id, e.Path);
+                if (known.TryGetValue(uri, out var k) && k == (e.Size, e.ModifiedAt)) yield return (uri, null);
+                else fresh.Add(e);
             }
+            foreach (var few in fresh.Chunk(4))
+                foreach (var t in await Task.WhenAll(few.Select(e => Task.Run(() => ReadTags(e, cancel), cancel))))
+                    yield return (t.Uri, t);
         }
     }
 
-    /// <summary>Reads tags through range requests, so only a few hundred KB per song is fetched.</summary>
-    private Track ReadTags(RemoteEntry e)
+    /// <summary>Reads tags through range requests, so only part of each song is fetched.</summary>
+    private Track ReadTags(RemoteEntry e, CancellationToken cancel)
     {
+        var folder = e.Path.Contains('/') ? e.Path[..e.Path.LastIndexOf('/')] : "";
         var track = new Track
         {
-            Uri = SourceUri.Make(Id, e.Path), Title = Path.GetFileNameWithoutExtension(e.Name),
-            Album = Path.GetFileName(Path.GetDirectoryName(e.Path)) ?? "", Size = e.Size, ModifiedAt = e.ModifiedAt,
-            Codec = Path.GetExtension(e.Name).TrimStart('.').ToUpperInvariant(),
+            Uri = SourceUri.Make(Id, e.Path), Title = Path.GetFileNameWithoutExtension(e.Name), Size = e.Size, ModifiedAt = e.ModifiedAt,
+            Album = folder[(folder.LastIndexOf('/') + 1)..], Codec = Path.GetExtension(e.Name).TrimStart('.').ToUpperInvariant(),
         };
         try
         {
-            using var file = TagLib.File.Create(new StreamFile(e.Name, Open(e.Path)));
-            var t = file.Tag;
-            return track with
-            {
-                Title = string.IsNullOrWhiteSpace(t.Title) ? track.Title : t.Title.Trim(),
-                Artist = string.Join(" / ", t.Performers), Album = string.IsNullOrWhiteSpace(t.Album) ? track.Album : t.Album.Trim(),
-                AlbumArtist = string.Join(" / ", t.AlbumArtists), Genre = string.Join(" / ", t.Genres),
-                Year = (int)t.Year, TrackNo = (int)t.Track, DiscNo = (int)t.Disc,
-                DurationMs = (long)file.Properties.Duration.TotalMilliseconds, SampleRate = file.Properties.AudioSampleRate,
-                BitDepth = file.Properties.BitsPerSample, Channels = file.Properties.AudioChannels, BitRate = file.Properties.AudioBitrate,
-            };
+            var input = Peek(e.Path, cancel);
+            using var file = new StreamFile(e.Name, input);
+            return TagService.Fill(track, file, () => new FFmpegDecoder(file.ReadStream, e.Name));
         }
-        catch (Exception) { return track; } // still playable by name
+        catch (DecoderException) { return track; }
+        // Playable by name for now. No size and time means the next scan tries again.
+        catch (Exception x) when (x is IOException or HttpRequestException or UnauthorizedAccessException) { return track with { Size = 0, ModifiedAt = 0 }; }
     }
 
-    public Stream Open(string path) => new HttpRangeStream(_http, () => new HttpRequestMessage(HttpMethod.Get, Url(path)), $"{_root}{path}", _cache);
+    private HttpRequestMessage Get(string path) => new(HttpMethod.Get, Url(path));
+    private HttpRangeStream Peek(string path, CancellationToken cancel) => new(_http, () => Get(path), "", null, 0, cancel);
 
-    public Task<byte[]?> CoverAsync(string path, CancellationToken cancel) => Task.Run(() =>
+    public Stream Open(string path, CancellationToken cancel = default) => new HttpRangeStream(_http, () => Get(path), $"{_root}{path}", _cache, 4, cancel);
+
+    private HttpRangeStream OpenForTags(string path, CancellationToken cancel) => new(_http, () => Get(path), $"{_root}{path}", _cache, 0, cancel);
+
+    public async Task<byte[]?> CoverAsync(string path, CancellationToken cancel)
     {
-        try
+        var inside = await Task.Run(() =>
         {
-            using var file = TagLib.File.Create(new StreamFile(Path.GetFileName(path), Open(path)), TagLib.ReadStyle.None);
-            return file.Tag.Pictures.FirstOrDefault()?.Data.Data;
-        }
-        catch (Exception) { return null; }
-    }, cancel);
+            using var file = new StreamFile(Path.GetFileName(path), OpenForTags(path, cancel));
+            return TagService.CoverIn(file);
+        }, cancel);
+        if (inside != null) return inside;
+        foreach (var name in new[] { "cover.jpg", "folder.jpg", "cover.png" })
+            if (await FetchAsync(path[..(path.LastIndexOf('/') + 1)] + name, cancel) is { } beside) return beside;
+        return null;
+    }
 
     public async Task<string?> LyricsAsync(string path, CancellationToken cancel)
     {
-        using var response = await _http.GetAsync(Url(Path.ChangeExtension(path, ".lrc").Replace('\\', '/')), cancel);
-        return response.IsSuccessStatusCode ? TextFile.Decode(await response.Content.ReadAsByteArrayAsync(cancel)) : null;
+        foreach (var ext in new[] { ".lrc", ".ttml" })
+            if (await FetchAsync(Path.ChangeExtension(path, ext), cancel) is { } beside) return TextFile.Decode(beside);
+        return await Task.Run(() =>
+        {
+            using var file = new StreamFile(Path.GetFileName(path), OpenForTags(path, cancel));
+            return TagService.LyricsIn(file);
+        }, cancel);
+    }
+
+    private async Task<byte[]?> FetchAsync(string path, CancellationToken cancel)
+    {
+        using var response = await _http.SendAsync(Get(path), cancel);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(cancel) : null;
     }
 
     public void Dispose() => _http.Dispose();
 
-    private sealed class StreamFile(string name, Stream stream) : TagLib.File.IFileAbstraction
+    /// <summary>TagLib closes and reopens its file many times; the stream stays open until the end.</summary>
+    private sealed class StreamFile(string name, Stream stream) : TagLib.File.IFileAbstraction, IDisposable
     {
         public string Name => name;
-        public Stream ReadStream => stream;
+        public Stream ReadStream { get { stream.Position = 0; return stream; } }
         public Stream WriteStream => throw new NotSupportedException();
-        public void CloseStream(Stream s) => s.Dispose();
+        public void CloseStream(Stream s) { }
+        public void Dispose() => stream.Dispose();
     }
 }
 
@@ -335,7 +236,9 @@ public sealed class SubsonicSource : IMediaSource
 
     private async Task<JsonElement> CallAsync(string method, CancellationToken cancel, params (string, string)[] args)
     {
-        using var json = JsonDocument.Parse(await _http.GetStringAsync(Url(method, args), cancel));
+        using var response = await _http.GetAsync(Url(method, args), cancel);
+        Http.Check(response);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
         var r = json.RootElement.GetProperty("subsonic-response").Clone();
         if (r.GetProperty("status").GetString() == "ok") return r;
         var message = r.TryGetProperty("error", out var e) && e.TryGetProperty("message", out var m) ? m.GetString() : null;
@@ -344,7 +247,8 @@ public sealed class SubsonicSource : IMediaSource
 
     public Task TestAsync(CancellationToken cancel) => CallAsync("ping", cancel);
 
-    public async IAsyncEnumerable<Track> EnumerateAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
+    public async IAsyncEnumerable<(string Uri, Track? Fresh)> EnumerateAsync(IReadOnlyDictionary<string, (long Size, long Modified)> known,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
     {
         const int page = 500;
         for (var offset = 0; ; offset += page)
@@ -355,7 +259,11 @@ public sealed class SubsonicSource : IMediaSource
             {
                 var detail = await CallAsync("getAlbum", cancel, ("id", album.GetProperty("id").GetString()!));
                 if (!detail.GetProperty("album").TryGetProperty("song", out var songs)) continue;
-                foreach (var s in songs.EnumerateArray()) yield return ToTrack(s, Text(detail.GetProperty("album"), "artist"));
+                foreach (var s in songs.EnumerateArray())
+                {
+                    var t = ToTrack(s, Text(detail.GetProperty("album"), "artist"));
+                    yield return (t.Uri, t);
+                }
             }
             if (albums.GetArrayLength() < page) yield break;
         }
@@ -378,8 +286,8 @@ public sealed class SubsonicSource : IMediaSource
     private static string SongId(string path) => path[..path.LastIndexOf('.')];
 
     /// <summary>"download" returns the original file; "stream" might transcode it.</summary>
-    public Stream Open(string path) => new HttpRangeStream(_http,
-        () => new HttpRequestMessage(HttpMethod.Get, Url("download", ("id", SongId(path)))), $"{_root}{path}", _cache);
+    public Stream Open(string path, CancellationToken cancel = default) => new HttpRangeStream(_http,
+        () => new HttpRequestMessage(HttpMethod.Get, Url("download", ("id", SongId(path)))), $"{_root}{path}", _cache, 4, cancel);
 
     public async Task<byte[]?> CoverAsync(string path, CancellationToken cancel)
     {
@@ -400,7 +308,7 @@ public sealed class SubsonicSource : IMediaSource
             return string.Join('\n', best.GetProperty("line").EnumerateArray().Select(l =>
                 synced ? $"[{Stamp(l.GetProperty("start").GetInt64())}]{Text(l, "value")}" : Text(l, "value")));
         }
-        catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or HttpRequestException or JsonException) { return null; }
+        catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or NotSupportedException or IOException or HttpRequestException or JsonException) { return null; }
 
         static string Stamp(long ms) => $"{ms / 60000:00}:{ms / 1000 % 60:00}.{ms % 1000:000}";
     }

@@ -152,9 +152,9 @@
             <Line X2="4000" Y1="26" Y2="26" Stroke="#D9C29A" StrokeThickness="1.4" StrokeDashArray="5.7 3.4"/>
             <TextBlock Text="Old Player" Foreground="#F0DFC4" FontWeight="Bold" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,5" Effect="{StaticResource Engraved}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" TextElement.Foreground="#F0DFC4">
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Minimize}" Click="OnMinimize"/>
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Maximize}" Click="OnMaximize"/>
-                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Close}" Click="OnClose"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
+                <Button Style="{StaticResource WindowButton}" Foreground="#F0DFC4" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭"/>
             </StackPanel>
         </Grid>
 
@@ -187,7 +187,7 @@
                         <Grid>
                             <Path Data="{StaticResource I.Search}" Fill="#8A9097" Stretch="Uniform" Width="13" HorizontalAlignment="Left" Margin="9,0,0,0"/>
                             <TextBlock Text="搜索" Foreground="#B4B9BF" FontSize="14" VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False" Visibility="{Binding Search.Length, Converter={StaticResource ShowIf}, ConverterParameter=not}"/>
-                            <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
+                            <TextBox AutomationProperties.Name="搜索" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
                         </Grid>
                     </Border>
                 </Border>

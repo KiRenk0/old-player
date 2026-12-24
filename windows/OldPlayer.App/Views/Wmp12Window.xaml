@@ -23,9 +23,9 @@
         <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="36"/><RowDefinition Height="32"/><RowDefinition/><RowDefinition Height="76"/></Grid.RowDefinitions>
         <DockPanel Background="{DynamicResource Title.Back}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭"/>
             </StackPanel>
             <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Note}" Fill="{DynamicResource Accent}" Margin="10,0,6,0"/>
             <TextBlock Text="Old Player" Foreground="{DynamicResource Chrome.Text}" VerticalAlignment="Center"/>
@@ -43,7 +43,7 @@
 
         <Border Grid.Row="2" Background="{DynamicResource Tabs.Back}" BorderBrush="{DynamicResource Frame.Edge}" BorderThickness="0,1,0,1">
             <DockPanel>
-                <TextBox DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" GotKeyboardFocus="OnSearchFocus"/>
+                <TextBox AutomationProperties.Name="搜索" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="6,0">
                     <Button Style="{StaticResource Tool}" Content="文件 ▾" Click="OnMainMenu"/>
                     <Button Style="{StaticResource Tool}" Content="效果 ▾" Click="OnVizMenu"/>

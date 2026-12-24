@@ -18,7 +18,10 @@ namespace OldPlayer.App.Dialogs;
 /// <summary>Everything takes effect at once; there is no separate apply step.</summary>
 public partial class SettingsDialog
 {
-    private sealed record Choice(string Label, object? Value);
+    private sealed record Choice(string Label, object? Value)
+    {
+        public override string ToString() => Label; // what a screen reader says
+    }
     private sealed record EqPresetFile(string Id, string Zh, string En, double[] Gains);
 
     private readonly MainViewModel _model = App.Model!;
@@ -222,9 +225,15 @@ public partial class SettingsDialog
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await source.TestAsync(limit.Token);
         }
-        catch (Exception x) when (x is HttpRequestException or IOException or OperationCanceledException or JsonException or System.Xml.XmlException or UnauthorizedAccessException)
+        catch (Exception x) when (x is HttpRequestException or IOException or OperationCanceledException or JsonException or System.Xml.XmlException
+                                       or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or KeyNotFoundException)
         {
-            SourceStatus.Text = x is OperationCanceledException ? "连接超时" : x.Message;
+            SourceStatus.Text = x switch
+            {
+                OperationCanceledException => "连接超时",
+                JsonException or System.Xml.XmlException or KeyNotFoundException => "这个地址返回的不是音乐服务的内容，请检查类型和地址",
+                _ => x.Message,
+            };
             return;
         }
         finally { AddSource.IsEnabled = true; }

@@ -66,9 +66,9 @@
         <Border Background="{DynamicResource Title.Back}">
             <DockPanel Margin="8,0,6,0">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize"/>
-                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize"/>
-                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Close}" Click="OnClose">
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭">
                         <Button.Background><LinearGradientBrush EndPoint="1,1"><GradientStop Offset="0" Color="#F4B49C"/><GradientStop Offset="0.35" Color="#E05A35"/><GradientStop Offset="1" Color="#B8350F"/></LinearGradientBrush></Button.Background>
                     </Button>
                 </StackPanel>
@@ -80,7 +80,7 @@
         <!-- feature bar -->
         <DockPanel Grid.Row="1" Background="{DynamicResource Tabs.Back}" Margin="1,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBox Style="{StaticResource SearchBox}" Width="180" Height="22" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" GotKeyboardFocus="OnSearchFocus"/>
+                <TextBox AutomationProperties.Name="搜索" Style="{StaticResource SearchBox}" Width="180" Height="22" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                 <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Menu}" Click="OnMainMenu" ToolTip="菜单" Margin="6,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True" Margin="8,0,0,0">

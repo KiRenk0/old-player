@@ -38,6 +38,9 @@ public sealed record Track
     public long? LastPlayedAt { get; init; }
     public int Rating { get; init; }
 
+    /// <summary>Lists hand this to screen readers.</summary>
+    public override string ToString() => $"{DisplayTitle}，{DisplayArtist}，{DurationText}";
+
     public bool IsNetwork => Uri.StartsWith("src://", StringComparison.Ordinal);
     public bool IsCue => CueStartMs > 0 || CueEndMs != null;
     public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);

@@ -172,7 +172,7 @@ public sealed class LyricsView : FrameworkElement
         if (_document is not { Synced: true } || Model is not { } model) return;
         var y = e.GetPosition(this).Y - ActualHeight / 2 + _scroll;
         if (_rows.FirstOrDefault(r => y >= r.Top && y < r.Top + r.Height) is not { } row) return;
-        model.Player.Engine.Seek(TimeSpan.FromMilliseconds(Math.Max(0, row.Line.StartMs - model.Settings.LyricOffsetMs)));
+        model.Player.Seek(TimeSpan.FromMilliseconds(Math.Max(0, row.Line.StartMs - model.Settings.LyricOffsetMs)));
         _browsingUntil = default;
     }
 }

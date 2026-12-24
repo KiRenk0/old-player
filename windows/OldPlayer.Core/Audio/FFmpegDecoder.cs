@@ -32,6 +32,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
 
     // Kept as fields: native code calls these after the constructor returns.
     private readonly Stream? _input;
+    private Exception? _inputError; // why the stream stopped giving data; a lost connection is not the end of the song
     private avio_alloc_context_read_packet? _readCallback;
     private avio_alloc_context_seek? _seekCallback;
 
@@ -101,8 +102,14 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         catch
         {
             Dispose();
+            ThrowInputError();
             throw;
         }
+    }
+
+    private void ThrowInputError()
+    {
+        if (_inputError is { } e) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e);
     }
 
     private void Open(string name)
@@ -139,6 +146,30 @@ public sealed unsafe class FFmpegDecoder : IDisposable
 
         _packet = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
+    }
+
+    /// <summary>Tags as FFmpeg sees them, for files the tag library cannot read. Names are lower case.</summary>
+    public Dictionary<string, string> ReadTags()
+    {
+        var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var set in new[] { (nint)_fmt->metadata, (nint)_stream->metadata })
+        {
+            AVDictionaryEntry* e = null;
+            while ((e = ffmpeg.av_dict_iterate((AVDictionary*)set, e)) != null)
+                if (Marshal.PtrToStringUTF8((nint)e->key) is { } key && Marshal.PtrToStringUTF8((nint)e->value) is { Length: > 0 } value) tags.TryAdd(key, value);
+        }
+        return tags;
+    }
+
+    public byte[]? ReadPicture()
+    {
+        for (var i = 0; i < _fmt->nb_streams; i++)
+        {
+            var s = _fmt->streams[i];
+            if ((s->disposition & ffmpeg.AV_DISPOSITION_ATTACHED_PIC) != 0 && s->attached_pic.size > 0)
+                return new Span<byte>(s->attached_pic.data, s->attached_pic.size).ToArray();
+        }
+        return null;
     }
 
     /// <summary>Adds up packet durations through a second handle, leaving the main one at the start.</summary>
@@ -261,7 +292,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         while (true)
         {
             var r = ffmpeg.av_read_frame(_fmt, _packet);
-            if (r < 0) return r;
+            if (r < 0) { ThrowInputError(); return r; }
             if (_packet->stream_index == _stream->index) return 0;
             ffmpeg.av_packet_unref(_packet);
         }
@@ -390,7 +421,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
             var n = _input!.Read(new Span<byte>(buffer, size));
             return n > 0 ? n : ffmpeg.AVERROR_EOF;
         }
-        catch { return ffmpeg.AVERROR(Eio); } // exceptions must not cross into native code
+        catch (Exception e) { _inputError = e; return ffmpeg.AVERROR(Eio); } // must not cross into native code
     }
 
     private long SeekInput(void* opaque, long offset, int whence)
@@ -403,7 +434,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
                 0 => SeekOrigin.Begin, 1 => SeekOrigin.Current, _ => SeekOrigin.End,
             });
         }
-        catch { return ffmpeg.AVERROR(Eio); }
+        catch (Exception e) { _inputError = e; return ffmpeg.AVERROR(Eio); }
     }
 
     private static bool IsDsdCodec(AVCodecID id) => id is AVCodecID.AV_CODEC_ID_DSD_LSBF or AVCodecID.AV_CODEC_ID_DSD_MSBF

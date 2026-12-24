@@ -38,6 +38,7 @@ public partial class App
         Model = new MainViewModel(Settings.Load());
         foreach (var a in e.Args.Where(a => a.StartsWith("--"))) ApplyOption(a);
         Model.PropertyChanged += (_, p) => { if (p.PropertyName == nameof(MainViewModel.Skin)) ShowSkin(); };
+        Controls.SpokenNames.Register();
         ShowSkin();
         _controls = new SystemControls(Model);
         DesktopLyrics.Update(Model);
@@ -57,7 +58,7 @@ public partial class App
             case "viz" when model.AllViz.FirstOrDefault(v => v.Id == parts[1]) is { } viz: model.CurrentViz = viz; break;
             case "page": model.Page = parts[1]; break;
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
-            case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Engine.Seek(TimeSpan.FromSeconds(at)); break;
+            case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Seek(TimeSpan.FromSeconds(at)); break;
 #if DEBUG
             case "output": // kind[,part of the device name][,exact]
                 var want = parts[1].Split(',');
@@ -72,6 +73,7 @@ public partial class App
             case "pose": (Shell as IphoneWindow)?.Pose(parts[1]); (Shell as IpodWindow)?.Pose(parts[1]); break;
             case "dialog":
                 var songs = model.AllTracks.Where(t => !t.IsNetwork && !t.IsCue).Take(6).ToList();
+                if (parts[1] == "gain") { _ = model.MeasureGainAsync(songs); break; }
                 System.Windows.Window dialog = parts[1] switch
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
@@ -90,6 +92,9 @@ public partial class App
                 break;
         }
     }
+
+    /// <summary>Off during automated checks, which must not catch what the user types elsewhere.</summary>
+    public static bool TakesFocus { get; } = Environment.GetEnvironmentVariable("OLDPLAYER_NO_FOCUS") is null;
 
     private void ShowSkin()
     {
@@ -117,7 +122,7 @@ public partial class App
         if (Shell is not { } shell) return;
         shell.Show();
         if (shell.WindowState == WindowState.Minimized) shell.WindowState = WindowState.Normal;
-        shell.Activate();
+        if (TakesFocus) shell.Activate();
     }
 
     public static void Quit()

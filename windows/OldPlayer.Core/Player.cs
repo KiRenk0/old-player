@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using OldPlayer.Core.Audio;
 using OldPlayer.Core.Library;
 using OldPlayer.Core.Lyrics;
@@ -12,6 +13,7 @@ public enum RepeatMode { Off, All, One }
 public sealed class QueueEntry(Track track)
 {
     public Track Track { get; set; } = track;
+    public override string ToString() => Track.ToString();
 }
 
 /// <summary>Everything a skin needs: queue, transport, covers and lyrics. Events may arrive on any thread.</summary>
@@ -37,6 +39,7 @@ public sealed class Player : IDisposable
         Engine.StateChanged += OnStateChanged;
         Engine.Finished += () => { RecordListening(); };
         Engine.Failed += OnFailed;
+        _worker = Task.Run(async () => { await foreach (var act in _orders.Reader.ReadAllAsync()) act(); });
     }
 
     public LibraryDb Library { get; }
@@ -67,13 +70,14 @@ public sealed class Player : IDisposable
         set { _repeat = value; Engine.InvalidateNext(); QueueChanged?.Invoke(); }
     }
 
+    /// <summary>Connections that stay in the list are kept, so a song playing from one goes on.</summary>
     public void SetSources(IEnumerable<IMediaSource> sources)
     {
         lock (_lock)
         {
-            foreach (var s in _sources.Values) s.Dispose();
-            _sources.Clear();
-            foreach (var s in sources) _sources[s.Id] = s;
+            var wanted = sources.ToList();
+            foreach (var gone in _sources.Values.Where(s => wanted.All(w => w.Id != s.Id)).ToList()) { _sources.Remove(gone.Id); gone.Dispose(); }
+            foreach (var s in wanted) if (!_sources.TryAdd(s.Id, s)) s.Dispose();
         }
     }
 
@@ -222,21 +226,79 @@ public sealed class Player : IDisposable
         if (!t.IsNetwork) return new FFmpegDecoder(t.Uri, dop);
         var source = SourceOf(t) ?? throw new DecoderException("这首歌所在的网络曲库已被移除");
         var path = SourceUri.Parse(t.Uri).Path;
-        return new FFmpegDecoder(source.Open(path), path, dop);
+        return new FFmpegDecoder(source.Open(path, _reading.Token), path, dop);
     }
 
     // ---- transport -----------------------------------------------------------------------------
+
+    // Opening a file or a device can take seconds, over a network especially. All of that runs here, one after the
+    // other, so no window ever waits for it.
+    private readonly Channel<Action> _orders = Channel.CreateUnbounded<Action>();
+    private readonly Task _worker;
+    private CancellationTokenSource _reading = new(); // cancelling it frees whoever waits for the network
+    private int _newest, _startsWaiting;
+
+    private void Order(Action act) => _orders.Writer.TryWrite(() =>
+    {
+        try { act(); }
+        catch (Exception e) { Error?.Invoke(e.Message); }
+    });
+
+    /// <summary>Replaces whatever was playing or still waiting to play.</summary>
+    private void Replace(Action act)
+    {
+        CancellationTokenSource old;
+        int mine;
+        lock (_lock)
+        {
+            (old, _reading) = (_reading, new CancellationTokenSource());
+            mine = ++_newest;
+            _startsWaiting++;
+        }
+        old.Cancel();
+        Order(() =>
+        {
+            try { if (mine == Volatile.Read(ref _newest)) act(); }
+            finally { lock (_lock) _startsWaiting--; }
+        });
+    }
 
     private void Start(QueueEntry e, TimeSpan from = default)
     {
         RecordListening();
         lock (_lock) { _askedFrom = _lastOffered = null; SetCurrent(e); }
-        Engine.Play(ToItem(e), from);
+        Replace(() =>
+        {
+            using var slow = new Timer(_ => Error?.Invoke($"正在连接“{e.Track.DisplayTitle}”…"), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
+            Engine.Play(ToItem(e), from);
+        });
     }
+
+    public void Seek(TimeSpan position)
+    {
+        CancellationTokenSource? old = null;
+        int mine;
+        lock (_lock)
+        {
+            // The engine reopens the song at the new place. A song still being opened must not be cut off, though.
+            if (_startsWaiting == 0) (old, _reading) = (_reading, new CancellationTokenSource());
+            mine = ++_newestSeek;
+        }
+        old?.Cancel();
+        Order(() => { if (mine == Volatile.Read(ref _newestSeek)) Engine.Seek(position); });
+    }
+
+    private int _newestSeek;
+
+    public void Apply(EngineSettings settings) => Order(() =>
+    {
+        Engine.Apply(settings);
+        StateChanged?.Invoke(Engine.State); // the output's description may be a new one
+    });
 
     public void PlayEntry(QueueEntry e) => Start(e);
 
-    public void TogglePlay()
+    public void TogglePlay() => Order(() =>
     {
         switch (Engine.State)
         {
@@ -248,7 +310,7 @@ public sealed class Player : IDisposable
                 if (e != null) Start(e);
                 break;
         }
-    }
+    });
 
     public void Next()
     {
@@ -260,13 +322,13 @@ public sealed class Player : IDisposable
     /// <summary>Restarts the track first, like the iPod did, and goes back only near its beginning.</summary>
     public void Previous()
     {
-        if (Engine.Position.TotalSeconds > 3) { Engine.Seek(TimeSpan.Zero); return; }
+        if (Engine.Position.TotalSeconds > 3) { Seek(TimeSpan.Zero); return; }
         QueueEntry? e;
         lock (_lock) e = Neighbour(-1, true);
         if (e != null) Start(e);
     }
 
-    public void Stop() { RecordListening(); Engine.Stop(); }
+    public void Stop() { RecordListening(); Replace(Engine.Stop); }
 
     // ---- engine events -------------------------------------------------------------------------
 
@@ -367,6 +429,9 @@ public sealed class Player : IDisposable
     public void Dispose()
     {
         RecordListening();
+        _reading.Cancel();
+        _orders.Writer.TryComplete();
+        _worker.Wait(TimeSpan.FromSeconds(5));
         Engine.Dispose();
         SetSources([]);
     }

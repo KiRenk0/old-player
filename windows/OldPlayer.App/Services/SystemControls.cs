@@ -34,7 +34,7 @@ public sealed class SystemControls : IDisposable
                 case SystemMediaTransportControlsButton.Stop: model.StopCommand.Execute(null); break;
             }
         });
-        _smtc.PlaybackPositionChangeRequested += (_, e) => model.Player.Engine.Seek(e.RequestedPlaybackPosition);
+        _smtc.PlaybackPositionChangeRequested += (_, e) => model.Player.Seek(e.RequestedPlaybackPosition);
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("显示播放器", null, (_, _) => App.ShowShell());

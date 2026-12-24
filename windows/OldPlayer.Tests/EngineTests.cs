@@ -256,6 +256,31 @@ public class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void Tags_TagLib_cannot_read_come_from_FFmpeg()
+    {
+        // Some shops leave an empty "hdlr" among the iTunes items. Turn the composer into one, the rest of it into free space.
+        var path = Path.Combine(_folder, "odd.m4a");
+        File.Copy(Path.Combine(Samples, "s.alac.m4a"), path);
+        TagService.Write(path, new TagEdit { Title = "标题", Artist = "歌手", Album = "专辑", Composer = "作曲的人", TrackNo = 7 });
+        var data = File.ReadAllBytes(path);
+        var at = data.AsSpan().LastIndexOf((ReadOnlySpan<byte>)[0xA9, (byte)'w', (byte)'r', (byte)'t']) - 4;
+        Assert.True(at > 0);
+        var size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(at));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(at), 8);
+        "hdlr"u8.CopyTo(data.AsSpan(at + 4));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(at + 8), size - 8);
+        "free"u8.CopyTo(data.AsSpan(at + 12));
+        File.WriteAllBytes(path, data);
+        Assert.ThrowsAny<Exception>(() => TagLib.File.Create(path));
+
+        var t = TagService.Read(path);
+        Assert.Equal(("标题", "歌手", "专辑", 7), (t.Title, t.Artist, t.Album, t.TrackNo));
+        TagService.Write(path, new TagEdit { Title = "新标题" });
+        t = TagService.Read(path);
+        Assert.Equal(("新标题", "歌手", "专辑", 7), (t.Title, t.Artist, t.Album, t.TrackNo));
+    }
+
+    [Fact]
     public void Rename_plan_reports_clashes_and_undoes()
     {
         var a = Copy("s.mp3");

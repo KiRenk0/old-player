@@ -43,9 +43,9 @@
 
         <DockPanel Background="{DynamicResource Title.Back}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize"/>
-                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize" AutomationProperties.Name="最小化"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize" AutomationProperties.Name="最大化"/>
+                <Button Style="{StaticResource WindowButton}" Content="{StaticResource I.Close}" Click="OnClose" AutomationProperties.Name="关闭"/>
             </StackPanel>
             <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Note}" Fill="#8FD8F0" Margin="10,0,6,0"/>
             <TextBlock Text="Old Player" Foreground="{DynamicResource Chrome.Text}" VerticalAlignment="Center"/>
@@ -54,7 +54,7 @@
         <Border Grid.Row="1" Background="{DynamicResource Tabs.Back}" BorderBrush="#2E9DBE" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBox Style="{StaticResource SearchBox}" Width="190" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" GotKeyboardFocus="OnSearchFocus"/>
+                    <TextBox AutomationProperties.Name="搜索" Style="{StaticResource SearchBox}" Width="190" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                     <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Menu}" Click="OnMainMenu" ToolTip="菜单" Margin="6,0"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">

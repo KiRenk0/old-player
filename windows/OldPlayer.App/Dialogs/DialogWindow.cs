@@ -12,6 +12,7 @@ public class DialogWindow : Window
     {
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         FontSize = 12.5;
+        ShowActivated = App.TakesFocus;
         UseLayoutRounding = true;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

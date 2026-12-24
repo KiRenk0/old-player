@@ -116,10 +116,9 @@ public partial class TagDialog
             {
                 var path = _files[i].Uri;
                 try { TagService.Write(path, edit); written.Add(path); }
-                catch (Exception x) when (x is IOException or UnauthorizedAccessException or DecoderException or InvalidDataException
-                                              or TagLib.UnsupportedFormatException or TagLib.CorruptFileException or NotSupportedException)
+                catch (Exception x) // whatever goes wrong with one file, the others still get their turn
                 {
-                    problems.Add($"{Path.GetFileName(path)}：{(x is IOException ? "文件正被占用（正在播放的歌请先停止）" : x.Message)}");
+                    problems.Add($"{Path.GetFileName(path)}：{((x.HResult & 0xFFFF) is 32 or 33 or 1175 ? "文件正被占用（正在播放的歌请先停止）" : x.Message)}");
                 }
                 ((IProgress<int>)progress).Report(i + 1);
             }

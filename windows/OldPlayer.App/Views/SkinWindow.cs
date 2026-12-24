@@ -24,6 +24,7 @@ public class SkinWindow : Window
     public SkinWindow()
     {
         DataContext = Model;
+        ShowActivated = App.TakesFocus;
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         FontSize = 12.5;
         UseLayoutRounding = true;

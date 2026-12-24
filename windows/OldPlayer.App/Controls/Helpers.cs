@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -196,4 +197,31 @@ public sealed class SameId : IMultiValueConverter
 {
     public object Convert(object[] values, Type type, object? parameter, CultureInfo culture) => values is [long a, long b] && a == b && a > 0;
     public object[] ConvertBack(object value, Type[] types, object? parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+/// <summary>Most buttons show only a drawing. This gives each one a name that screen readers can say.</summary>
+public static class SpokenNames
+{
+    public static void Register()
+    {
+        // WPF does not deliver Loaded to class handlers; the first layout of a control reaches them.
+        foreach (var type in new[] { typeof(ButtonBase), typeof(Slider) })
+            EventManager.RegisterClassHandler(type, FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((sender, _) => Name((FrameworkElement)sender)));
+    }
+
+    private static void Name(FrameworkElement e)
+    {
+        if (e.TemplatedParent is ScrollBar or Slider || AutomationProperties.GetName(e).Length > 0) return;
+        if (e is Slider s)
+            AutomationProperties.SetName(e, BindingOperations.GetBinding(s, RangeBase.ValueProperty)?.Path.Path switch { "Volume" => "音量", "Progress" => "播放进度", _ => "" });
+        else if (e is ButtonBase { Content: not string } b)
+        {
+            if (b.ToolTip is string) BindingOperations.SetBinding(e, AutomationProperties.NameProperty, new Binding("ToolTip") { Source = e });
+            else if (App.Model is { } m) AutomationProperties.SetName(e, NameOf(b.Command, m));
+        }
+    }
+
+    private static string NameOf(ICommand? c, MainViewModel m) =>
+        c == m.PlayPauseCommand ? "播放或暂停" : c == m.NextCommand ? "下一首" : c == m.PreviousCommand ? "上一首" : c == m.StopCommand ? "停止"
+        : c == m.CycleRepeatCommand ? "循环方式" : c == m.ToggleShuffleCommand ? "随机播放" : c == m.BackCommand ? "返回" : "";
 }

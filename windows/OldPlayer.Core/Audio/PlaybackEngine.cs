@@ -198,11 +198,11 @@ public sealed class PlaybackEngine : IDisposable
 
     private void StartLocked(PlayItem item, TimeSpan from, bool paused)
     {
-        Teardown();
         Voice? voice = null;
         try
         {
-            voice = OpenVoice(item);
+            voice = OpenVoice(item); // may take a while over a network; the old song goes on until the new one is there
+            Teardown();
             EnsureOutput(voice.Decoder);
             Prepare(voice, from);
             var info = voice.Decoder.Info; // `voice` is cleared below, before the event below may run
@@ -244,7 +244,7 @@ public sealed class PlaybackEngine : IDisposable
             CloseOutput();
             lock (_ringLock) _audible = null;
             SetState(PlaybackState.Stopped);
-            ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
+            if (e is not OperationCanceledException) ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
         }
     }
 
@@ -291,6 +291,7 @@ public sealed class PlaybackEngine : IDisposable
         var block = new float[2048 * channels];
         var mix = new float[block.Length];
         var nextAsked = false;
+        var quiet = false;
         long fadeTotal = 0, fadeDone = 0;     // non-zero while crossfading into `next`
         try
         {
@@ -373,6 +374,7 @@ public sealed class PlaybackEngine : IDisposable
                 failing = current.Item;
             }
         }
+        catch (OperationCanceledException) { quiet = true; } // reading was called off: something new is about to start
         catch (Exception e)
         {
             var item = failing;
@@ -382,7 +384,7 @@ public sealed class PlaybackEngine : IDisposable
         {
             current.Dispose();
             next?.Dispose();
-            lock (_ringLock) _drained = true;
+            if (!quiet) lock (_ringLock) _drained = true;
         }
     }
 
@@ -400,7 +402,7 @@ public sealed class PlaybackEngine : IDisposable
                 if (Compatible(voice)) Prepare(voice, TimeSpan.Zero);
                 return voice;
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
             }

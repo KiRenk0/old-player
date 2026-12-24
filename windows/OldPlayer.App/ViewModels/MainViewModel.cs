@@ -22,6 +22,7 @@ public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Stats, 
 /// <summary>A row in an artist, album, genre or playlist list.</summary>
 public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0)
 {
+    public override string ToString() => $"{Title}，{Subtitle}";
     public Track? Cover => Tracks.Count > 0 ? Tracks[0] : null;
 }
 
@@ -56,7 +57,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Viz = VizBook.Load(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "viz-presets.json")));
         Player = new Player(Library) { Shuffle = settings.Shuffle, Repeat = settings.Repeat };
         Player.Engine.Volume = settings.Volume;
-        Player.Engine.Apply(settings.Engine);
+        Player.Apply(settings.Engine);
         Player.Engine.SetEqualizer(settings.EqEnabled, settings.EqPreamp, settings.EqGains);
 
         Player.TrackChanged += t => _ui.BeginInvoke(() => OnTrack(t));
@@ -105,7 +106,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _progress, Math.Clamp(value, 0, 1))) return;
-            if (!_dragging) Player.Engine.Seek(Length * _progress);
+            if (!_dragging) Player.Seek(Length * _progress);
             else UpdateTimes(Length * _progress);
         }
     }
@@ -116,7 +117,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!_dragging) return;
         _dragging = false;
-        if (Player.Engine.State != PlaybackState.Stopped) Player.Engine.Seek(Length * _progress);
+        if (Player.Engine.State != PlaybackState.Stopped) Player.Seek(Length * _progress);
     }
 
     public TimeSpan Length => Player.Engine.Duration > TimeSpan.Zero ? Player.Engine.Duration : Current?.Duration ?? TimeSpan.Zero;
@@ -315,7 +316,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     };
 
     partial void OnSectionChanged(Section value) { OpenGroup = null; Refresh(); }
-    partial void OnSearchChanged(string value) => Refresh();
+    partial void OnSearchChanged(string value)
+    {
+        if (value.Length > 0) Page = "library"; // the results are shown there
+        Refresh();
+    }
     partial void OnOpenGroupChanged(GroupItem? value) => Refresh();
 
     /// <summary>Re-reads the database, then rebuilds whatever is on screen.</summary>
@@ -419,8 +424,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ScanText = $"正在读取 {p.Done} / {p.Total}";
             });
             var result = await Task.Run(() => _scanner.Scan(Settings.Folders, progress, cancel), cancel);
-            var remote = await ScanSourcesAsync(cancel);
+            var (remote, troubles) = await ScanSourcesAsync(cancel);
             Reload();
+            if (troubles.Count > 0) { ShowMessage(string.Join('\n', troubles)); return; }
             var failed = result.Failed.Count > 0 ? $"，{result.Failed.Count} 个文件无法读取" : "";
             if (result.Added + remote + result.Removed + result.Failed.Count > 0) ShowMessage($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}");
             else if (byHand) ShowMessage("曲库已是最新");
@@ -430,30 +436,44 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         finally { IsScanning = false; ScanText = ""; }
     }
 
-    private async Task<int> ScanSourcesAsync(CancellationToken cancel)
+    /// <summary>A server that cannot be reached keeps its songs in the library and does not stop the others.</summary>
+    private async Task<(int Added, List<string> Troubles)> ScanSourcesAsync(CancellationToken cancel)
     {
-        var count = 0;
-        foreach (var config in Settings.Sources)
+        var added = 0;
+        var troubles = new List<string>();
+        foreach (var config in Settings.Sources.ToList())
         {
             ScanText = $"正在读取 {config.Name}…";
-            using var source = SourceFactory.Create(config, CacheFolder);
-            var seen = new HashSet<string>();
-            var batch = new List<Track>();
-            await Task.Run(async () =>
+            var progress = new Progress<int>(n => ScanText = $"正在读取 {config.Name}：{n} 首");
+            try
             {
-                await foreach (var t in source.EnumerateAsync(cancel))
+                added += await Task.Run(async () =>
                 {
-                    batch.Add(t);
-                    seen.Add(t.Uri);
-                    if (batch.Count >= 100) { Library.Upsert(batch); batch.Clear(); }
-                }
-                Library.Upsert(batch);
-                // Reached the end without an error, so anything not seen is really gone from the server.
-                Library.Remove(_all.Where(t => t.Uri.StartsWith($"src://{config.Id}/", StringComparison.Ordinal) && !seen.Contains(t.Uri)).Select(t => t.Uri).ToList());
-            }, cancel);
-            count += seen.Count;
+                    using var source = SourceFactory.Create(config, CacheFolder);
+                    var prefix = SourceUri.Make(config.Id, "");
+                    var known = Library.Fingerprints().Where(k => k.Key.StartsWith(prefix, StringComparison.Ordinal)).ToDictionary(k => k.Key, k => k.Value);
+                    var (seen, batch, fresh) = (new HashSet<string>(), new List<Track>(), 0);
+                    await foreach (var (uri, track) in source.EnumerateAsync(known, cancel))
+                    {
+                        seen.Add(uri);
+                        if (seen.Count % 25 == 0) ((IProgress<int>)progress).Report(seen.Count);
+                        if (track is null) continue;
+                        if (!known.ContainsKey(uri)) fresh++;
+                        batch.Add(track);
+                        if (batch.Count >= 100) { Library.Upsert(batch); batch.Clear(); }
+                    }
+                    Library.Upsert(batch);
+                    // Reached the end without an error, so anything not seen is really gone from the server.
+                    Library.Remove([.. known.Keys.Where(k => !seen.Contains(k))]);
+                    return fresh;
+                }, cancel);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !cancel.IsCancellationRequested)
+            {
+                troubles.Add($"{config.Name}：{(e is OperationCanceledException ? "连接超时" : e.Message)}");
+            }
         }
-        return count;
+        return (added, troubles);
     }
 
     public static string CacheFolder => Path.Combine(Settings.DataFolder, "cache");
@@ -550,8 +570,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void ApplyEngine(EngineSettings engine)
     {
         Settings.Engine = engine;
-        Player.Engine.Apply(engine);
-        OutputText = Player.Engine.OutputDescription;
+        Player.Apply(engine);
     }
 
     // ---- look ----------------------------------------------------------------------------------
