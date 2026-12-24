@@ -12,18 +12,17 @@ using PixelFormat = OpenTK.Graphics.OpenGL4.PixelFormat;
 
 // VizShots <shared folder> <ffmpeg folder> <song> <start seconds> <output folder> [preset id ...]
 FFmpegDecoder.Initialize(args[1]);
-var presets = VizPreset.Load(File.ReadAllText(Path.Combine(args[0], "viz-presets.json")));
-var wanted = args.Length > 5 ? presets.Where(p => args[5..].Contains(p.Id)).ToList() : presets.Where(p => p.Morph.Length == 0).ToList();
+var book = VizBook.Load(File.ReadAllText(Path.Combine(args[0], "viz-presets.json")));
+var wanted = book.Presets.Where(p => args.Length <= 5 || args[5..].Contains(p.Id)).ToList();
 var output = args[4];
 Directory.CreateDirectory(output);
 
-const int W = 640, H = 400, Fps = 60;
-float[] shots = [2f, 5f, 8f];
+const int W = 480, H = 300, Fps = 60, Columns = 4;
 
 using var decoder = new FFmpegDecoder(args[2]);
 decoder.ConfigureOutput(48000, 2);
 decoder.Seek(TimeSpan.FromSeconds(double.Parse(args[3])));
-var song = new float[48000 * 2 * 10];
+var song = new float[48000 * 2 * 100];
 decoder.Read(song);
 
 using var window = new NativeWindow(new NativeWindowSettings
@@ -41,9 +40,11 @@ GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.Col
 
 foreach (var preset in wanted)
 {
-    using var renderer = new VizRenderer(Path.Combine(args[0], "shaders"), presets);
+    // Alchemy keeps changing, so follow it for a minute and a half; the others show themselves quickly.
+    var shots = preset.Kind == "alchemy" ? Enumerable.Range(1, 20).Select(i => i * 4.5f).ToArray() : [2f, 4f, 6f, 8f];
+    using var renderer = new VizRenderer(Path.Combine(args[0], "shaders"), book, 7);
     var audio = new AudioAnalyzer();
-    var sheet = new byte[W * shots.Length * H * 4];
+    var sheet = new byte[W * H * 4 * shots.Length];
     var taken = 0;
     for (var frame = 0; taken < shots.Length; frame++)
     {
@@ -59,12 +60,13 @@ foreach (var preset in wanted)
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, target);
         GL.ReadPixels(0, 0, W, H, PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
         for (var y = 0; y < H; y++)
-            Buffer.BlockCopy(pixels, (H - 1 - y) * W * 4, sheet, (y * W * shots.Length + taken * W) * 4, W * 4);
+            System.Buffer.BlockCopy(pixels, (H - 1 - y) * W * 4, sheet,
+                ((taken / Columns * H + y) * W * Columns + taken % Columns * W) * 4, W * 4);
         taken++;
     }
     var error = GL.GetError();
     if (error != ErrorCode.NoError) Console.WriteLine($"{preset.Id}: GL {error}");
-    var bitmap = BitmapSource.Create(W * shots.Length, H, 96, 96, PixelFormats.Bgr32, null, sheet, W * shots.Length * 4);
+    var bitmap = BitmapSource.Create(W * Columns, H * (shots.Length / Columns), 96, 96, PixelFormats.Bgr32, null, sheet, W * Columns * 4);
     var png = new PngBitmapEncoder();
     png.Frames.Add(BitmapFrame.Create(bitmap));
     using var file = File.Create(Path.Combine(output, preset.Id + ".png"));

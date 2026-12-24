@@ -1,6 +1,6 @@
 // Prepended to every shader after the platform header (GLSL 330 or ES 300).
 // uAudio is 1024x2: row 0 = waveform L, waveform R (-1..1), spectrum L, spectrum R (0..1);
-//                   row 1 = bar level, bar peak (0..1), nearest bar per texel.
+//                   row 1 = bar level, bar peak (0..1), smoothed waveform L and R (-1..1).
 uniform sampler2D uAudio;
 uniform vec2  uRes;     // pixels of the current target
 uniform float uTime;    // seconds
@@ -16,6 +16,7 @@ const float TAU = 6.28318530718;
 
 vec4 wave(float t) { return texture(uAudio, vec2(clamp(t, 0.0005, 0.9995), 0.25)); }
 vec2 bar(float t)  { return texture(uAudio, vec2(clamp(t, 0.0005, 0.9995), 0.75)).rg; }
+vec2 soft(float t) { return texture(uAudio, vec2(clamp(t, 0.0005, 0.9995), 0.75)).ba; }
 
 // Cyclic palette lookup.
 vec3 palette(float t) {

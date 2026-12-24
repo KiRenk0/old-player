@@ -10,8 +10,8 @@ namespace OldPlayer.App.Visuals;
 /// </summary>
 public sealed class VizRenderer : IDisposable
 {
-    private const int RibbonPoints = 480;
-    private const double MorphSeconds = 18;
+    /// <summary>Trails are laid down this often. The gap between neighbouring lines is part of the look.</summary>
+    private const double CommitSeconds = 1 / 30.0;
 
     private sealed class Program
     {
@@ -22,15 +22,17 @@ public sealed class VizRenderer : IDisposable
     }
 
     private readonly Dictionary<string, Program> _programs = [];
-    private readonly IReadOnlyList<VizPreset> _presets;
+    private readonly AlchemyDirector _alchemy;
+    private VizPreset? _preset;
+    private VizFrame _frame = new();
     private readonly int _vao, _audio;
     private readonly int[] _fbo = new int[2], _texture = new int[2];
     private int _front, _width, _height;
-    private double _time;
+    private double _time, _sinceCommit;
 
-    public VizRenderer(string shaderFolder, IReadOnlyList<VizPreset> presets)
+    public VizRenderer(string shaderFolder, VizBook book, int seed)
     {
-        _presets = presets;
+        _alchemy = new AlchemyDirector(book.Alchemy, seed);
         var common = File.ReadAllText(Path.Combine(shaderFolder, "common.glsl"));
         string Read(string name) => $"#version 330 core\n{common}\n{File.ReadAllText(Path.Combine(shaderFolder, name))}";
         foreach (var (name, vert, frag) in new[]
@@ -103,11 +105,10 @@ public sealed class VizRenderer : IDisposable
         if (width < 2 || height < 2) return;
         dt = Math.Clamp(dt, 0.0005, 0.1);
         _time += dt;
-        if (preset.Morph.Length > 0)
-        {
-            var id = preset.Morph[(int)(_time / MorphSeconds) % preset.Morph.Length];
-            preset = _presets.First(p => p.Id == id);
-        }
+        if (preset.Kind == "alchemy") _frame = _alchemy.Next(dt, audio.Beat);
+        else if (!ReferenceEquals(preset, _preset)) _frame = VizFrame.From(preset);
+        _preset = preset;
+        var frame = _frame;
 
         Resize(width, height);
         GL.Viewport(0, 0, width, height);
@@ -123,58 +124,68 @@ public sealed class VizRenderer : IDisposable
         if (preset.Kind == "bars")
         {
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
-            Use("bars", preset, audio, dt).Set("uBars", preset.Bars);
+            Use("bars", audio, dt).Set("uBars", preset.Bars);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
             Finish();
             return;
         }
 
+        // Always redraw from the last committed frame; keep the result only when a commit is due.
+        _sinceCommit += dt;
         var back = 1 - _front;
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo[back]);
         GL.ActiveTexture(TextureUnit.Texture1);
         GL.BindTexture(TextureTarget.Texture2D, _texture[_front]);
         if (preset.Kind == "mist")
         {
-            var p = Use("mist", preset, audio, dt);
+            var p = Use("mist", audio, _sinceCommit);
             p.Set("uBars", preset.Bars);
             p.Set("uFade", preset.Fade);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         }
         else
         {
-            var p = Use("warp", preset, audio, dt);
-            p.Set("uWarpA", preset.WarpA);
-            p.Set("uWarpB", preset.WarpB);
-            p.Set("uFade", preset.Fade);
-            GL.Uniform2(p["uDrift"], preset.Drift[0], preset.Drift[1]);
+            var p = Use("warp", audio, _sinceCommit);
+            p.Set("uWarpA", frame.WarpA);
+            p.Set("uWarpB", frame.WarpB);
+            p.Set("uWarpC", frame.WarpC);
+            p.Set("uFade", frame.Fade);
+            p.Set("uPlace", frame.Place);
+            GL.Uniform4(p["uBack"], frame.Back.R, frame.Back.G, frame.Back.B, frame.Sink);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
             GL.Enable(EnableCap.Blend);
-            GL.BlendFunc(BlendingFactor.One, BlendingFactor.One);
-            GL.BlendEquation(preset.Max ? BlendEquationMode.Max : BlendEquationMode.FuncAdd);
-            p = Use("ribbon", preset, audio, dt);
-            GL.Uniform1(p["uPoints"], (float)RibbonPoints);
-            foreach (var line in preset.Lines)
+            GL.BlendFunc(BlendingFactor.One, frame.Max ? BlendingFactor.One : BlendingFactor.OneMinusSrcAlpha);
+            GL.BlendEquation(frame.Max ? BlendEquationMode.Max : BlendEquationMode.FuncAdd);
+            p = Use("ribbon", audio, dt);
+            p.Set("uAnchor", frame.Anchor);
+            foreach (var line in frame.Lines)
             {
+                var points = (int)line.A[0] switch { 0 => 900, 8 => 26, 9 => 90, 10 => 28, 7 => 160, _ => 360 };
+                GL.Uniform1(p["uPoints"], (float)points);
                 p.Set("uLineA", line.A);
                 p.Set("uLineB", line.B);
                 p.Set("uInk", line.Ink);
-                GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, RibbonPoints * 6, Math.Max(1, (int)line.A[1]));
+                GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, points * 6, Math.Max(1, (int)line.A[1]));
             }
             GL.BlendEquation(BlendEquationMode.FuncAdd);
             GL.Disable(EnableCap.Blend);
         }
-        _front = back;
+        if (_sinceCommit >= CommitSeconds - 0.001)
+        {
+            _front = back;
+            _sinceCommit = 0;
+        }
 
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
         GL.ActiveTexture(TextureUnit.Texture1);
-        GL.BindTexture(TextureTarget.Texture2D, _texture[_front]);
-        Use("present", preset, audio, dt).Set("uLook", preset.Look);
+        GL.BindTexture(TextureTarget.Texture2D, _texture[back]);
+        Use("present", audio, dt).Set("uLook", preset.Look);
         GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
         Finish();
     }
 
-    private Program Use(string name, VizPreset preset, AudioAnalyzer audio, double dt)
+    private Program Use(string name, AudioAnalyzer audio, double dt)
     {
         var p = _programs[name];
         GL.UseProgram(p.Id);
@@ -187,7 +198,7 @@ public sealed class VizRenderer : IDisposable
         GL.Uniform1(p["uBeat"], audio.Beat);
         for (var i = 0; i < 4; i++)
         {
-            var (r, g, b) = preset.Color(i);
+            var (r, g, b) = _frame.Palette[i];
             GL.Uniform3(p[$"uPal{i}"], r, g, b);
         }
         return p;

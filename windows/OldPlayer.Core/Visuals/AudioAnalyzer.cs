@@ -15,6 +15,7 @@ public sealed class AudioAnalyzer
     private readonly float[] _window = new float[FftSize];
     private readonly float[] _specL = new float[Points], _specR = new float[Points];
     private readonly float[] _level = new float[MaxBars], _peak = new float[MaxBars], _peakSpeed = new float[MaxBars];
+    private readonly float[] _softL = new float[Points], _softR = new float[Points], _work = new float[Points + 64], _copy = new float[Points + 64];
     private float _bassAverage;
     private double _sinceBeat;
 
@@ -61,7 +62,7 @@ public sealed class AudioAnalyzer
 
         UpdateBars(sampleRate, bars, dt);
         UpdateBands(sampleRate, dt);
-        FillTexture(bars);
+        FillTexture(bars, dt);
 
         var silent = Level < 0.002f && _peak.AsSpan(0, bars).IndexOfAnyInRange(0.004f, 2f) < 0;
         _silence = silent ? _silence + dt : 0;
@@ -136,13 +137,38 @@ public sealed class AudioAnalyzer
         }
     }
 
-    private void FillTexture(int bars)
+    /// <summary>
+    /// Raw samples make a drawn curve look like fur. This keeps only the slow shape, evens out loud and quiet songs,
+    /// and eases from frame to frame so neighbouring trails run parallel.
+    /// </summary>
+    private void Soften(float[] source, int start, float[] target, float ease)
+    {
+        const int half = 16;
+        for (var i = 0; i < _work.Length; i++) _work[i] = source[Math.Clamp(start - 32 + i, 0, FftSize - 1)];
+        for (var pass = 0; pass < 2; pass++)
+        {
+            _work.CopyTo(_copy, 0);
+            float sum = 0;
+            for (var i = 0; i < half * 2; i++) sum += _copy[i];
+            for (var i = half; i < _work.Length - half; i++)
+            {
+                _work[i] = sum / (half * 2);
+                sum += _copy[i + half] - _copy[i - half];
+            }
+        }
+        for (var i = 0; i < Points; i++) target[i] += (MathF.Tanh(_work[i + 32] * 1.8f) - target[i]) * ease;
+    }
+
+    private void FillTexture(int bars, double dt)
     {
         // Start the waveform at a rising zero crossing so a steady tone stands still, as on a real oscilloscope.
         var start = FftSize - Points;
         for (var i = FftSize - Points; i > FftSize - Points - 700; i--)
             if (_left[i - 1] + _right[i - 1] < 0 && _left[i] + _right[i] >= 0) { start = i; break; }
 
+        var ease = 1 - (float)Math.Exp(-dt * 16);
+        Soften(_left, start, _softL, ease);
+        Soften(_right, start, _softR, ease);
         var row = Points * 4;
         for (var i = 0; i < Points; i++)
         {
@@ -153,6 +179,8 @@ public sealed class AudioAnalyzer
             var b = i * bars / Points;
             Texture[row + i * 4] = _level[b];
             Texture[row + i * 4 + 1] = _peak[b];
+            Texture[row + i * 4 + 2] = _softL[i];
+            Texture[row + i * 4 + 3] = _softR[i];
         }
     }
 
