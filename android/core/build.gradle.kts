@@ -22,6 +22,10 @@ dependencies {
     api("androidx.media3:media3-session:1.11.2")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.hierynomus:smbj:0.15.0")
+    implementation("io.github.kyant0:taglib:1.0.6")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

@@ -52,7 +52,7 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
         scope.launch { merge(player.state, player.current, player.playing, player.queue, player.shuffle, player.repeat, player.seeks).collect { invalidateState() } }
         scope.launch {
             player.current.collectLatest { e ->
-                val data = e?.let { withContext(Dispatchers.IO) { music.files.cover(it.track.uri)?.let(::shrink) } }
+                val data = e?.let { withContext(Dispatchers.IO) { try { music.files.cover(it.track.uri)?.let(::shrink) } catch (_: java.io.IOException) { null } } }
                 cover = if (data != null) e.key to data else null
                 invalidateState()
             }

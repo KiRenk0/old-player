@@ -6,7 +6,10 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import com.oldplayer.core.sources.MediaSource
+import com.oldplayer.core.sources.SourceUri
 import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 data class ScanResult(val added: Int, val removed: Int, val failed: List<String>)
@@ -53,6 +56,37 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
         val gone = known.keys.filter { u -> !u.startsWith("src://") && u !in audio && lost.none { u.startsWith(it) } && (useIndex || u.startsWith("content:")) }
         db.remove(gone)
         ScanResult(todo.size - failed.size, gone.size, failed)
+    }
+
+    /** Reads what a server has. Returns how many songs are new and how many are gone. Blocks. */
+    fun scanSource(source: MediaSource, cancelled: AtomicBoolean, progress: (Int) -> Unit): Pair<Int, Int> {
+        val prefix = SourceUri.make(source.id, "")
+        val known = db.fingerprints().filterKeys { it.startsWith(prefix) }
+        val seen = HashSet<String>()
+        val batch = ArrayList<Track>()
+        var fresh = 0
+        source.walk(known, cancelled) { uri, track ->
+            seen.add(uri)
+            if (seen.size % 25 == 0) progress(seen.size)
+            if (track == null) return@walk
+            if (uri !in known) fresh++
+            batch.add(track)
+            if (batch.size >= 100) { db.upsert(batch); batch.clear() }
+        }
+        db.upsert(batch)
+        // Reached the end without an error, so anything not seen is really gone from the server.
+        val gone = known.keys - seen
+        db.remove(gone)
+        return fresh to gone.size
+    }
+
+    /** Reads one song again after it was changed here. */
+    fun refresh(uri: String) {
+        var size = 0L
+        var modified = 0L
+        if (uri.startsWith("content:")) context.contentResolver.query(Uri.parse(uri), arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { if (it.moveToFirst()) { size = it.getLong(0); modified = it.getLong(1) } }
+        else java.io.File(uri).let { size = it.length(); modified = it.lastModified() / 1000 * 1000 }
+        db.upsert(load(Found(uri, Track.nameOf(uri), "", size, modified), null))
     }
 
     private fun load(f: Found, sheet: CueSheet?): List<Track> {

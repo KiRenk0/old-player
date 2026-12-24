@@ -5,16 +5,24 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import com.oldplayer.core.audio.AndroidOutput
+import com.oldplayer.core.audio.LoudnessMeter
 import com.oldplayer.core.library.*
+import com.oldplayer.core.sources.SourceBook
+import com.oldplayer.core.sources.SourceKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Everything that lives as long as the process: the library, the player and what they share. */
 class Music private constructor(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = Settings(context)
     val db = LibraryDb(context)
-    val files = SongFiles(context)
+    val sources = SourceBook(context, settings)
+    val files = SongFiles(context, sources)
+    val tags = TagWriter(context, files)
     private val scanner = LibraryScanner(context, db, files)
 
     private val _tracks = MutableStateFlow<List<Track>?>(null)
@@ -28,9 +36,8 @@ class Music private constructor(val context: Context) {
     /** Counts up when plays, playlists or statistics change. */
     val changes = MutableStateFlow(0)
 
-    val player = Player(db, { t, _ -> files.open(t.uri) }, AndroidOutput.factory(context))
+    val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, AndroidOutput.factory(context))
     private val focus = FocusKeeper(context, player)
-    private var scan: Job? = null
 
     init {
         messages = merge(_messages, player.messages)
@@ -39,6 +46,7 @@ class Music private constructor(val context: Context) {
         player.setShuffle(settings.shuffle)
         player.setRepeat(RepeatMode.entries.firstOrNull { it.name == settings.repeat } ?: RepeatMode.Off)
         player.onPlayRecorded = { scope.launch { reload() } }
+        scope.launch(Dispatchers.IO) { tags.recover(); sources.trimCache() }
         scope.launch(Dispatchers.IO) {
             reload()
             val byId = _tracks.value!!.associateBy { it.id }
@@ -65,22 +73,104 @@ class Music private constructor(val context: Context) {
 
     val mayReadIndex get() = context.checkSelfPermission(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
-    /** @param byHand the scan at start-up only speaks when something changed. */
-    fun rescan(byHand: Boolean) {
-        if (scan?.isActive == true) return
-        scan = scope.launch {
-            _scanning.value = "正在查找音乐…"
-            try {
-                var last = 0L
-                val r = scanner.scan(settings.folders, settings.useIndex && mayReadIndex) { done, total ->
-                    val now = System.nanoTime()
-                    if (now - last > 100_000_000 || done == total) { last = now; if (total > 0) _scanning.value = "正在读取 $done / $total" }
-                }
-                if (r.added + r.removed > 0) reload()
-                if (r.added + r.removed + r.failed.size > 0) message("更新了 ${r.added} 首，移除 ${r.removed} 首" + if (r.failed.isEmpty()) "" else "，${r.failed.size} 个文件无法读取")
-                else if (byHand) message("曲库已是最新")
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { message("扫描中断：${e.message}") } finally { _scanning.value = null }
+    /** One long job at a time: a scan, a loudness measurement or a batch of edits. False if one is running. */
+    private fun work(text: String, act: suspend CoroutineScope.() -> Unit): Boolean = synchronized(this) {
+        if (job?.isActive == true) return false
+        stopped = AtomicBoolean()
+        _scanning.value = text
+        job = scope.launch(Dispatchers.IO) {
+            try { act() } catch (e: CancellationException) { throw e } catch (e: Exception) { message(t("已中断：", "Interrupted: ") + (e.message ?: e)) } finally {
+                withContext(NonCancellable) { reload() }
+                _scanning.value = null
+            }
         }
+        true
+    }
+    private var job: Job? = null
+    private var stopped = AtomicBoolean()
+    fun stopWork() { stopped.set(true); job?.cancel() }
+
+    private var lastWord = 0L
+    private fun say(text: String, always: Boolean) { val now = System.nanoTime(); if (always || now - lastWord > 100_000_000) { lastWord = now; _scanning.value = text } }
+
+    /** @param byHand the scan at start-up only speaks when something changed, and leaves servers alone: it may be on mobile data. */
+    fun rescan(byHand: Boolean) = work(t("正在查找音乐…", "Looking for music…")) {
+        val r = scanner.scan(settings.folders, settings.useIndex && mayReadIndex) { done, total -> if (total > 0) say(t("正在读取 $done / $total", "Reading $done of $total"), done == total) }
+        if (r.added + r.removed > 0) reload()
+        var added = r.added
+        var removed = r.removed
+        val troubles = ArrayList<String>()
+        if (byHand) for (c in sources.all) {
+            say(t("正在读取 ${c.name}…", "Reading ${c.name}…"), true)
+            try { scanner.scanSource(sources.source(c.id), stopped) { say(t("正在读取 ${c.name}：$it 首", "Reading ${c.name}: $it songs"), false) }.let { (a, g) -> added += a; removed += g } }
+            catch (e: IOException) { ensureActive(); troubles.add("${c.name}：${e.message}") } // its songs stay, and the others are still asked
+        }
+        if (troubles.isNotEmpty()) message(troubles.joinToString("\n"))
+        else if (added + removed + r.failed.size > 0) message(t("更新了 $added 首，移除 $removed 首", "$added updated, $removed removed") + if (r.failed.isEmpty()) "" else t("，${r.failed.size} 个文件无法读取", ", ${r.failed.size} unreadable"))
+        else if (byHand) message(t("曲库已是最新", "The library is up to date"))
+    }
+
+    /** Blocks; throws with a readable message. */
+    fun addSource(kind: SourceKind, name: String, address: String, user: String, password: String) { sources.add(kind, name, address, user, password); rescan(true) }
+    fun removeSource(id: String) = scope.launch(Dispatchers.IO) {
+        sources.remove(id)
+        db.remove(db.fingerprints().keys.filter { it.startsWith("src://$id/") })
+        reload()
+    }
+
+    /** Measures loudness and keeps the ReplayGain in the library. The files themselves are not touched. */
+    fun measureGain(songs: List<Track>): Boolean {
+        val local = songs.filter { !it.isNetwork }
+        if (local.isEmpty()) { message(t("网络歌曲不能在这里计算响度", "Loudness of network songs cannot be measured")); return true }
+        return work(t("正在计算响度…", "Measuring loudness…")) {
+            val done = AtomicInteger()
+            val failed = AtomicInteger()
+            val width = Dispatchers.IO.limitedParallelism(maxOf(1, Runtime.getRuntime().availableProcessors() / 2))
+            for ((key, album) in local.groupBy { it.albumKey }) {
+                val meters = album.map { s -> async(width) {
+                    val meter = try {
+                        files.open(s.uri).use { LoudnessMeter.measure(it, s.cueStartMs / 1000.0, s.cueEndMs?.let { e -> e / 1000.0 }) { isActive } }
+                    } catch (_: IOException) { failed.incrementAndGet(); null }
+                    if (meter != null) LoudnessMeter.integrated(listOf(meter))?.let { db.setGain(s.id, LoudnessMeter.TARGET_LUFS - it, meter.peak) }
+                    say(t("正在计算响度 ${done.incrementAndGet()} / ${local.size}", "Measuring loudness ${done.get()} of ${local.size}"), done.get() == local.size)
+                    meter
+                } }.awaitAll().filterNotNull()
+                // An album figure only makes sense when the whole album was measured.
+                if (album[0].album.isNotEmpty() && meters.size == tracks.value.orEmpty().count { it.albumKey == key })
+                    LoudnessMeter.integrated(meters)?.let { db.setAlbumGain(album.map { s -> s.id }, LoudnessMeter.TARGET_LUFS - it, meters.maxOf { m -> m.peak }) }
+            }
+            message(t("已计算 ${done.get() - failed.get()} 首的响度", "Measured ${done.get() - failed.get()} songs") + if (failed.get() > 0) t("，${failed.get()} 首失败", ", ${failed.get()} failed") else "")
+        }
+    }
+
+    /** The files must already be open for writing: see TagWriter.storeUri. */
+    fun editTags(songs: List<Track>, edit: TagEdit) = work(t("正在写入标签…", "Writing tags…")) {
+        val troubles = ArrayList<String>()
+        val uris = songs.filter { !it.isNetwork && !it.isCue }.map { it.uri }.distinct()
+        uris.forEachIndexed { i, uri ->
+            ensureActive()
+            say(t("正在写入标签 ${i + 1} / ${uris.size}", "Writing tags ${i + 1} of ${uris.size}"), true)
+            try { tags.write(uri, edit); scanner.refresh(uri) } catch (e: IOException) { troubles.add("${Track.nameOf(uri)}：${e.message}") }
+        }
+        message(if (troubles.isEmpty()) t("已写入 ${uris.size} 个文件", "${uris.size} files changed") else troubles.take(3).joinToString("\n"))
+    }
+
+    /** What undoes the last batch of new names. */
+    @Volatile var undoNames: List<RenameStep> = emptyList(); private set
+    fun rename(steps: List<RenameStep>) = work(t("正在改名…", "Renaming…")) {
+        val undo = ArrayList<RenameStep>()
+        val troubles = ArrayList<String>()
+        for (s in steps) {
+            if (s.problem != null) continue
+            ensureActive()
+            try {
+                val to = tags.rename(s.from, s.name)
+                db.rename(s.from, to)
+                undo.add(0, RenameStep(to, Track.nameOf(s.from), null))
+            } catch (e: IOException) { troubles.add("${Track.nameOf(s.from)}：${e.message}") }
+        }
+        undoNames = undo
+        message(if (troubles.isEmpty()) t("已改名 ${undo.size} 个文件", "${undo.size} files renamed") else troubles.take(3).joinToString("\n"))
     }
 
     companion object {

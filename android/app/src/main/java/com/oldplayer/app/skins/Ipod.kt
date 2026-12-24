@@ -223,9 +223,9 @@ private fun MenuLayer(pod: Pod, screen: Screen) = Row(Modifier.fillMaxSize().bac
         val wander = rememberInfiniteTransition("drift")
         val zoom by wander.animateFloat(1.05f, 1.4f, infiniteRepeatable(tween(17_000, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), "zoom")
         val move by wander.animateFloat(-22f, 22f, infiniteRepeatable(tween(13_000, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), "move")
-        Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(color(0x101216)), Alignment.Center) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(color(0x101216)), Alignment.Center) {
             Cover(screen.entries.getOrNull(screen.index)?.cover ?: pod.ui.track ?: pod.ui.tracks.firstOrNull(), Covers.MIDDLE,
-                Modifier.fillMaxHeight().aspectRatio(1f, true).requiredSizeIn(minWidth = 195.dp, minHeight = 195.dp).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = move.dp.toPx() })
+                Modifier.requiredSize(maxOf(maxWidth, maxHeight)).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = move.dp.toPx() })
         }
     }
 }

@@ -6,13 +6,18 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import com.oldplayer.core.audio.Decoder
 import com.oldplayer.core.audio.DecoderException
+import com.oldplayer.core.sources.SourceBook
+import com.oldplayer.core.sources.SourceUri
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Opens songs and the files beside them, whether they are plain paths or documents of a folder the user picked. */
-class SongFiles(private val context: Context) {
-    fun open(uri: String): Decoder {
+class SongFiles(private val context: Context, private val sources: SourceBook) {
+    /** Setting [cancelled] frees whoever waits for the network. */
+    fun open(uri: String, cancelled: AtomicBoolean = AtomicBoolean()): Decoder {
+        if (uri.startsWith("src://")) return sources.decoder(uri, cancelled)
         val file = try { descriptor(uri, "r") } catch (_: SecurityException) { null } catch (_: FileNotFoundException) { null }
         return Decoder(file ?: throw DecoderException("文件已不存在，或没有权限读取"), Track.nameOf(uri))
     }
@@ -31,7 +36,9 @@ class SongFiles(private val context: Context) {
         } else File(File(uri).parentFile, name).takeIf { it.isFile }?.readBytes()
     } catch (_: IOException) { null } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null }
 
+    /** Null when the song has none; an IOException means the server could not be asked. */
     fun cover(uri: String): ByteArray? {
+        if (uri.startsWith("src://")) return SourceUri.parse(uri).let { (id, path) -> sources.source(id).cover(path) }
         try { open(uri).use { d -> d.picture()?.let { return it } } } catch (_: IOException) { }
         for (name in listOf("cover.jpg", "folder.jpg", "front.jpg", "cover.png", "Cover.jpg", "Folder.jpg")) beside(uri, name)?.let { return it }
         return null
@@ -39,6 +46,7 @@ class SongFiles(private val context: Context) {
 
     /** A lyric file beside the song wins over lyrics inside its tags. */
     fun lyrics(t: Track): String? {
+        if (t.isNetwork) return try { SourceUri.parse(t.uri).let { (id, path) -> sources.source(id).lyrics(path) } } catch (_: IOException) { null }
         val base = Track.nameOf(t.uri).substringBeforeLast('.')
         // Tracks cut from one file look for "Title.lrc" or "Artist - Title.lrc" instead.
         val names = listOfNotNull(base.takeIf { !t.isCue }, t.title.takeIf { it.isNotEmpty() && '/' !in it }, "${t.artist} - ${t.title}".takeIf { t.artist.isNotEmpty() && '/' !in it }).distinct()

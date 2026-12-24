@@ -32,7 +32,7 @@ class Covers(context: Context, private val files: SongFiles) {
             val saved = File(folder, MessageDigest.getInstance("SHA-1").digest(key(t, 0).toByteArray()).joinToString("") { "%02x".format(it) })
             val image = if (saved.exists() && (size <= MIDDLE || saved.length() == 0L)) saved.readBytes().let { if (it.isEmpty()) null else decode(it, size) }
             else {
-                val data = files.cover(t.uri)
+                val data = try { files.cover(t.uri) } catch (_: java.io.IOException) { return@withContext null } // the server is away; ask again another time
                 val whole = data?.let { decode(it, maxOf(size, MIDDLE)) }
                 if (!saved.exists()) saved.outputStream().use { o -> whole?.let { shrink(it, MIDDLE).compress(Bitmap.CompressFormat.JPEG, 90, o) } }
                 whole?.let { shrink(it, size) }
