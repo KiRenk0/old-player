@@ -176,7 +176,7 @@ private fun LibraryPane(wide: Boolean) {
                 page.groups == null -> SongTable(page)
                 page.section == Section.Albums -> LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp)) {
                     items(page.groups) { g ->
-                        Press(null, { ui.open(g) }, onLong = { ui.play(g.tracks, 0) }) { down ->
+                        Press(null, { ui.open(g) }, onLong = { ui.groupMenu(g) }) { down ->
                             Column(Modifier.fillMaxWidth().alpha(if (down) 0.6f else 1f).padding(6.dp)) {
                                 Cover(g.cover, Covers.MIDDLE, Modifier.fillMaxWidth().aspectRatio(1f).border(1.dp, look.line))
                                 Words(g.title, look.paneText, 13.sp, Modifier.padding(top = 5.dp))
@@ -187,7 +187,7 @@ private fun LibraryPane(wide: Boolean) {
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     itemsIndexed(page.groups) { i, g ->
-                        Press(null, { ui.open(g) }, Modifier.fillMaxWidth()) { down ->
+                        Press(null, { ui.open(g) }, Modifier.fillMaxWidth(), onLong = { ui.groupMenu(g) }) { down ->
                             Row(Modifier.fillMaxWidth().row(down, i % 2 == 1).padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Cover(g.cover, Covers.SMALL, Modifier.size(42.dp).border(1.dp, look.line))
                                 Column(Modifier.padding(start = 12.dp).weight(1f)) { Words(g.title, look.paneText, 14.5.sp); Words(g.subtitle, look.paneDim, 12.sp, Modifier.padding(top = 2.dp)) }

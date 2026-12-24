@@ -26,7 +26,7 @@ import kotlin.random.Random
 @RunWith(RobolectricTestRunner::class)
 abstract class SkinShots {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private lateinit var ui: Ui
+    protected lateinit var ui: Ui
 
     private val albums = listOf("夜航星" to "北辰", "Blue Hour" to "The Lanterns", "春日来信" to "林间", "Glass Garden" to "Aki Mori", "海の記憶" to "汐里", "Static Bloom" to "Neon Finch", "旧时光" to "沈舟", "Paper Moons" to "Ida Vale",
         "雨巷" to "江南", "Zero Hour" to "Kite", "远山" to "北辰", "Midsummer" to "Ola")
@@ -70,7 +70,7 @@ abstract class SkinShots {
     private var round by androidx.compose.runtime.mutableIntStateOf(0)
 
     protected fun shot(name: String, skin: Skin, act: () -> Unit = {}) {
-        rule.runOnUiThread { ui.wear(skin); ui.go(Section.Albums); ui.menu = null; ui.preview(0.37f); round++ }
+        rule.runOnUiThread { ui.wear(skin); ui.go(Section.Albums); ui.menu = null; ui.windows.clear(); ui.preview(0.37f); round++ }
         settle()
         act()
         settle()
@@ -105,6 +105,23 @@ class PhoneShots : SkinShots() {
         shot("ip-now", Skin.Iphone) { press("正在播放") }
         shot("ip-menu", Skin.Iphone) { tap("更多"); settle(); tap("皮肤") }
         shot("pod-menu", Skin.Ipod)
+    }
+}
+
+@org.robolectric.annotation.Config(qualifiers = PHONE)
+class PageShots : SkinShots() {
+    private fun page(name: String, skin: Skin, w: () -> Window) = shot(name, skin) { rule.runOnUiThread { ui.windows.add(w()) } }
+    @Test fun all() {
+        page("set-ip", Skin.Iphone) { Window.Settings }
+        page("set-w11", Skin.Wmp11) { Window.Settings }
+        page("set-w10", Skin.Wmp10) { Window.Settings }
+        page("eq-ip", Skin.Iphone) { Window.Equalizer }
+        page("eq-w12", Skin.Wmp12) { Window.Equalizer }
+        page("add-ip", Skin.Iphone) { Window.AddSource }
+        page("tags-ip", Skin.Iphone) { Window.Tags(ui.tracks.take(1)) }
+        page("tags-w12", Skin.Wmp12) { Window.Tags(ui.tracks.take(5)) }
+        page("name-w11", Skin.Wmp11) { Window.Rename(ui.tracks.take(5)) }
+        shot("group-ip", Skin.Iphone) { rule.runOnUiThread { ui.groupMenu(ui.albums[0]) } }
     }
 }
 

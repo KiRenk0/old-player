@@ -23,6 +23,8 @@ class Settings(context: Context) {
 
     var skin by text("iphone")
     var viz by text("")
+    /** See [Lang.choose]. */
+    var language by text("")
     /** Folders the user picked, one uri a line. */
     private var folderList by text("")
     var folders: List<String>
@@ -50,6 +52,10 @@ class Settings(context: Context) {
     var onlineLyrics by flag(false)
     var lyricOffsetMs by number(0)
     var floatingLyrics by flag(false)
+    /** Touches go through to what is behind. */
+    var floatingLocked by flag(false)
+    var floatingSize by number(22)
+    var floatingY by number(-1)
     var wheelClicks by flag(true)
     var cacheLimitMb by number(1024)
     var shuffle by flag(false)

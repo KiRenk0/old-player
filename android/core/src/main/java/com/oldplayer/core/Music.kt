@@ -40,6 +40,7 @@ class Music private constructor(val context: Context) {
     private val focus = FocusKeeper(context, player)
 
     init {
+        Lang.choose(settings.language)
         messages = merge(_messages, player.messages)
         player.engine.setEqualizer(settings.eqOn, settings.eqPreamp.toDouble(), settings.eqGains)
         player.apply(settings.engine)

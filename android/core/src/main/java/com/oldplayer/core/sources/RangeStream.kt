@@ -1,6 +1,7 @@
 package com.oldplayer.core.sources
 
 import com.oldplayer.core.audio.ByteSource
+import com.oldplayer.core.audio.ReadCancelled
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,10 +39,10 @@ internal object Net {
     /** Waits for [f], but lets go as soon as [cancelled] is set. */
     fun <T> await(f: Future<T>, cancelled: () -> Boolean): T {
         while (true) {
-            if (cancelled()) throw IOException("已取消")
+            if (cancelled()) throw ReadCancelled()
             try { return f.get(40, TimeUnit.MILLISECONDS) }
             catch (_: TimeoutException) { }
-            catch (e: ExecutionException) { throw when (val c = e.cause) { is IOException -> c; is java.util.concurrent.CancellationException -> IOException("已取消"); else -> IOException(c?.message ?: c.toString(), c) } }
+            catch (e: ExecutionException) { throw when (val c = e.cause) { is IOException -> c; is java.util.concurrent.CancellationException -> ReadCancelled(); else -> IOException(c?.message ?: c.toString(), c) } }
         }
     }
 }
@@ -84,7 +85,7 @@ class RangeStream(private val http: OkHttpClient, private val request: () -> Req
         val call = http.newCall(request().header("Range", "bytes=${range.first}-${range.last}").header("Accept-Encoding", "identity").build())
         synchronized(calls) { calls.add(call) }
         try {
-            if (over()) throw IOException("已取消")
+            if (over()) throw ReadCancelled()
             return call.execute().use(use)
         } finally { synchronized(calls) { calls.remove(call) } }
     }
@@ -93,7 +94,8 @@ class RangeStream(private val http: OkHttpClient, private val request: () -> Req
         var attempt = 1
         while (true) {
             try { return work() } catch (e: IOException) {
-                if (e is RefusedException || attempt == ATTEMPTS || over()) throw if (e is java.io.InterruptedIOException) IOException("网络连接超时") else e
+                if (over()) throw ReadCancelled()
+                if (e is RefusedException || attempt == ATTEMPTS) throw if (e is java.io.InterruptedIOException) IOException("网络连接超时") else e
             }
             Thread.sleep(300L * attempt++)
         }
@@ -120,7 +122,7 @@ class RangeStream(private val http: OkHttpClient, private val request: () -> Req
                 while (true) {
                     val data = ByteArray(BLOCK)
                     var n = 0
-                    while (n < BLOCK) { if (over()) throw IOException("已取消"); val k = input.read(data, n, BLOCK - n); if (k < 0) break; n += k }
+                    while (n < BLOCK) { if (over()) throw ReadCancelled(); val k = input.read(data, n, BLOCK - n); if (k < 0) break; n += k }
                     if (n > 0) keep(b++, data.copyOf(n))
                     total += n
                     if (n < BLOCK) break

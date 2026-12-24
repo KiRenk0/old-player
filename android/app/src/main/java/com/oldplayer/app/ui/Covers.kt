@@ -25,6 +25,7 @@ class Covers(context: Context, private val files: SongFiles) {
 
     private fun key(t: Track, size: Int) = "$size ${t.modifiedAt} ${t.uri}"
     fun ready(t: Track, size: Int): ImageBitmap? = memory[key(t, size)]
+    fun forget() = memory.evictAll()
     fun put(t: Track, size: Int, image: ImageBitmap) { memory.put(key(t, size), image) }
 
     suspend fun load(t: Track, size: Int): ImageBitmap? = ready(t, size) ?: gate.withPermit {

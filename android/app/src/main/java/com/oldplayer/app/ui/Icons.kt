@@ -43,4 +43,6 @@ object Icons {
     val Flow: Path by icon("M7,4 H17 V20 H7 Z M1,6 L5,7.4 V16.6 L1,18 Z M23,6 L19,7.4 V16.6 L23,18 Z")
     val Speaker: Path by icon("M3,9 H7 L12,4.5 V19.5 L7,15 H3 Z")
     val Chevron: Path by icon("M8,5 L10.2,5 L17,12 L10.2,19 L8,19 L14.6,12 Z")
+    val Lock: Path by icon("M6,10 V7.5 A6,6 0 0 1 18,7.5 V10 H20 V21 H4 V10 Z M8.6,10 H15.4 V7.5 A3.4,3.4 0 0 0 8.6,7.5 Z")
+    val Check: Path by icon("M3.5,12.5 L6,10 L10,14 L18.5,5 L21,7.5 L10,19 Z")
 }

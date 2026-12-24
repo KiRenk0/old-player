@@ -4,13 +4,17 @@ import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.*
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -24,8 +28,10 @@ import com.oldplayer.app.skins.*
 import com.oldplayer.app.ui.*
 import com.oldplayer.core.Music
 import com.oldplayer.core.PlaybackService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class App : Application() { override fun onCreate() { super.onCreate(); Music.of(this) } }
 
@@ -46,10 +52,37 @@ class MainActivity : ComponentActivity() {
         ui.music.rescan(true)
     }
 
+    private val image = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) lifecycleScope.launch { ui.picked = withContext(Dispatchers.IO) { try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: java.io.IOException) { null } } }
+    }
+
+    private var asking: WriteAsk? = null
+    private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
+    private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
+    private fun askToWrite(ask: WriteAsk) {
+        asking = ask
+        if (Build.VERSION.SDK_INT < 30) { changeOld.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return }
+        val closed = ask.uris.filter { checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (closed.isEmpty()) ask.answer.complete(true)
+        else change.launch(IntentSenderRequest.Builder(MediaStore.createWriteRequest(contentResolver, closed).intentSender).build())
+    }
+    override fun onDestroy() { asking?.answer?.complete(false); super.onDestroy() }
+    override fun onResume() { super.onResume(); ui.floating.update() } // the user may come back from allowing it
+
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui.of(this)
-        lifecycleScope.launch { ui.wishes.collect { if (it == Wish.PickFolder) pick.launch(null) else askToRead() } }
+        lifecycleScope.launch {
+            ui.wishes.collect {
+                when (it) {
+                    Wish.PickFolder -> pick.launch(null)
+                    Wish.PickImage -> image.launch("image/*")
+                    Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    Wish.ReadMusic -> askToRead()
+                }
+            }
+        }
+        lifecycleScope.launch { ui.writeAsks.collect(::askToWrite) }
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (ui.playing) ui.refreshPosition(); delay(200) } } }
         setContent {
             CompositionLocalProvider(LocalUi provides ui) {
@@ -78,8 +111,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun Skins() {
     val ui = LocalUi.current
-    Box(Modifier.fillMaxSize()) {
-        when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
-        MenuSheet()
+    key(ui.english) {
+        Box(Modifier.fillMaxSize()) {
+            when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
+            Windows()
+            if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()) // the skin's own is covered
+            MenuSheet()
+        }
     }
 }

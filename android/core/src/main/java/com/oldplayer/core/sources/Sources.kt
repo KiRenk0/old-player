@@ -3,6 +3,7 @@ package com.oldplayer.core.sources
 import com.oldplayer.core.audio.ByteSource
 import com.oldplayer.core.audio.Decoder
 import com.oldplayer.core.audio.DecoderException
+import com.oldplayer.core.audio.ReadCancelled
 import com.oldplayer.core.library.*
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -68,7 +69,7 @@ abstract class FolderSource(final override val id: String, private val read: Tag
         val folders = ArrayDeque(listOf(""))
         val seen = HashSet<String>()
         while (folders.isNotEmpty()) {
-            if (cancelled.get()) throw IOException("已取消")
+            if (cancelled.get()) throw ReadCancelled()
             val folder = folders.removeFirst()
             if (!seen.add(folder) || folder.count { it == '/' } > 30) continue // links may form a circle
             val entries = try { list(folder) } catch (e: RefusedException) { if (folder.isEmpty()) throw e; continue } // a private folder inside an open one
@@ -184,7 +185,7 @@ class SubsonicSource(private val config: SourceConfig, private val password: Str
         while (true) {
             val albums = call("getAlbumList2", "type" to "alphabeticalByName", "size" to "$PAGE", "offset" to "$offset").optJSONObject("albumList2")?.optJSONArray("album") ?: return
             for (i in 0 until albums.length()) {
-                if (cancelled.get()) throw IOException("已取消")
+                if (cancelled.get()) throw ReadCancelled()
                 val album = call("getAlbum", "id" to albums.getJSONObject(i).getString("id")).getJSONObject("album")
                 val songs = album.optJSONArray("song") ?: continue
                 for (n in 0 until songs.length()) track(songs.getJSONObject(n), album.optString("artist")).let { found(it.uri, it) }

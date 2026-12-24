@@ -5,6 +5,8 @@ import android.content.*
 import android.icu.text.AlphabeticIndex
 import android.icu.text.Collator
 import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import com.oldplayer.core.*
@@ -12,6 +14,7 @@ import com.oldplayer.core.audio.PlaybackState
 import com.oldplayer.core.audio.SourceInfo
 import com.oldplayer.core.library.*
 import com.oldplayer.core.lyrics.LyricDocument
+import com.oldplayer.core.lyrics.LrcLib
 import com.oldplayer.core.lyrics.LyricParser
 import com.oldplayer.core.visuals.VizBook
 import kotlinx.coroutines.*
@@ -39,7 +42,20 @@ class Page(val section: Section, val group: Group?, val groups: List<Group>?, va
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay }
+/** Files the user must agree to have changed, and where to put the answer. */
+class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
+
+/** Pages that lie on top of any skin. */
+sealed interface Window {
+    data object Settings : Window
+    data object Equalizer : Window
+    data object AddSource : Window
+    data object Licences : Window
+    class Tags(val songs: List<Track>) : Window
+    class Rename(val songs: List<Track>) : Window
+    class Name(val title: String, val text: String, val done: (String) -> Unit) : Window
+}
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
 @SuppressLint("StaticFieldLeak") // the application context
@@ -52,6 +68,7 @@ class Ui private constructor(val context: Context) {
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
     private val scope = forever
+    val floating = FloatingLyrics(this)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
 
@@ -78,12 +95,25 @@ class Ui private constructor(val context: Context) {
     var volume by mutableFloatStateOf(0f); private set
     var position by mutableDoubleStateOf(0.0); private set
     var menu by mutableStateOf<Menu?>(null)
-    var settingsOpen by mutableStateOf(false)
+    val windows = mutableStateListOf<Window>()
+    var english by mutableStateOf(Lang.english); private set
+    /** The picture last chosen for a cover. */
+    var picked by mutableStateOf<ByteArray?>(null)
     var mayRead by mutableStateOf(music.mayReadIndex)
     val wishes = MutableSharedFlow<Wish>(extraBufferCapacity = 1)
     fun askToRead() { wishes.tryEmit(Wish.ReadMusic) }
     fun askForFolder() { wishes.tryEmit(Wish.PickFolder) }
-    fun openSettings() { settingsOpen = true }
+    fun wish(w: Wish) { wishes.tryEmit(w) }
+    val writeAsks = MutableSharedFlow<WriteAsk>(extraBufferCapacity = 1)
+    fun openSettings() { windows.add(Window.Settings) }
+    fun back() { windows.removeLastOrNull() }
+
+    fun speak(code: String) {
+        settings.language = code
+        Lang.choose(code)
+        english = Lang.english
+        music.changes.update { it + 1 }
+    }
 
     val track get() = current?.track
     val duration get() = track?.durationMs?.takeIf { it > 0 }?.div(1000.0) ?: 0.0
@@ -121,6 +151,7 @@ class Ui private constructor(val context: Context) {
         }
         scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { loadLyrics(it) } }
         scope.launch(Dispatchers.IO) { covers.trim() }
+        floating.update()
         readVolume()
         // Sent for every stream by all versions of Android, though it is not part of the documented interface.
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = readVolume() },
@@ -189,7 +220,15 @@ class Ui private constructor(val context: Context) {
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
         if (track == null) return
-        lyrics = withContext(Dispatchers.IO) { music.files.lyrics(track)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+    }
+    fun lyricsAgain() = scope.launch { loadLyrics(track) }
+
+    /** What came from the net is kept, so a song is only ever asked about once. */
+    private fun online(track: Track): String? {
+        val name = java.security.MessageDigest.getInstance("SHA-1").digest("${track.artist}\n${track.title}\n${track.durationMs / 4000}".toByteArray()).joinToString("") { "%02x".format(it) }
+        val kept = java.io.File(context.cacheDir, "lyrics").apply { mkdirs() }.resolve(name)
+        return if (kept.exists()) kept.readText() else LrcLib.find(track)?.also { kept.writeText(it) }
     }
 
     // ---- playing -------------------------------------------------------------------------------
@@ -228,9 +267,41 @@ class Ui private constructor(val context: Context) {
             Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(listOf(track), true) },
             Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(listOf(track), false) },
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
+            Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
             list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },
         ))
     }
+
+    private fun editable(t: Track) = !t.isNetwork && !t.isCue
+
+    fun groupMenu(g: Group) {
+        val own = g.tracks.filter(::editable)
+        menu = Menu(g.title, listOfNotNull(
+            Action(t("播放", "Play"), Icons.Play) { play(g.tracks, 0) },
+            Action(t("随机播放", "Shuffle"), Icons.Shuffle) { shuffleAll(g.tracks) },
+            Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(g.tracks, true) },
+            Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(g.tracks, false) },
+            Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(g.tracks) },
+            Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(own)) }.takeIf { own.isNotEmpty() },
+            Action(t("按标签改文件名…", "Rename files from tags…"), Icons.Lyrics) { windows.add(Window.Rename(own)) }.takeIf { own.isNotEmpty() },
+            Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(g.tracks) },
+            g.playlist?.let { id -> Action(t("列表改名…", "Rename playlist…"), Icons.List) { windows.add(Window.Name(t("列表改名", "Rename playlist"), g.title) { n -> edit { music.db.renamePlaylist(id, n) } }) } },
+            g.playlist?.let { id -> Action(t("删除播放列表", "Delete playlist"), Icons.Close, danger = true) { edit { music.db.deletePlaylist(id) } } },
+        ))
+    }
+
+    private fun busy(started: Boolean) { if (!started) music.message(t("请等当前的工作结束", "Please wait for the current job to finish")) }
+    fun measure(songs: List<Track>) = busy(music.measureGain(songs))
+
+    /** Asks for the right to change these files where the system wants the user to agree. */
+    private suspend fun mayWrite(songs: List<Track>): Boolean {
+        val paths = songs.map { it.uri }.filter { !it.startsWith("content:") }.distinct()
+        if (paths.isEmpty()) return true
+        val uris = if (Build.VERSION.SDK_INT >= 30) withContext(Dispatchers.IO) { paths.mapNotNull { music.tags.storeUri(it) } } else emptyList()
+        return CompletableDeferred<Boolean>().also { writeAsks.emit(WriteAsk(uris, it)) }.await()
+    }
+    fun saveTags(songs: List<Track>, edit: TagEdit) = scope.launch { if (mayWrite(songs)) { busy(music.editTags(songs, edit)); covers.forget() } }
+    fun rename(songs: List<Track>, steps: List<RenameStep>) = scope.launch { if (mayWrite(songs)) busy(music.rename(steps)) }
 
     fun playlistMenu(songs: List<Track>) = scope.launch {
         val all = withContext(Dispatchers.IO) { music.db.playlists() }

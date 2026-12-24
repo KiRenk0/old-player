@@ -23,7 +23,7 @@ import com.oldplayer.core.RepeatMode
 import com.oldplayer.core.t
 import kotlinx.coroutines.launch
 
-private val navBlue = glass(0.0 to 0xCBD5E1, 0.02 to 0xB0BCCD, 0.5 to 0x889BB3, 0.505 to 0x8095AE, 1.0 to 0x6D84A2)
+internal val navBlue = glass(0.0 to 0xCBD5E1, 0.02 to 0xB0BCCD, 0.5 to 0x889BB3, 0.505 to 0x8095AE, 1.0 to 0x6D84A2)
 private val navBlack = glass(0.0 to 0x8A8A8A, 0.03 to 0x4C4C4C, 0.5 to 0x1F1F1F, 0.505 to 0x050505, 1.0 to 0x000000)
 private val rowBlue = glass(0x058CF5, 0x015DE6)
 private val barButton = glass(0.0 to 0x8EA4C1, 0.5 to 0x5877A2, 0.51 to 0x476999, 1.0 to 0x4A6C9B)
@@ -81,7 +81,7 @@ private fun Leather() = Box(Modifier.fillMaxWidth().drawBehind {
 }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).height(9.dp))
 
 @Composable
-private fun BarButton(text: String?, modifier: Modifier = Modifier, back: Boolean = false, face: Brush = barButton, icon: Path? = null, name: String? = null, onClick: () -> Unit) {
+fun BarButton(text: String?, modifier: Modifier = Modifier, back: Boolean = false, face: Brush = barButton, icon: Path? = null, name: String? = null, onClick: () -> Unit) {
     Press(name, onClick, modifier.height(44.dp)) { down ->
         Box(Modifier.height(31.dp).widthIn(min = 40.dp, max = 110.dp).drawBehind {
             val w = size.width
@@ -178,7 +178,7 @@ private fun Table(page: Page, onNow: (() -> Unit)?) {
                 }
             }
             if (page.groups != null) items(page.groups) { g ->
-                CellRow(null, { ui.open(g) }, 57.dp) { down ->
+                CellRow(null, { ui.open(g) }, 57.dp, { ui.groupMenu(g) }) { down ->
                     Cover(g.cover, Covers.SMALL, Modifier.size(56.dp))
                     Column(Modifier.weight(1f).padding(start = 10.dp)) { Words(g.title, if (down) Color.White else Color.Black, 16.sp, bold = true); Words(g.subtitle, if (down) Color.White else grey, 13.sp, Modifier.padding(top = 1.dp)) }
                     Glyph(Icons.Chevron, if (down) Color.White else color(0xA4AAB2), 15.dp, Modifier.padding(start = 6.dp, end = 0.dp).padding(end = maxOf(10.dp, strip)))
