@@ -1,0 +1,47 @@
+# Old Player
+
+怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写。
+
+## 功能
+
+- **五套皮肤**，两端都有，播放中可以随时切换：WMP 9/10 XP 蓝、WMP 11 黑玻璃、WMP 12 浅蓝、老 iPhone 音乐、iPod 转盘。全部用代码绘制，不含微软或苹果的原始素材。
+- **可视化效果**：炼金术、波形、条形、海雾、火焰风暴、环境、电池，共 14 个，两端共用同一套着色器。
+- **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
+- **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
+- **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词，逐字高亮；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
+- **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、听歌统计。
+- **中文和英文界面**。
+
+不支持音乐平台的加密缓存格式、OptimFROG 和 MIDI。
+
+## 尚未在真实硬件上验证
+
+ASIO 声卡、USB 解码器的比特完美与 DoP，以及真实手机上的蓝牙、锁屏、振动和耗电。
+
+## 目录
+
+| | |
+|---|---|
+| `shared/` | 两端共用的着色器、动效预设、均衡器预设、测试数据、第三方许可 |
+| `windows/` | `OldPlayer.Core`（内核）、`OldPlayer.App`（界面）、`OldPlayer.Tests` |
+| `android/` | `core`（内核，含 C++ 解码器）、`app`（界面） |
+| `native/` | 工具下载、FFmpeg 编译、许可清单、打包脚本 |
+| `dist/` | 打包结果，不入库 |
+
+## 构建
+
+在 Git Bash 里运行。工具链和缓存都放在 `F:\oldplayer-tools`，路径在 `env.sh` 里改。
+
+```bash
+source env.sh
+native/fetch-tools.sh                 # 下载工具链
+native/copy-ffmpeg.sh                 # Windows 版用的 FFmpeg
+native/build-ffmpeg-android.sh        # Android 版用的 FFmpeg，在 MSYS2 里运行
+native/package.sh                     # 生成 dist/ 里的 zip 和 APK
+```
+
+测试：`dotnet test windows/OldPlayer.Tests`，以及在 `android/` 下运行 `gradle :core:testDebugUnitTest`。
+
+APK 的签名密钥在 `F:\oldplayer-tools\signing`，不入库。丢失后就无法给已安装的应用升级，只能卸载重装。
+
+第三方软件的许可见 [shared/licences.txt](shared/licences.txt)。
