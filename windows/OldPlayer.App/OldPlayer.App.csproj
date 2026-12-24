@@ -11,7 +11,7 @@
     <RootNamespace>OldPlayer.App</RootNamespace>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.0</Version>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\VERSION').Trim())</Version>
     <!-- System.Windows.Forms is only used for the tray icon; its global usings clash with WPF. -->
     <DisableWinFormsImplicitUsings>true</DisableWinFormsImplicitUsings>
   </PropertyGroup>

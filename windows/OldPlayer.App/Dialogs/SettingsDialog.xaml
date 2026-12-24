@@ -126,6 +126,11 @@
                 <CheckBox x:Name="Tray" Content="{c:Tr '关闭窗口时留在托盘继续播放', 'Keep playing in the tray when the window is closed'}" Click="OnOther"/>
                 <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,16,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
+                <StackPanel Orientation="Horizontal" Margin="0,18,0,4">
+                    <Button x:Name="UpdateButton" Style="{StaticResource GlossButton}" Click="OnUpdate"/>
+                    <Button x:Name="UpdatePage" Style="{StaticResource GlossButton}" Content="{c:Tr '查看更新内容', 'What is new'}" Margin="8,0,0,0" Visibility="Collapsed" Click="OnUpdatePage"/>
+                </StackPanel>
+                <TextBlock x:Name="UpdateStatus" Style="{StaticResource Hint}"/>
                 <Button Style="{StaticResource GlossButton}" Content="{c:Tr '第三方软件许可…', 'Third-party licences…'}" HorizontalAlignment="Left" Margin="0,18,0,0" Click="OnLicences"/>
                 <TextBlock x:Name="DataPlace" Style="{StaticResource Hint}" Margin="0,18,0,0"/>
             </StackPanel>

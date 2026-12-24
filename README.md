@@ -2,6 +2,15 @@
 
 怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写。
 
+## 下载
+
+在 [Releases](https://github.com/KiRenk0/old-player/releases/latest) 下载：
+
+- **Windows 10/11（64 位）**：`OldPlayer-版本-win-x64.zip`，解压后运行 `OldPlayer.exe`，不用另装 .NET。
+- **Android 8 以上**：`OldPlayer-版本.apk`。
+
+以后可以在软件里更新：Windows 在“设置 → 其他 → 检查更新”，Android 在“设置 → 关于 → 检查更新”。只有点了按钮才会访问 GitHub。
+
 ## 功能
 
 - **五套皮肤**，两端都有，播放中可以随时切换：WMP 9/10 XP 蓝、WMP 11 黑玻璃、WMP 12 浅蓝、老 iPhone 音乐、iPod 转盘。全部用代码绘制，不含微软或苹果的原始素材。
@@ -38,7 +47,10 @@ native/fetch-tools.sh                 # 下载工具链
 native/copy-ffmpeg.sh                 # Windows 版用的 FFmpeg
 native/build-ffmpeg-android.sh        # Android 版用的 FFmpeg，在 MSYS2 里运行
 native/package.sh                     # 生成 dist/ 里的 zip 和 APK
+native/release.sh 说明.md             # 发布到 GitHub Releases
 ```
+
+版本号只写在 `VERSION` 里，两端共用。
 
 测试：`dotnet test windows/OldPlayer.Tests`，以及在 `android/` 下运行 `gradle :core:testDebugUnitTest`。
 

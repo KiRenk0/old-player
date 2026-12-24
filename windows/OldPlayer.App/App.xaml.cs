@@ -24,6 +24,7 @@ public partial class App
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (Updater.InstalledFrom(e.Args)) { Shutdown(); return; }
         var files = e.Args.Where(a => !a.StartsWith("--")).Select(Path.GetFullPath).ToArray();
         _instance = new Mutex(true, InstanceName, out var first);
         if (!first)
@@ -45,6 +46,7 @@ public partial class App
         _controls = new SystemControls(Model);
         DesktopLyrics.Update(Model);
         Listen();
+        Updater.CleanUp();
         if (files.Length > 0) _ = Model.OpenFilesAsync(files);
         else if (Model.Settings.Folders.Count > 0) _ = Model.ScanAsync(false);
     }

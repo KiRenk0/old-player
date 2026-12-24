@@ -3,7 +3,7 @@
 #   package.sh [windows] [android]      both when nothing is named
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
-VERSION=1.0
+VERSION=$(tr -d '\r\n' < "$OP_ROOT/VERSION")
 [ $# -gt 0 ] || set -- windows android
 mkdir -p "$OP_ROOT/dist"
 

@@ -69,6 +69,7 @@ class Ui private constructor(val context: Context) {
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
     private val scope = forever
     val floating = FloatingLyrics(this)
+    val updater = Updater(this)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
 

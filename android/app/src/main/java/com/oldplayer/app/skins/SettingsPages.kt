@@ -75,6 +75,7 @@ fun SettingsPage() {
         }
         Block(t("关于", "About")) {
             GoRow(t("版本", "Version"), com.oldplayer.app.BuildConfig.VERSION_NAME, onClick = null)
+            GoRow(t("检查更新", "Check for updates"), ui.updater.status, onClick = ui.updater::tap)
             GoRow(t("第三方软件许可", "Third-party licences")) { ui.windows.add(Window.Licences) }
         }
     }

@@ -163,6 +163,7 @@ public partial class SettingsDialog
 
     private void LoadRest()
     {
+        ResetUpdate();
         Online.IsChecked = Settings.OnlineLyrics;
         Desktop.IsChecked = Settings.DesktopLyrics;
         DesktopLocked.IsChecked = Settings.DesktopLyricsLocked;
@@ -258,6 +259,63 @@ public partial class SettingsDialog
         _model.Reload();
         ShowSources();
     }
+
+    // ---- update --------------------------------------------------------------------------------
+
+    private Release? _update;
+    private CancellationTokenSource? _download;
+
+    private void ShowUpdate(string button, string status) { UpdateButton.Content = button; UpdateStatus.Text = status; }
+    private static string Version => Tr("当前版本 ", "This is version ") + Updates.Show(Updater.Current);
+
+    private void ResetUpdate(string? status = null)
+    {
+        _update = null;
+        ShowUpdate(Tr("检查更新", "Check for updates"), $"{Version}{(status is null ? "" : "\n" + status)}");
+    }
+
+    /// <summary>One button for the three steps: look, fetch and install, stop fetching.</summary>
+    private async void OnUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_download is { } running) { running.Cancel(); return; }
+        try
+        {
+            if (_update is null)
+            {
+                UpdateButton.IsEnabled = false;
+                ShowUpdate(Tr("正在检查…", "Checking…"), Version);
+                var found = await Updater.FindAsync();
+                if (found.Version <= Updater.Current) { ResetUpdate(Tr("已经是最新版本", "This is the newest version")); return; }
+                _update = found;
+                UpdatePage.Visibility = Visibility.Visible;
+                ShowUpdate(Tr("下载并更新", "Download and update"), $"{Version}\n" + Tr($"有新版本 {found.Name}（{found.Size / 1e6:0} MB）。更新后播放器会重新启动，设置和曲库都会保留。",
+                    $"Version {found.Name} is out ({found.Size / 1e6:0} MB). The player starts again afterwards; settings and library stay."));
+                return;
+            }
+            var release = _update;
+            _download = new CancellationTokenSource();
+            ShowUpdate(Tr("取消下载", "Stop"), Tr("正在连接…", "Connecting…"));
+            var progress = new Progress<double>(p => { if (_download != null) UpdateStatus.Text = p < 1 ? Tr($"正在下载 {release.Name}：{p:0%}", $"Downloading {release.Name}: {p:0%}") : Tr("正在解压…", "Unpacking…"); });
+            var folder = await Updater.PrepareAsync(release, progress, _download.Token);
+            Updater.Restart(folder);
+        }
+        catch (Exception x) when (x is HttpRequestException or IOException or OperationCanceledException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            ResetUpdate(x switch
+            {
+                OperationCanceledException when _download?.IsCancellationRequested == true => Tr("已取消", "Stopped"),
+                OperationCanceledException => Tr("连接超时", "The connection timed out"),
+                HttpRequestException => Tr("连不上 GitHub，请检查网络：", "Cannot reach GitHub. Check the network: ") + x.Message,
+                _ => x.Message,
+            });
+        }
+        finally { _download?.Dispose(); _download = null; UpdateButton.IsEnabled = true; }
+    }
+
+    private void OnUpdatePage(object sender, RoutedEventArgs e) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_update?.Page ?? Updates.Page) { UseShellExecute = true })?.Dispose();
+
+    protected override void OnClosed(EventArgs e) { _download?.Cancel(); base.OnClosed(e); }
 
     private void OnLicences(object sender, RoutedEventArgs e)
     {

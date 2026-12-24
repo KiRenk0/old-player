@@ -8,6 +8,9 @@ plugins {
 // Key and passwords live outside the repository; native/package.sh makes them once.
 val signing = File(System.getenv("OP_TOOLS_WIN") ?: "F:/oldplayer-tools", "signing/signing.properties")
 
+// One number for both systems; -Pop.version=… builds another one to try updating.
+val version = providers.gradleProperty("op.version").orElse(providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION")).asText).get().trim()
+
 android {
     namespace = "com.oldplayer.app"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -16,8 +19,8 @@ android {
         applicationId = "com.oldplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionName = version
+        versionCode = version.split('.').map { it.toInt() }.let { it[0] * 10000 + it[1] * 100 + (it.getOrNull(2) ?: 0) }
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // some libraries bring more than FFmpeg was built for
     }
     if (signing.exists()) {
