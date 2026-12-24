@@ -1,0 +1,181 @@
+package com.oldplayer.app.viz
+
+import android.content.res.AssetManager
+import android.opengl.GLES30.*
+import com.oldplayer.core.visuals.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** Draws one frame of a preset with the shaders in shared/shaders. The same sequence as windows/.../VizRenderer.cs, on OpenGL ES 3. */
+class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
+    private class Program(val id: Int) {
+        private val places = HashMap<String, Int>()
+        operator fun get(name: String) = places.getOrPut(name) { glGetUniformLocation(id, name) }
+        fun set(name: String, v: FloatArray) = glUniform4f(this[name], v[0], v[1], v[2], v[3])
+    }
+
+    private val alchemy = AlchemyDirector(book.alchemy, seed)
+    private val programs: Map<String, Program>
+    private var preset: VizPreset? = null
+    private var frame: VizFrame? = null
+    private val vao = IntArray(1)
+    private val audioTexture = IntArray(1)
+    private val fbo = IntArray(2)
+    private val textures = IntArray(2)
+    private val upload = ByteBuffer.allocateDirect(AudioAnalyzer.POINTS * 2 * 4 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private var front = 0
+    private var width = 0
+    private var height = 0
+    private var time = 0.0
+    private var sinceCommit = 0.0
+
+    init {
+        fun text(name: String) = assets.open("shaders/$name").use { it.readBytes().decodeToString() }
+        val common = text("common.glsl")
+        fun source(name: String) = "$HEADER\n$common\n${text(name)}"
+        programs = listOf("warp" to "quad", "ribbon" to "ribbon", "bars" to "quad", "mist" to "quad", "present" to "quad")
+            .associate { (name, vertex) -> name to link(name, source("$vertex.vert"), source("$name.frag")) }
+        glGenVertexArrays(1, vao, 0)
+        glGenTextures(1, audioTexture, 0)
+        glBindTexture(GL_TEXTURE_2D, audioTexture[0])
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, AudioAnalyzer.POINTS, 2, 0, GL_RGBA, GL_FLOAT, null)
+        sampling()
+    }
+
+    private fun sampling() {
+        for (p in intArrayOf(GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER)) glTexParameteri(GL_TEXTURE_2D, p, GL_LINEAR)
+        for (p in intArrayOf(GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T)) glTexParameteri(GL_TEXTURE_2D, p, GL_CLAMP_TO_EDGE)
+    }
+
+    private fun link(name: String, vertex: String, fragment: String): Program {
+        val ok = IntArray(1)
+        fun compile(type: Int, source: String): Int {
+            val s = glCreateShader(type)
+            glShaderSource(s, source)
+            glCompileShader(s)
+            glGetShaderiv(s, GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "$name: ${glGetShaderInfoLog(s)}" }
+            return s
+        }
+        val v = compile(GL_VERTEX_SHADER, vertex)
+        val f = compile(GL_FRAGMENT_SHADER, fragment)
+        val p = glCreateProgram()
+        glAttachShader(p, v)
+        glAttachShader(p, f)
+        glLinkProgram(p)
+        glGetProgramiv(p, GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "$name: ${glGetProgramInfoLog(p)}" }
+        glDeleteShader(v)
+        glDeleteShader(f)
+        return Program(p)
+    }
+
+    private fun resize(w: Int, h: Int) {
+        if (w == width && h == height) return
+        width = w
+        height = h
+        if (fbo[0] == 0) { glGenFramebuffers(2, fbo, 0); glGenTextures(2, textures, 0) }
+        for (i in 0..1) {
+            glBindTexture(GL_TEXTURE_2D, textures[i])
+            // Ten bits per channel: with eight, slow fades stall and leave grey ghosts.
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, w, h, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, null)
+            sampling()
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo[i])
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[i], 0)
+            glClearColor(0f, 0f, 0f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+        }
+    }
+
+    fun render(preset: VizPreset, audio: AudioAnalyzer, w: Int, h: Int, elapsed: Double) {
+        if (w < 2 || h < 2) return
+        val dt = elapsed.coerceIn(0.0005, 0.1)
+        time += dt
+        if (preset.kind == "alchemy") frame = alchemy.next(dt, audio.beat) else if (preset !== this.preset) frame = VizFrame(preset)
+        this.preset = preset
+        val frame = frame!!
+
+        resize(w, h)
+        glViewport(0, 0, w, h)
+        for (c in intArrayOf(GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_BLEND, GL_DITHER)) glDisable(c)
+        glBindVertexArray(vao[0])
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, audioTexture[0])
+        upload.clear()
+        upload.put(audio.texture).flip()
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, AudioAnalyzer.POINTS, 2, GL_RGBA, GL_FLOAT, upload)
+
+        if (preset.kind == "bars") {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            use("bars", audio, dt, frame).set("uBars", preset.bars)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            return
+        }
+
+        // Always redraw from the last committed frame; keep the result only when a commit is due.
+        sinceCommit += dt
+        val back = 1 - front
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo[back])
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, textures[front])
+        if (preset.kind == "mist") {
+            val p = use("mist", audio, sinceCommit, frame)
+            p.set("uBars", preset.bars)
+            p.set("uFade", preset.fade)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+        } else {
+            var p = use("warp", audio, sinceCommit, frame)
+            p.set("uWarpA", frame.warpA)
+            p.set("uWarpB", frame.warpB)
+            p.set("uWarpC", frame.warpC)
+            p.set("uFade", frame.fade)
+            p.set("uPlace", frame.place)
+            glUniform4f(p["uBack"], frame.back[0], frame.back[1], frame.back[2], frame.sink)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_ONE, if (frame.max) GL_ONE else GL_ONE_MINUS_SRC_ALPHA)
+            glBlendEquation(if (frame.max) GL_MAX else GL_FUNC_ADD)
+            p = use("ribbon", audio, dt, frame)
+            p.set("uAnchor", frame.anchor)
+            for (line in frame.lines) {
+                val points = when (line.a[0].toInt()) { 0 -> 900; 8 -> 26; 9 -> 90; 10 -> 28; 7 -> 160; else -> 360 }
+                glUniform1f(p["uPoints"], points.toFloat())
+                p.set("uLineA", line.a)
+                p.set("uLineB", line.b)
+                p.set("uInk", line.ink)
+                glDrawArraysInstanced(GL_TRIANGLES, 0, points * 6, maxOf(1, line.a[1].toInt()))
+            }
+            glBlendEquation(GL_FUNC_ADD)
+            glDisable(GL_BLEND)
+        }
+        if (sinceCommit >= COMMIT_SECONDS - 0.001) { front = back; sinceCommit = 0.0 }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, textures[back])
+        use("present", audio, dt, frame).set("uLook", preset.look)
+        glDrawArrays(GL_TRIANGLES, 0, 3)
+    }
+
+    private fun use(name: String, audio: AudioAnalyzer, dt: Double, frame: VizFrame): Program {
+        val p = programs.getValue(name)
+        glUseProgram(p.id)
+        glUniform1i(p["uAudio"], 0)
+        glUniform1i(p["uPrev"], 1)
+        glUniform2f(p["uRes"], width.toFloat(), height.toFloat())
+        glUniform1f(p["uTime"], (time % 3600).toFloat())
+        glUniform1f(p["uStep"], (dt * 60).toFloat())
+        glUniform4f(p["uBand"], audio.bass, audio.mid, audio.treble, audio.level)
+        glUniform1f(p["uBeat"], audio.beat)
+        for (i in 0..3) glUniform3f(p[PALETTE[i]], frame.palette[i][0], frame.palette[i][1], frame.palette[i][2])
+        return p
+    }
+
+    private companion object {
+        const val HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;"
+        /** Trails are laid down this often. The gap between neighbouring lines is part of the look. */
+        const val COMMIT_SECONDS = 1 / 30.0
+        val PALETTE = arrayOf("uPal0", "uPal1", "uPal2", "uPal3")
+    }
+}

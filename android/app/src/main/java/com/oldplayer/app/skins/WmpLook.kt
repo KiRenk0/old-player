@@ -1,0 +1,48 @@
+package com.oldplayer.app.skins
+
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import com.oldplayer.app.ui.*
+
+private fun flat(v: Long): Brush = SolidColor(color(v))
+
+/** Colours of the three desktop generations; the same values as windows/OldPlayer.App/Themes/Wmp1x.xaml. */
+class WmpLook(
+    val frame: Brush, val tabs: Brush, val tabOn: Brush, val tabOnText: Color, val tabLine: Color, val bar: Brush, val pill: Brush, val pillEdge: Color, val pillShine: Color,
+    val text: Color, val dim: Color, val back: Color, val alt: Color, val paneText: Color, val paneDim: Color, val line: Color, val header: Brush, val nav: Brush,
+    val rowOn: Brush, val rowEdge: Color, val accent: Color, val track: Brush, val trackEdge: Color, val fill: Brush, val thumb: Brush,
+    val field: Color, val fieldText: Color, val fieldEdge: Color, val rim: Brush, val bezel: Brush, val body: Brush, val glow: List<Color>, val now: Color, val darkBars: Boolean,
+) {
+    companion object {
+        val Ten = WmpLook(
+            frame = glass(0.0 to 0x8FAEDC, 0.04 to 0x5C83C4, 0.5 to 0x3E64AC, 1.0 to 0x2C4C8E), tabs = glass(0x6E94D4, 0x33569C),
+            tabOn = glass(0.0 to 0xF9FBFF, 0.5 to 0xC9DAF5, 1.0 to 0xA9C3EC), tabOnText = color(0x14305F), tabLine = color(0x1B3266),
+            bar = glass(0.0 to 0xC6D8F4, 0.08 to 0x88A9DD, 0.5 to 0x5B82C6, 0.52 to 0x4A70B8, 1.0 to 0x2F5198),
+            pill = glass(0.0 to 0xEDF3FD, 0.5 to 0xAFC6EA, 0.52 to 0x8FADDD, 1.0 to 0xC4D6F2), pillEdge = color(0x28467F), pillShine = 56.light,
+            text = Color.White, dim = color(0xCFDDF5), back = color(0x1E2F55), alt = color(0x22355F), paneText = color(0xE6EEFC), paneDim = color(0x93AAD6), line = color(0x3A5389),
+            header = glass(0x4A6AA8, 0x304D85), nav = glass(0x2B4273, 0x1A2A4D), rowOn = glass(0x6C95DB, 0x3F69B6), rowEdge = color(0x94B5EC), accent = color(0xA9CBFF),
+            track = flat(0x1C3263), trackEdge = color(0x16284F), fill = glass(0.0 to 0xE2FFB0, 0.5 to 0x8FDB2F, 1.0 to 0x4C9A12), thumb = glass(0xFFFFFF, 0x9DB8E4),
+            field = color(0x16264A), fieldText = color(0xEAF1FD), fieldEdge = color(0x7D9CD2), rim = glass(0xF2F7FF, 0x1E3A74), bezel = glass(0x27457F, 0xC9DAF6),
+            body = glass(0.0 to 0x8DB7F5, 0.45 to 0x3A74D8, 0.5 to 0x1C4FB4, 1.0 to 0x2A66CC), glow = listOf(color(0xC8F0FF), color(0xB05AB4FF), Color(0x00306ACC)), now = color(0xFFE08A), darkBars = true)
+        val Eleven = WmpLook(
+            frame = flat(0x0B0C0E), tabs = glass(0.0 to 0x2E3238, 0.5 to 0x15171A, 0.51 to 0x08090A, 1.0 to 0x121417),
+            tabOn = glass(0.0 to 0x5E9FB8, 0.5 to 0x1C6078, 0.51 to 0x083A4C, 1.0 to 0x1F8AA6), tabOnText = Color.White, tabLine = color(0x2E9DBE),
+            bar = glass(0.0 to 0x5A616A, 0.06 to 0x2C3036, 0.48 to 0x191B1F, 0.5 to 0x060607, 1.0 to 0x101215),
+            pill = glass(0.0 to 0x6B727B, 0.5 to 0x30343A, 0.51 to 0x15171A, 1.0 to 0x2A2E34), pillEdge = Color.Black, pillShine = 25.light,
+            text = color(0xE9EEF2), dim = color(0x98A2AB), back = Color.White, alt = color(0xF5F8FA), paneText = color(0x1C2126), paneDim = color(0x6C757D), line = color(0xD6DBE0),
+            header = glass(0xFFFFFF, 0xEDF1F4), nav = glass(0xF3F6F8, 0xDDE4E9), rowOn = glass(0xD3EEF8, 0xA9DCEE), rowEdge = color(0x6FB9D3), accent = color(0x1583A8),
+            track = flat(0x1A1D21), trackEdge = color(0x50585F), fill = glass(0.0 to 0xA5F0FF, 0.5 to 0x35B7DB, 1.0 to 0x1580A8), thumb = glass(0xFFFFFF, 0xA9BECA),
+            field = color(0xF4F7F9), fieldText = color(0x1C2126), fieldEdge = color(0x5A636B), rim = glass(0x9AA3AC, 0x22262B), bezel = glass(0x0A0B0D, 0x5C6670),
+            body = glass(0.0 to 0x5B93D0, 0.45 to 0x1C4E96, 0.5 to 0x0A2C66, 1.0 to 0x0C3C82), glow = listOf(color(0x9FF4FF), color(0xC038B4F0), Color(0x00204A90)), now = color(0x1583A8), darkBars = true)
+        val Twelve = WmpLook(
+            frame = flat(0xD9E8F6), tabs = glass(0.0 to 0xFBFDFF, 0.5 to 0xEAF2FA, 0.51 to 0xDDE9F5, 1.0 to 0xE6F0F9), tabOn = glass(0.0 to 0xFFFFFF, 0.5 to 0xDCEBFA, 1.0 to 0xC4DEF6),
+            tabOnText = color(0x1E4E80), tabLine = color(0xA9C3DC), bar = glass(0.0 to 0xFFFFFF, 0.03 to 0xEAF3FB, 0.48 to 0xD4E4F4, 0.5 to 0xBDD5EC, 1.0 to 0xD2E4F4),
+            pill = glass(0.0 to 0xFFFFFF, 0.5 to 0xE4EEF8, 0.51 to 0xCFE0F0, 1.0 to 0xE8F2FB), pillEdge = color(0x8EAAC6), pillShine = 75.light,
+            text = color(0x26435F), dim = color(0x5F7C98), back = Color.White, alt = color(0xF8FBFE), paneText = color(0x1E2B38), paneDim = color(0x6D7F91), line = color(0xDBE5EF),
+            header = glass(0xFFFFFF, 0xF1F6FB), nav = flat(0xF2F7FC), rowOn = glass(0xE3F0FD, 0xC7E0FA), rowEdge = color(0x8DBDEB), accent = color(0x2A6EBB),
+            track = flat(0xF2F7FB), trackEdge = color(0x8FA9C2), fill = glass(0.0 to 0xBFE4FF, 0.5 to 0x4FA6EA, 1.0 to 0x2B7FCB), thumb = glass(0xFFFFFF, 0xC2D6E8),
+            field = Color.White, fieldText = color(0x1E2B38), fieldEdge = color(0xA5BCD2), rim = glass(0xFFFFFF, 0x5F84A8), bezel = glass(0x7FA3C6, 0xF4FAFF),
+            body = glass(0.0 to 0xA8D4F8, 0.45 to 0x4796DE, 0.5 to 0x1E6DBE, 1.0 to 0x2E86D8), glow = listOf(color(0xC4F6FF), color(0xB062C8FF), Color(0x003080D0)), now = color(0x1F62AE), darkBars = false)
+    }
+}
