@@ -1,0 +1,23 @@
+<d:DialogWindow x:Class="OldPlayer.App.Dialogs.RenameDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" Title="批量重命名" Width="760" Height="520" MinWidth="520" MinHeight="360">
+    <DockPanel Margin="18">
+        <TextBlock DockPanel.Dock="Top" Text="文件名格式" Margin="0,0,0,5"/>
+        <TextBox x:Name="Pattern" DockPanel.Dock="Top" Style="{StaticResource FieldBox}" Text="{}{track} - {title}" TextChanged="OnPattern"/>
+        <TextBlock DockPanel.Dock="Top" Text="可用：{track} {disc} {title} {artist} {album} {year}" Foreground="{DynamicResource Pane.Dim}" FontSize="11" Margin="0,5,0,10"/>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="关闭" IsCancel="True" Margin="8,0,0,0"/>
+            <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="重命名" Click="OnApply"/>
+            <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="撤销上次" Click="OnUndo" Margin="0,0,8,0"/>
+            <TextBlock x:Name="Status" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ListView x:Name="Steps" Background="Transparent" BorderBrush="{DynamicResource Pane.Line}" ItemContainerStyle="{StaticResource SongRow}">
+            <ListView.View>
+                <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
+                    <GridViewColumn Header="原文件名" Width="290" DisplayMemberBinding="{Binding From}"/>
+                    <GridViewColumn Header="新文件名" Width="290" DisplayMemberBinding="{Binding To}"/>
+                    <GridViewColumn Header="问题" Width="110" DisplayMemberBinding="{Binding Problem}"/>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</d:DialogWindow>

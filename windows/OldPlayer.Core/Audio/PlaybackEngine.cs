@@ -205,6 +205,7 @@ public sealed class PlaybackEngine : IDisposable
             voice = OpenVoice(item);
             EnsureOutput(voice.Decoder);
             Prepare(voice, from);
+            var info = voice.Decoder.Info; // `voice` is cleared below, before the event below may run
 
             lock (_ringLock)
             {
@@ -215,8 +216,8 @@ public sealed class PlaybackEngine : IDisposable
                 _reopenWith = null;
                 _segments.Clear();
                 var changed = _audible is null || !ReferenceEquals(_audible.Item, item);
-                _audible = new Segment(0, (long)(from.TotalSeconds * rate), item, voice.Decoder.Info, voice.Length);
-                if (changed) ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(item, voice.Decoder.Info));
+                _audible = new Segment(0, (long)(from.TotalSeconds * rate), item, info, voice.Length);
+                if (changed) ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(item, info));
             }
             Tap.Reset(_output.SampleRate, _output.Channels);
             _stopThread = false;
@@ -461,10 +462,12 @@ public sealed class PlaybackEngine : IDisposable
         buffer[(frames * channels)..].Clear();
         _wake.Set();
 
+        var audio = buffer[..(frames * channels)];
+        if (!_dspBypass) _eq?.Process(audio);
+        // Ahead of the volume, so the visuals look the same however quietly you listen.
+        if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(audio);
         if (!_dspBypass && frames > 0)
         {
-            var audio = buffer[..(frames * channels)];
-            _eq?.Process(audio);
             // Ramp volume across the block so slider moves do not click. The curve matches perceived loudness.
             var target = _volume * _volume;
             var step = (target - _appliedVolume) / frames;
@@ -476,7 +479,6 @@ public sealed class PlaybackEngine : IDisposable
             _appliedVolume = target;
             _limiter?.Process(audio);
         }
-        if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(buffer[..(frames * channels)]);
         CheckProgress();
     }
 

@@ -45,7 +45,8 @@ public sealed record Track
     public string DisplayArtist => Artist.Length > 0 ? Artist : "未知艺术家";
     public string DisplayAlbum => Album.Length > 0 ? Album : "未知专辑";
     public string GroupArtist => AlbumArtist.Length > 0 ? AlbumArtist : DisplayArtist;
-    public string AlbumKey => $"{GroupArtist}\u001f{DisplayAlbum}";
+    /// <summary>Without an album artist, songs of one album in one folder belong together even when the singers differ.</summary>
+    public string AlbumKey => $"{(AlbumArtist.Length > 0 || Album.Length == 0 ? AlbumArtist : Uri[..(Uri.LastIndexOfAny(['/', '\\']) + 1)])}\u001f{DisplayAlbum}";
     public string DurationText => Format(Duration);
     public ReplayGain Gain => new(TrackGain, TrackPeak, AlbumGain, AlbumPeak);
 

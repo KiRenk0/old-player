@@ -9,6 +9,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>OldPlayer</AssemblyName>
     <RootNamespace>OldPlayer.App</RootNamespace>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.1.0</Version>
     <!-- System.Windows.Forms is only used for the tray icon; its global usings clash with WPF. -->
@@ -17,6 +18,9 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <!-- WPF has types of the same names -->
+    <Using Include="OldPlayer.Core.Library.Track" Alias="Track" />
+    <Using Include="OldPlayer.App.ViewModels.GroupItem" Alias="GroupItem" />
     <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <ProjectReference Include="..\OldPlayer.Core\OldPlayer.Core.csproj" />

@@ -125,7 +125,7 @@ public sealed class LibraryDb : IDisposable
             c.Transaction = tx;
             c.CommandText = $"""
                 INSERT INTO tracks({TrackColumns},added_at) VALUES({string.Join(',', names.Select(n => "$" + n))},$added_at)
-                ON CONFLICT(uri,cue_start_ms) DO UPDATE SET {string.Join(',', names.Select(n => $"{n}=excluded.{n}"))}
+                ON CONFLICT(uri,cue_start_ms) DO UPDATE SET {string.Join(',', names.Select(n => n.EndsWith("_gain") || n.EndsWith("_peak") ? $"{n}=COALESCE(excluded.{n},{n})" : $"{n}=excluded.{n}"))}
                 """;
             var p = names.Append("added_at").ToDictionary(n => n, n => c.Parameters.Add(new SqliteParameter("$" + n, null)));
             foreach (var t in tracks)
@@ -161,6 +161,15 @@ public sealed class LibraryDb : IDisposable
 
     public void SetGain(long id, double gain, double peak) =>
         Execute("UPDATE tracks SET track_gain=$g, track_peak=$p WHERE id=$i", ("$g", gain), ("$p", peak), ("$i", id));
+
+    public void SetAlbumGain(IEnumerable<long> ids, double gain, double peak)
+    {
+        foreach (var id in ids)
+            Execute("UPDATE tracks SET album_gain=$g, album_peak=$p WHERE id=$i", ("$g", gain), ("$p", peak), ("$i", id));
+    }
+
+    /// <summary>A file moved on disk; its history, rating and playlists stay with it.</summary>
+    public void Rename(string from, string to) => Execute("UPDATE OR REPLACE tracks SET uri=$t WHERE uri=$f", ("$t", to), ("$f", from));
 
     public void SetRating(long id, int rating) =>
         Execute("UPDATE tracks SET rating=$r WHERE id=$i", ("$r", Math.Clamp(rating, 0, 5)), ("$i", id));

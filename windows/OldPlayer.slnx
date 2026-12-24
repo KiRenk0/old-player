@@ -1,4 +1,6 @@
 <Solution>
   <Project Path="OldPlayer.Core/OldPlayer.Core.csproj" />
   <Project Path="OldPlayer.Tests/OldPlayer.Tests.csproj" />
+  <Project Path="OldPlayer.App/OldPlayer.App.csproj" />
+  <Project Path="VizShots/VizShots.csproj" />
 </Solution>

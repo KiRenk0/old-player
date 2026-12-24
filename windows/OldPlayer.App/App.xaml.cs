@@ -1,0 +1,168 @@
+using System.IO;
+using System.IO.Pipes;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using OldPlayer.App.Services;
+using OldPlayer.App.ViewModels;
+using OldPlayer.App.Views;
+using OldPlayer.Core.Audio;
+
+namespace OldPlayer.App;
+
+public partial class App
+{
+    private const string InstanceName = "OldPlayer-single-instance";
+    private Mutex? _instance;
+    private SystemControls? _controls;
+
+    public static MainViewModel? Model { get; private set; }
+    /// <summary>The window of the skin in use.</summary>
+    public static SkinWindow? Shell { get; private set; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        var files = e.Args.Where(a => !a.StartsWith("--")).Select(Path.GetFullPath).ToArray();
+        _instance = new Mutex(true, InstanceName, out var first);
+        if (!first)
+        {
+            HandOver([.. e.Args.Where(a => a.StartsWith("--")), .. files]);
+            Shutdown();
+            return;
+        }
+
+        DispatcherUnhandledException += OnCrash;
+        FFmpegDecoder.Initialize(Path.Combine(AppContext.BaseDirectory, "ffmpeg"));
+        Model = new MainViewModel(Settings.Load());
+        foreach (var a in e.Args.Where(a => a.StartsWith("--"))) ApplyOption(a);
+        Model.PropertyChanged += (_, p) => { if (p.PropertyName == nameof(MainViewModel.Skin)) ShowSkin(); };
+        ShowSkin();
+        _controls = new SystemControls(Model);
+        DesktopLyrics.Update(Model);
+        Listen();
+        if (files.Length > 0) _ = Model.OpenFilesAsync(files);
+        else if (Model.Settings.Folders.Count > 0) _ = Model.RescanCommand.ExecuteAsync(null);
+    }
+
+    /// <summary>--skin=ipod --viz=scope --page=now --section=Songs --do=next. Also reaches a player that is already running.</summary>
+    private static void ApplyOption(string option)
+    {
+        var parts = option[2..].Split('=', 2);
+        if (parts.Length < 2 || Model is not { } model) return;
+        switch (parts[0])
+        {
+            case "skin" when MainViewModel.Skins.Any(s => s.Id == parts[1]): model.Skin = parts[1]; break;
+            case "viz" when model.AllViz.FirstOrDefault(v => v.Id == parts[1]) is { } viz: model.CurrentViz = viz; break;
+            case "page": model.Page = parts[1]; break;
+            case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
+            case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Engine.Seek(TimeSpan.FromSeconds(at)); break;
+#if DEBUG
+            case "dialog":
+                var songs = model.AllTracks.Where(t => !t.IsNetwork && !t.IsCue).Take(6).ToList();
+                System.Windows.Window dialog = parts[1] switch
+                {
+                    "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
+                    var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
+                };
+                dialog.Owner = Shell;
+                dialog.Show();
+                break;
+#endif
+            case "do":
+                (parts[1] switch
+                {
+                    "play" => model.PlayPauseCommand, "next" => model.NextCommand, "previous" => model.PreviousCommand,
+                    "stop" => model.StopCommand, "back" => model.BackCommand, _ => null,
+                })?.Execute(null);
+                break;
+        }
+    }
+
+    private void ShowSkin()
+    {
+        var skin = Model!.Skin;
+        // Dialogs and menus of the phone skins borrow the light colours.
+        var colours = skin is "wmp10" or "wmp11" ? skin[3..] : "12";
+        Resources.MergedDictionaries[0] = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/Wmp{colours}.xaml", UriKind.Relative) };
+        SkinWindow next = skin switch
+        {
+            "wmp10" => new Wmp10Window(),
+            "wmp12" => new Wmp12Window(),
+            _ => new Wmp11Window(),
+        };
+        var old = Shell;
+        Shell = next;
+        MainWindow = next;
+        next.Show();
+        old?.CloseForGood();
+    }
+
+    public static void ShowShell()
+    {
+        if (Shell is not { } shell) return;
+        shell.Show();
+        if (shell.WindowState == WindowState.Minimized) shell.WindowState = WindowState.Normal;
+        shell.Activate();
+    }
+
+    public static void Quit()
+    {
+        Shell?.CloseForGood();
+        Shell = null;
+        Current.Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _controls?.Dispose();
+        Model?.Dispose();
+        _instance?.Dispose();
+        base.OnExit(e);
+    }
+
+    // ---- second start hands its files to the first ---------------------------------------------
+
+    private static void HandOver(string[] lines)
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", InstanceName, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            pipe.Connect(2000);
+            using var writer = new StreamWriter(pipe);
+            foreach (var line in lines) writer.WriteLine(line);
+        }
+        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { }
+    }
+
+    private async void Listen()
+    {
+        while (true)
+        {
+            var lines = new List<string>();
+            try
+            {
+                await using var pipe = new NamedPipeServerStream(InstanceName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync();
+                using var reader = new StreamReader(pipe);
+                while (await reader.ReadLineAsync() is { } line) lines.Add(line);
+            }
+            catch (IOException) { await Task.Delay(500); continue; }
+            foreach (var option in lines.Where(l => l.StartsWith("--"))) ApplyOption(option);
+            if (lines.Count == 0 || !lines[0].StartsWith("--do=")) ShowShell(); // remote control should not steal the focus
+            var files = lines.Where(l => !l.StartsWith("--")).ToList();
+            if (files.Count > 0) await Model!.OpenFilesAsync(files);
+        }
+    }
+
+    public static void Log(Exception e) => File.AppendAllText(Path.Combine(Settings.DataFolder, "error.log"), $"{DateTime.Now:s} {e}\n\n");
+
+    private static void OnCrash(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log(e.Exception);
+        if (Shell is null) return; // could not even start: let it end
+        Model?.ShowMessage($"出错了：{e.Exception.Message}");
+        e.Handled = true;
+    }
+}

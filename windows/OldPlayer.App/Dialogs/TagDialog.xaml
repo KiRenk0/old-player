@@ -1,0 +1,21 @@
+<d:DialogWindow x:Class="OldPlayer.App.Dialogs.TagDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" Title="编辑标签" Width="640" Height="560" MinWidth="520" MinHeight="440">
+    <DockPanel Margin="18">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="取消" IsCancel="True" Margin="8,0,0,0"/>
+            <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="保存" IsDefault="True" Click="OnSave"/>
+            <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <TextBlock x:Name="Heading" DockPanel.Dock="Top" TextTrimming="CharacterEllipsis" Margin="0,0,0,12" Foreground="{DynamicResource Pane.Dim}"/>
+        <StackPanel DockPanel.Dock="Right" Width="170" Margin="18,0,0,0">
+            <Border Width="170" Height="170" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="1" Background="{DynamicResource Pane.Alt}">
+                <Grid><TextBlock x:Name="NoCover" Text="没有封面" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Pane.Dim}"/><Image x:Name="CoverView" Stretch="Uniform"/></Grid>
+            </Border>
+            <Button Style="{StaticResource GlossButton}" Content="更换封面…" Margin="0,8,0,0" Click="OnPickCover"/>
+            <Button Style="{StaticResource GlossButton}" Content="删除封面" Margin="0,6,0,0" Click="OnRemoveCover"/>
+        </StackPanel>
+        <Grid x:Name="Fields">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        </Grid>
+    </DockPanel>
+</d:DialogWindow>

@@ -1,0 +1,151 @@
+<v:SkinWindow x:Class="OldPlayer.App.Views.Wmp10Window" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:c="clr-namespace:OldPlayer.App.Controls" xmlns:v="clr-namespace:OldPlayer.App.Views"
+              Width="1080" Height="700" MinWidth="800" MinHeight="480" Background="#3E64AC" FontFamily="Tahoma, Microsoft YaHei UI">
+    <WindowChrome.WindowChrome><WindowChrome CaptionHeight="66" ResizeBorderThickness="6" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="XpButton" TargetType="Button">
+            <Setter Property="Width" Value="21"/><Setter Property="Height" Value="21"/><Setter Property="Margin" Value="1,0"/><Setter Property="Focusable" Value="False"/>
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Background"><Setter.Value><LinearGradientBrush EndPoint="1,1"><GradientStop Offset="0" Color="#A9C6FA"/><GradientStop Offset="0.35" Color="#3F74E0"/><GradientStop Offset="1" Color="#2352BC"/></LinearGradientBrush></Setter.Value></Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="White" BorderThickness="1" CornerRadius="3">
+                            <Path Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="White" Stretch="Uniform" Margin="4"/>
+                        </Border>
+                        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.82"/></Trigger></ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Tab" TargetType="ButtonBase">
+            <Setter Property="Foreground" Value="White"/><Setter Property="FontSize" Value="12"/><Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1,1,1,0" CornerRadius="7,7,0,0" Padding="16,0" Margin="1,3,1,0">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Tab.Hover}"/></Trigger>
+                            <Trigger Property="ToggleButton.IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource Tab.On}"/><Setter TargetName="B" Property="BorderBrush" Value="#E8F0FF"/><Setter Property="Foreground" Value="#14305F"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- small round metal button -->
+        <Style x:Key="Metal" TargetType="Button">
+            <Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/><Setter Property="Margin" Value="2,0"/><Setter Property="Focusable" Value="False"/>
+            <Setter Property="Foreground" Value="#1D3D78"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="#1E3A74"/>
+                            <Ellipse x:Name="Face" Margin="1" Fill="{DynamicResource Pill.Back}"/>
+                            <Ellipse Margin="4,2.5,4,0" Height="11" VerticalAlignment="Top"><Ellipse.Fill><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#F0FFFFFF"/><GradientStop Offset="1" Color="#20FFFFFF"/></LinearGradientBrush></Ellipse.Fill></Ellipse>
+                            <Path x:Name="P" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="{TemplateBinding Foreground}" Stretch="Uniform" Width="12" Height="12"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Fill"><Setter.Value><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="White"/><GradientStop Offset="1" Color="#9FD0FF"/></LinearGradientBrush></Setter.Value></Setter></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="P" Property="Opacity" Value="0.5"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="34"/><RowDefinition/><RowDefinition Height="104"/></Grid.RowDefinitions>
+        <Border Grid.RowSpan="4" Background="{DynamicResource Frame}" BorderBrush="{DynamicResource Frame.Edge}" BorderThickness="1"/>
+
+        <Border Background="{DynamicResource Title.Back}">
+            <DockPanel Margin="8,0,6,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Minimize}" Click="OnMinimize"/>
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Maximize}" Click="OnMaximize"/>
+                    <Button Style="{StaticResource XpButton}" Content="{StaticResource I.Close}" Click="OnClose">
+                        <Button.Background><LinearGradientBrush EndPoint="1,1"><GradientStop Offset="0" Color="#F4B49C"/><GradientStop Offset="0.35" Color="#E05A35"/><GradientStop Offset="1" Color="#B8350F"/></LinearGradientBrush></Button.Background>
+                    </Button>
+                </StackPanel>
+                <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Note}" Fill="White" Margin="2,0,7,0"/>
+                <TextBlock Text="Old Player" Foreground="White" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"><TextBlock.Effect><DropShadowEffect ShadowDepth="1" BlurRadius="1" Color="#0A2A6A"/></TextBlock.Effect></TextBlock>
+            </DockPanel>
+        </Border>
+
+        <!-- feature bar -->
+        <DockPanel Grid.Row="1" Background="{DynamicResource Tabs.Back}" Margin="1,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+                <TextBox Style="{StaticResource SearchBox}" Width="180" Height="22" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" GotKeyboardFocus="OnSearchFocus"/>
+                <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Menu}" Click="OnMainMenu" ToolTip="菜单" Margin="6,0"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True" Margin="8,0,0,0">
+                <RadioButton Style="{StaticResource Tab}" Content="正在播放" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=now}"/>
+                <RadioButton Style="{StaticResource Tab}" Content="媒体库" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=library}"/>
+                <RadioButton Style="{StaticResource Tab}" Content="歌词" IsChecked="{Binding Page, Converter={StaticResource Is}, ConverterParameter=lyrics}"/>
+                <Button Style="{StaticResource Tab}" Content="可视化效果 ▾" Click="OnVizMenu"/>
+                <Button Style="{StaticResource Tab}" Content="外观 ▾" Click="OnSkinMenu"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- sunken screen -->
+        <Border Grid.Row="2" Margin="7,0,7,0" BorderThickness="2" CornerRadius="4">
+            <Border.BorderBrush><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#1B3266"/><GradientStop Offset="1" Color="#A9C3EC"/></LinearGradientBrush></Border.BorderBrush>
+            <Grid>
+                <v:LibraryPane Visibility="{Binding Page, Converter={StaticResource Is}, ConverterParameter=library}"/>
+                <v:NowPlayingPane Visibility="{Binding Page, Converter={StaticResource Is}, ConverterParameter=now}"/>
+                <v:LyricsPane Visibility="{Binding Page, Converter={StaticResource Is}, ConverterParameter=lyrics}"/>
+                <ContentControl Style="{StaticResource Toast}"/>
+            </Grid>
+        </Border>
+
+        <!-- control deck: a band with a round well for the play button at its left -->
+        <Grid Grid.Row="3" MouseRightButtonUp="OnBarMenu">
+            <Border Margin="60,12,7,7" CornerRadius="0,14,14,0" Background="{DynamicResource Bar.Back}" BorderBrush="#24427F" BorderThickness="1"/>
+            <Border Margin="61,13,8,8" CornerRadius="0,13,13,0" BorderBrush="#90FFFFFF" BorderThickness="0,1,1,0" IsHitTestVisible="False"/>
+            <Grid Width="100" Height="100" HorizontalAlignment="Left" Margin="10,0,0,2">
+                <Ellipse Fill="#24427F"/>
+                <Ellipse Margin="1" Fill="{DynamicResource Bar.Back}"/>
+                <Ellipse Margin="3" Stroke="#A0FFFFFF"/>
+                <Ellipse Margin="10"><Ellipse.Fill><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#22407E"/><GradientStop Offset="1" Color="#A9C4F0"/></LinearGradientBrush></Ellipse.Fill></Ellipse>
+                <Button Style="{StaticResource PlayOrbButton}" Width="74" Height="74"/>
+            </Grid>
+            <Grid Margin="120,18,20,13">
+                <Grid.RowDefinitions><RowDefinition Height="20"/><RowDefinition/></Grid.RowDefinitions>
+                <c:SeekSlider Style="{StaticResource SeekLine}" Value="{Binding Progress}" VerticalAlignment="Center"/>
+                <DockPanel Grid.Row="1">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Metal}" Content="{StaticResource I.Stop}" Command="{Binding StopCommand}" ToolTip="停止"/>
+                        <Button Style="{StaticResource Metal}" Content="{StaticResource I.Previous}" Command="{Binding PreviousCommand}" ToolTip="上一首" Margin="8,0,2,0"/>
+                        <Button Style="{StaticResource Metal}" Content="{StaticResource I.Next}" Command="{Binding NextCommand}" ToolTip="下一首" Margin="2,0,8,0"/>
+                        <Button Style="{StaticResource MuteButton}"/>
+                        <c:DragSlider Style="{StaticResource VolumeWedge}" Value="{Binding Volume}"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource ShuffleButton}"/>
+                        <Button Style="{StaticResource RepeatButton}"/>
+                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Tune}" Click="OnSettings" ToolTip="声音与设置"/>
+                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Full}" Click="OnFullScreen" ToolTip="全屏效果"/>
+                    </StackPanel>
+                    <!-- status window -->
+                    <Border Margin="12,4,10,4" CornerRadius="5" BorderBrush="#16284F" BorderThickness="1" Background="#0E1B38">
+                        <Grid>
+                            <DockPanel Margin="10,0">
+                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#B7F06A" FontSize="13" Margin="12,0,0,0"><Run Text="{Binding PositionText, Mode=OneWay}"/><Run Text=" / "/><Run Text="{Binding DurationText, Mode=OneWay}"/></TextBlock>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Foreground="#D8F5B0" TextTrimming="CharacterEllipsis" Visibility="{Binding HasTrack, Converter={StaticResource ShowIf}}"><Run Text="{Binding Current.DisplayTitle, Mode=OneWay}"/><Run Text="  -  "/><Run Text="{Binding Current.DisplayArtist, Mode=OneWay}"/></TextBlock>
+                                    <TextBlock Text="{Binding FormatText}" Foreground="#7FA0D8" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" ToolTip="{Binding OutputText}"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <Border CornerRadius="4,4,0,0" Height="13" VerticalAlignment="Top" IsHitTestVisible="False"><Border.Background><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#38FFFFFF"/><GradientStop Offset="1" Color="#08FFFFFF"/></LinearGradientBrush></Border.Background></Border>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</v:SkinWindow>

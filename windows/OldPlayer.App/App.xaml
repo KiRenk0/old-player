@@ -1,0 +1,12 @@
+<Application x:Class="OldPlayer.App.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- the first one holds the colours and is swapped with the skin -->
+                <ResourceDictionary Source="Themes/Wmp11.xaml"/>
+                <ResourceDictionary Source="Themes/Wmp.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

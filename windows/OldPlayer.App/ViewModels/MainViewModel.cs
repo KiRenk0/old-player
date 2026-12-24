@@ -1,0 +1,604 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using OldPlayer.App.Services;
+using OldPlayer.Core;
+using OldPlayer.Core.Audio;
+using OldPlayer.Core.Library;
+using OldPlayer.Core.Lyrics;
+using OldPlayer.Core.Sources;
+using OldPlayer.Core.Visuals;
+
+namespace OldPlayer.App.ViewModels;
+
+public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Stats, Queue }
+
+/// <summary>A row in an artist, album, genre or playlist list.</summary>
+public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0)
+{
+    public Track? Cover => Tracks.Count > 0 ? Tracks[0] : null;
+}
+
+public sealed record SkinInfo(string Id, string Name);
+
+/// <summary>State and commands shared by every skin. Lives on the UI thread; player events are marshalled here.</summary>
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    public static readonly IReadOnlyList<SkinInfo> Skins =
+    [
+        new("wmp11", "WMP 11 黑色玻璃"), new("wmp10", "WMP 10 XP 蓝"), new("wmp12", "WMP 12 浅蓝"),
+        new("iphone", "老 iPhone 音乐"), new("ipod", "iPod 转盘"),
+    ];
+
+    private readonly Dispatcher _ui = Application.Current.Dispatcher;
+    private readonly DispatcherTimer _clock;
+    private readonly LibraryScanner _scanner;
+    private CancellationTokenSource? _scan, _trackLoad;
+
+    public Settings Settings { get; }
+    public LibraryDb Library { get; }
+    public Player Player { get; }
+    public VizBook Viz { get; }
+    public IReadOnlyList<SkinInfo> AllSkins => Skins;
+    public IReadOnlyList<VizPreset> AllViz => Viz.Presets;
+
+    public MainViewModel(Settings settings)
+    {
+        Settings = settings;
+        Library = new LibraryDb(Path.Combine(Settings.DataFolder, "library.db"));
+        _scanner = new LibraryScanner(Library);
+        Viz = VizBook.Load(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "viz-presets.json")));
+        Player = new Player(Library) { Shuffle = settings.Shuffle, Repeat = settings.Repeat };
+        Player.Engine.Volume = settings.Volume;
+        Player.Engine.Apply(settings.Engine);
+        Player.Engine.SetEqualizer(settings.EqEnabled, settings.EqPreamp, settings.EqGains);
+
+        Player.TrackChanged += t => _ui.BeginInvoke(() => OnTrack(t));
+        Player.StateChanged += s => _ui.BeginInvoke(() =>
+        {
+            IsPlaying = s == PlaybackState.Playing;
+            OutputText = Player.Engine.OutputDescription;
+        });
+        Player.QueueChanged += () => _ui.BeginInvoke(RefreshQueue);
+        Player.Error += m => _ui.BeginInvoke(() => ShowMessage(m));
+
+        _skin = Skins.Any(s => s.Id == settings.Skin) ? settings.Skin : "wmp11";
+        _currentViz = Viz.Presets.FirstOrDefault(p => p.Id == settings.Viz) ?? Viz.Presets[0];
+        _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
+        ReloadSources();
+        Reload();
+        var byId = _all.ToDictionary(t => t.Id);
+        Player.Restore(settings.QueueIds.Where(byId.ContainsKey).Select(i => byId[i]), settings.QueueIndex);
+    }
+
+    // ---- transport -----------------------------------------------------------------------------
+
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private Track? _current;
+    [ObservableProperty] private ImageSource? _cover;
+    [ObservableProperty] private LyricDocument _lyrics = LyricDocument.Empty;
+    [ObservableProperty] private string _outputText = "";
+    [ObservableProperty] private string _message = "";
+    [ObservableProperty] private string _positionText = "0:00";
+    [ObservableProperty] private string _remainingText = "-0:00";
+    [ObservableProperty] private string _durationText = "0:00";
+    private double _progress;
+    private bool _dragging;
+
+    public bool HasTrack => Current != null;
+    public string FormatText => Current is not { } t ? "" : string.Join(" · ", new[]
+    {
+        t.Codec, t.SampleRate > 0 ? $"{t.SampleRate / 1000.0:0.#} kHz" : "", t.BitDepth > 0 ? $"{t.BitDepth} bit" : "",
+        t.BitRate > 0 ? $"{t.BitRate} kbps" : "",
+    }.Where(s => s.Length > 0));
+
+    /// <summary>0..1. Skins bind their seek bars here; setting it while dragging only moves the thumb.</summary>
+    public double Progress
+    {
+        get => _progress;
+        set
+        {
+            if (!SetProperty(ref _progress, Math.Clamp(value, 0, 1))) return;
+            if (!_dragging) Player.Engine.Seek(Length * _progress);
+            else UpdateTimes(Length * _progress);
+        }
+    }
+
+    public void BeginSeek() => _dragging = true;
+
+    public void EndSeek()
+    {
+        if (!_dragging) return;
+        _dragging = false;
+        if (Player.Engine.State != PlaybackState.Stopped) Player.Engine.Seek(Length * _progress);
+    }
+
+    public TimeSpan Length => Player.Engine.Duration > TimeSpan.Zero ? Player.Engine.Duration : Current?.Duration ?? TimeSpan.Zero;
+
+    public double Volume
+    {
+        get => Player.Engine.Volume;
+        set
+        {
+            Player.Engine.Volume = (float)value;
+            Settings.Volume = Player.Engine.Volume;
+            if (value > 0) IsMuted = false;
+            OnPropertyChanged();
+        }
+    }
+
+    [ObservableProperty] private bool _isMuted;
+    private float _beforeMute = 0.8f;
+
+    [RelayCommand]
+    private void ToggleMute()
+    {
+        if (!IsMuted) { _beforeMute = Player.Engine.Volume; Player.Engine.Volume = 0; IsMuted = true; }
+        else { Player.Engine.Volume = _beforeMute; IsMuted = false; }
+        OnPropertyChanged(nameof(Volume));
+    }
+
+    public bool Shuffle
+    {
+        get => Player.Shuffle;
+        set { Player.Shuffle = Settings.Shuffle = value; OnPropertyChanged(); }
+    }
+
+    public RepeatMode Repeat
+    {
+        get => Player.Repeat;
+        set
+        {
+            Player.Repeat = Settings.Repeat = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsRepeating));
+            OnPropertyChanged(nameof(IsRepeatOne));
+        }
+    }
+
+    public bool IsRepeating => Repeat != RepeatMode.Off;
+    public bool IsRepeatOne => Repeat == RepeatMode.One;
+
+    [RelayCommand] private void PlayPause() => Player.TogglePlay();
+    [RelayCommand] private void Next() => Player.Next();
+    [RelayCommand] private void Previous() => Player.Previous();
+    [RelayCommand] private void Stop() => Player.Stop();
+    [RelayCommand] private void ToggleShuffle() => Shuffle = !Shuffle;
+    [RelayCommand] private void CycleRepeat() => Repeat = (RepeatMode)(((int)Repeat + 1) % 3);
+
+    private void Tick()
+    {
+        if (_dragging) return;
+        var position = Player.Engine.State == PlaybackState.Stopped ? TimeSpan.Zero : Player.Engine.Position;
+        var length = Length;
+        _progress = length > TimeSpan.Zero ? Math.Clamp(position / length, 0, 1) : 0;
+        OnPropertyChanged(nameof(Progress));
+        UpdateTimes(position);
+    }
+
+    private void UpdateTimes(TimeSpan position)
+    {
+        var length = Length;
+        PositionText = Track.Format(position);
+        DurationText = Track.Format(length);
+        RemainingText = "-" + Track.Format(length > position ? length - position : TimeSpan.Zero);
+    }
+
+    /// <summary>The cover shrunk to a blur, for backgrounds.</summary>
+    [ObservableProperty] private ImageSource? _backdrop;
+
+    private async void OnTrack(Track t)
+    {
+        _trackLoad?.Cancel();
+        var cancel = (_trackLoad = new CancellationTokenSource()).Token;
+        Current = t;
+        OnPropertyChanged(nameof(HasTrack));
+        OnPropertyChanged(nameof(FormatText));
+        OutputText = Player.Engine.OutputDescription;
+        RefreshQueue();
+        Tick();
+        try
+        {
+            var cover = await CoverOf(t, 900);
+            if (cancel.IsCancellationRequested) return;
+            Cover = cover;
+            Backdrop = await Task.Run(() => Blur(cover as BitmapSource), cancel);
+            var lyrics = await Player.LyricsAsync(t, cancel);
+            if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, cancel);
+            if (!cancel.IsCancellationRequested) Lyrics = lyrics;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { ShowMessage(e.Message); }
+    }
+
+    private DispatcherTimer? _messageTimer;
+
+    public void ShowMessage(string text)
+    {
+        Message = text;
+        _messageTimer?.Stop();
+        _messageTimer = new DispatcherTimer(TimeSpan.FromSeconds(6), DispatcherPriority.Background, (s, _) =>
+        {
+            ((DispatcherTimer)s!).Stop();
+            Message = "";
+        }, _ui);
+    }
+
+    // ---- covers --------------------------------------------------------------------------------
+
+    private readonly ConcurrentDictionary<(string, int), Task<ImageSource?>> _covers = new();
+
+    /// <summary>Decoded once per album and size, off the UI thread.</summary>
+    public Task<ImageSource?> CoverOf(Track t, int pixels)
+    {
+        if (_covers.Count > 600) _covers.Clear();
+        var key = t.Album.Length > 0 ? $"{t.AlbumKey}|{Path.GetDirectoryName(t.Uri)}" : t.Uri;
+        return _covers.GetOrAdd((key, pixels), _ => Task.Run(async () =>
+        {
+            var bytes = await Player.CoverAsync(t);
+            if (bytes is null || bytes.Length == 0) return null;
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                image.DecodePixelWidth = pixels;
+                image.StreamSource = new MemoryStream(bytes);
+                image.EndInit();
+                image.Freeze();
+                return (ImageSource?)image;
+            }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException) { return null; }
+        }));
+    }
+
+    private static ImageSource? Blur(BitmapSource? cover)
+    {
+        if (cover is null) return null;
+        const int n = 40;
+        var small = new FormatConvertedBitmap(new TransformedBitmap(cover, new ScaleTransform(n / (double)cover.PixelWidth, n / (double)cover.PixelHeight)),
+            PixelFormats.Bgr32, null, 0);
+        int w = small.PixelWidth, h = small.PixelHeight;
+        byte[] a = new byte[w * h * 4], b = new byte[a.Length];
+        small.CopyPixels(a, w * 4, 0);
+        for (var pass = 0; pass < 6; pass++) // alternating box blurs come close to a Gaussian
+        {
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var sum = 0;
+                        for (var k = -3; k <= 3; k++)
+                            sum += pass % 2 == 0 ? a[(y * w + Math.Clamp(x + k, 0, w - 1)) * 4 + c] : a[(Math.Clamp(y + k, 0, h - 1) * w + x) * 4 + c];
+                        b[(y * w + x) * 4 + c] = (byte)(sum / 7);
+                    }
+            (a, b) = (b, a);
+        }
+        var result = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, a, w * 4);
+        result.Freeze();
+        return result;
+    }
+
+    // ---- library -------------------------------------------------------------------------------
+
+    private List<Track> _all = [];
+
+    [ObservableProperty] private Section _section = Section.Albums;
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private IReadOnlyList<GroupItem> _groups = [];
+    [ObservableProperty] private GroupItem? _openGroup;
+    [ObservableProperty] private IReadOnlyList<Track> _songs = [];
+    [ObservableProperty] private IReadOnlyList<GroupItem> _playlists = [];
+    [ObservableProperty] private bool _isScanning;
+    [ObservableProperty] private string _scanText = "";
+    [ObservableProperty] private string _summary = "";
+    [ObservableProperty] private StatsView? _stats;
+    public ObservableCollection<QueueEntry> Queue { get; } = [];
+    public IReadOnlyList<Track> AllTracks => _all;
+    public bool IsEmpty => _all.Count == 0;
+    public bool ShowsGroups => OpenGroup is null && Section is Section.Artists or Section.Albums or Section.Genres or Section.Playlists && OpenGroup is null;
+    public bool ShowsSongs => !ShowsGroups && Section is not Section.Stats;
+    public bool ShowsStats => Section == Section.Stats;
+    public string Title => OpenGroup?.Title ?? SectionName(Section);
+
+    public static string SectionName(Section s) => s switch
+    {
+        Section.Artists => "艺术家", Section.Albums => "专辑", Section.Songs => "歌曲", Section.Genres => "流派",
+        Section.Playlists => "播放列表", Section.Recent => "最近播放", Section.Stats => "听歌统计", _ => "正在播放列表",
+    };
+
+    partial void OnSectionChanged(Section value) { OpenGroup = null; Refresh(); }
+    partial void OnSearchChanged(string value) => Refresh();
+    partial void OnOpenGroupChanged(GroupItem? value) => Refresh();
+
+    /// <summary>Re-reads the database, then rebuilds whatever is on screen.</summary>
+    public void Reload()
+    {
+        _all = Library.AllTracks();
+        OnPropertyChanged(nameof(AllTracks));
+        OnPropertyChanged(nameof(IsEmpty));
+        Refresh();
+    }
+
+    private static readonly StringComparer Names = StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture, true);
+
+    private bool Matches(Track t) => Search.Length == 0 || new[] { t.Title, t.Artist, t.Album, t.AlbumArtist, t.Uri }
+        .Any(s => s.Contains(Search, StringComparison.CurrentCultureIgnoreCase));
+
+    public static IReadOnlyList<Track> InAlbumOrder(IEnumerable<Track> tracks) =>
+        [.. tracks.OrderBy(t => t.DisplayAlbum, Names).ThenBy(t => t.DiscNo).ThenBy(t => t.TrackNo).ThenBy(t => t.CueStartMs).ThenBy(t => t.Title, Names)];
+
+    public IReadOnlyList<GroupItem> GroupsOf(Section section, IEnumerable<Track> from) => section switch
+    {
+        Section.Artists => [.. from.GroupBy(t => t.GroupArtist, Names).OrderBy(g => g.Key, Names)
+            .Select(g => new GroupItem(g.Key, $"{g.Select(t => t.DisplayAlbum).Distinct().Count()} 张专辑，{g.Count()} 首", InAlbumOrder(g)))],
+        Section.Albums => [.. from.GroupBy(t => t.AlbumKey, Names).Select(g => (Key: g.First(), Items: g))
+            .OrderBy(g => g.Key.DisplayAlbum, Names)
+            .Select(g => new GroupItem(g.Key.DisplayAlbum, g.Items.Select(t => t.GroupArtist).Distinct(Names).Take(2).Count() > 1 ? "群星" : g.Key.GroupArtist, InAlbumOrder(g.Items)))],
+        Section.Genres => [.. from.GroupBy(t => t.Genre.Length > 0 ? t.Genre : "未知流派", Names).OrderBy(g => g.Key, Names)
+            .Select(g => new GroupItem(g.Key, $"{g.Count()} 首", InAlbumOrder(g)))],
+        Section.Playlists => [.. Library.Playlists().Select(p => new GroupItem(p.Name, $"{p.Count} 首", Library.PlaylistTracks(p.Id), p.Id))],
+        _ => [],
+    };
+
+    private void Refresh()
+    {
+        var visible = _all.Where(Matches).ToList();
+        if (Section is Section.Artists or Section.Albums or Section.Genres or Section.Playlists && OpenGroup is null)
+            Groups = Section == Section.Playlists
+                ? [.. GroupsOf(Section, _all).Where(g => g.Title.Contains(Search, StringComparison.CurrentCultureIgnoreCase))]
+                : GroupsOf(Section, visible);
+        Songs = OpenGroup is { } open ? [.. open.Tracks.Where(Matches)] : Section switch
+        {
+            Section.Songs => [.. visible.OrderBy(t => t.DisplayTitle, Names)],
+            Section.Recent => [.. Library.RecentHistory(300).Select(h => h.Track).DistinctBy(t => t.Id).Where(Matches)],
+            Section.Queue => [.. Player.Queue.Select(q => q.Track)],
+            _ => [],
+        };
+        if (Section == Section.Stats) Stats = StatsView.Build(Library);
+        Playlists = GroupsOf(Section.Playlists, _all);
+        var total = TimeSpan.FromMilliseconds(visible.Sum(t => t.DurationMs));
+        Summary = $"{visible.Count} 首，{(int)total.TotalHours} 小时 {total.Minutes} 分";
+        foreach (var n in new[] { nameof(ShowsGroups), nameof(ShowsSongs), nameof(ShowsStats), nameof(Title) }) OnPropertyChanged(n);
+    }
+
+    private void RefreshQueue()
+    {
+        var now = Player.Queue;
+        if (!now.SequenceEqual(Queue))
+        {
+            Queue.Clear();
+            foreach (var e in now) Queue.Add(e);
+        }
+        OnPropertyChanged(nameof(CurrentEntry));
+    }
+
+    public QueueEntry? CurrentEntry => Player.CurrentEntry;
+
+    [RelayCommand]
+    private void PlaySong(Track? t)
+    {
+        if (t is null) return;
+        var list = Songs.Contains(t) ? Songs : [t];
+        var index = 0;
+        for (var i = 0; i < list.Count; i++) if (ReferenceEquals(list[i], t)) { index = i; break; }
+        Player.PlayAll(list, index);
+    }
+
+    [RelayCommand] private void PlayGroup(GroupItem? g) { if (g is { Tracks.Count: > 0 }) Player.PlayAll(g.Tracks); }
+    [RelayCommand] private void Open(GroupItem? g) => OpenGroup = g;
+    [RelayCommand] private void Back() => OpenGroup = null;
+    [RelayCommand] private void PlayQueueEntry(QueueEntry? e) { if (e != null) Player.PlayEntry(e); }
+    [RelayCommand] private void RemoveQueueEntry(QueueEntry? e) { if (e != null) Player.RemoveFromQueue(e); }
+    [RelayCommand] private void ShuffleAll() { Shuffle = true; if (_all.Count > 0) Player.PlayAll(_all, Random.Shared.Next(_all.Count)); }
+
+    [RelayCommand]
+    private async Task Rescan()
+    {
+        if (IsScanning) { _scan?.Cancel(); return; }
+        _scan = new CancellationTokenSource();
+        var cancel = _scan.Token;
+        IsScanning = true;
+        ScanText = "正在查找音乐…";
+        try
+        {
+            var last = DateTime.MinValue;
+            var progress = new Progress<ScanProgress>(p =>
+            {
+                if (DateTime.UtcNow - last < TimeSpan.FromMilliseconds(100) && p.Done < p.Total) return;
+                last = DateTime.UtcNow;
+                ScanText = $"正在读取 {p.Done} / {p.Total}";
+            });
+            var result = await Task.Run(() => _scanner.Scan(Settings.Folders, progress, cancel), cancel);
+            var remote = await ScanSourcesAsync(cancel);
+            Reload();
+            var failed = result.Failed.Count > 0 ? $"，{result.Failed.Count} 个文件无法读取" : "";
+            ShowMessage($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}");
+        }
+        catch (OperationCanceledException) { Reload(); }
+        catch (Exception e) { Reload(); ShowMessage($"扫描中断：{e.Message}"); }
+        finally { IsScanning = false; ScanText = ""; }
+    }
+
+    private async Task<int> ScanSourcesAsync(CancellationToken cancel)
+    {
+        var count = 0;
+        foreach (var config in Settings.Sources)
+        {
+            ScanText = $"正在读取 {config.Name}…";
+            using var source = SourceFactory.Create(config, CacheFolder);
+            var seen = new HashSet<string>();
+            var batch = new List<Track>();
+            await Task.Run(async () =>
+            {
+                await foreach (var t in source.EnumerateAsync(cancel))
+                {
+                    batch.Add(t);
+                    seen.Add(t.Uri);
+                    if (batch.Count >= 100) { Library.Upsert(batch); batch.Clear(); }
+                }
+                Library.Upsert(batch);
+                // Reached the end without an error, so anything not seen is really gone from the server.
+                Library.Remove(_all.Where(t => t.Uri.StartsWith($"src://{config.Id}/", StringComparison.Ordinal) && !seen.Contains(t.Uri)).Select(t => t.Uri).ToList());
+            }, cancel);
+            count += seen.Count;
+        }
+        return count;
+    }
+
+    public static string CacheFolder => Path.Combine(Settings.DataFolder, "cache");
+    public void ReloadSources() => Player.SetSources(Settings.Sources.Select(s => SourceFactory.Create(s, CacheFolder)));
+
+    public void AddToPlaylist(long id, IEnumerable<Track> tracks)
+    {
+        Library.AddToPlaylist(id, tracks.Select(t => t.Id));
+        Refresh();
+    }
+
+    public void AfterTagEdit(IEnumerable<string> paths)
+    {
+        var changed = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Library.Upsert([.. changed.Select(TagService.Read)]);
+        _covers.Clear();
+        Reload();
+        Player.RefreshTracks(_all.Where(t => changed.Contains(t.Uri)).ToDictionary(t => t.Id));
+    }
+
+    /// <summary>Plays files handed over by the shell, a drop or the open dialog, using library rows where they exist.</summary>
+    public async Task OpenFilesAsync(IEnumerable<string> paths)
+    {
+        var known = _all.Where(t => !t.IsNetwork).ToLookup(t => t.Uri, StringComparer.OrdinalIgnoreCase);
+        var (tracks, failed) = await Task.Run(() =>
+        {
+            var found = new List<Track>();
+            var bad = 0;
+            foreach (var path in paths.SelectMany<string, string>(p => Directory.Exists(p)
+                         ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(AudioFiles.IsAudio).Order(StringComparer.CurrentCultureIgnoreCase) : [p]))
+                if (known[path].Any()) found.AddRange(known[path].OrderBy(t => t.CueStartMs));
+                else
+                    try { found.Add(TagService.Read(path)); }
+                    catch (Exception e) when (e is DecoderException or IOException or UnauthorizedAccessException) { bad++; }
+            return (found, bad);
+        });
+        if (tracks.Count > 0) Player.PlayAll(tracks);
+        if (failed > 0) ShowMessage($"{failed} 个文件无法打开");
+    }
+
+    /// <summary>Measures loudness and stores the ReplayGain in the library. The files themselves are not touched.</summary>
+    public async Task MeasureGainAsync(IReadOnlyList<Track> tracks)
+    {
+        var local = tracks.Where(t => !t.IsNetwork).ToList();
+        if (local.Count == 0) { ShowMessage("网络歌曲不能在这里计算响度"); return; }
+        if (IsScanning) { ShowMessage("请等当前扫描结束"); return; }
+        _scan = new CancellationTokenSource();
+        var cancel = _scan.Token;
+        IsScanning = true;
+        int done = 0, failed = 0;
+        try
+        {
+            foreach (var album in local.GroupBy(t => t.AlbumKey))
+            {
+                var meters = new ConcurrentBag<(Track Track, LoudnessMeter Meter)>();
+                await Parallel.ForEachAsync(album, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2), CancellationToken = cancel }, (t, stop) =>
+                {
+                    try
+                    {
+                        using var decoder = new FFmpegDecoder(t.Uri);
+                        var end = t.CueEndMs is { } ms ? TimeSpan.FromMilliseconds(ms) : (TimeSpan?)null;
+                        var meter = LoudnessMeter.Measure(decoder, TimeSpan.FromMilliseconds(t.CueStartMs), end, stop);
+                        meters.Add((t, meter));
+                        if (LoudnessMeter.Integrated(meter) is { } lufs) Library.SetGain(t.Id, LoudnessMeter.TargetLufs - lufs, meter.Peak);
+                    }
+                    catch (Exception e) when (e is DecoderException or IOException) { Interlocked.Increment(ref failed); }
+                    var n = Interlocked.Increment(ref done);
+                    _ui.BeginInvoke(() => ScanText = $"正在计算响度 {n} / {local.Count}");
+                    return ValueTask.CompletedTask;
+                });
+                // An album figure only makes sense when the whole album was measured.
+                if (album.First().Album.Length > 0 && meters.Count == _all.Count(t => t.AlbumKey == album.Key)
+                    && LoudnessMeter.Integrated(meters.Select(m => m.Meter)) is { } whole)
+                    Library.SetAlbumGain(meters.Select(m => m.Track.Id), LoudnessMeter.TargetLufs - whole, meters.Max(m => m.Meter.Peak));
+            }
+            ShowMessage($"已计算 {done - failed} 首的响度" + (failed > 0 ? $"，{failed} 首失败" : ""));
+        }
+        catch (OperationCanceledException) { ShowMessage("已停止计算响度"); }
+        finally
+        {
+            (IsScanning, ScanText) = (false, "");
+            Reload();
+            Player.RefreshTracks(_all.ToDictionary(t => t.Id));
+        }
+    }
+
+    public void ApplyEngine(EngineSettings engine)
+    {
+        Settings.Engine = engine;
+        Player.Engine.Apply(engine);
+        OutputText = Player.Engine.OutputDescription;
+    }
+
+    // ---- look ----------------------------------------------------------------------------------
+
+    /// <summary>What the main area of a WMP skin shows: now, library or lyrics.</summary>
+    [ObservableProperty] private string _page = "library";
+
+    [ObservableProperty] private string _skin;
+    [ObservableProperty] private VizPreset _currentViz;
+
+    partial void OnSkinChanged(string value) => Settings.Skin = value;
+    partial void OnCurrentVizChanged(VizPreset value) => Settings.Viz = value.Id;
+    [RelayCommand] private void SetSkin(string id) => Skin = id;
+    [RelayCommand] private void NextViz() => StepViz(1);
+    [RelayCommand] private void PreviousViz() => StepViz(-1);
+
+    private void StepViz(int by)
+    {
+        var i = 0;
+        while (Viz.Presets[i] != CurrentViz) i++;
+        CurrentViz = Viz.Presets[(i + by + Viz.Presets.Length) % Viz.Presets.Length];
+    }
+
+    public void SaveState()
+    {
+        var queue = Player.Queue;
+        Settings.QueueIds = [.. queue.Select(q => q.Track.Id).Take(5000)];
+        Settings.QueueIndex = queue.ToList().IndexOf(Player.CurrentEntry!);
+        Settings.Save();
+    }
+
+    public void Dispose()
+    {
+        _scan?.Cancel();
+        _clock.Stop();
+        SaveState();
+        Player.Dispose();
+        HttpRangeStream.Trim(CacheFolder, Settings.CacheLimitMb << 20);
+        Library.Dispose();
+    }
+}
+
+public sealed record StatsView(string Week, string Total, IReadOnlyList<StatRow> Artists, IReadOnlyList<StatRow> Songs, IReadOnlyList<StatRow> Albums)
+{
+    public static StatsView Build(LibraryDb db)
+    {
+        var month = DateTimeOffset.Now.AddDays(-30);
+        static string Text((int Plays, long Ms) t) => $"{t.Plays} 次，{t.Ms / 3_600_000.0:0.0} 小时";
+        IReadOnlyList<StatRow> Top(string column)
+        {
+            var list = db.TopPlayed(column, month, 8);
+            var max = Math.Max(1, list.Count > 0 ? list[0].Plays : 1);
+            return [.. list.Select(s => new StatRow(s.Label, $"{s.Plays} 次", s.Plays / (double)max))];
+        }
+        return new StatsView(Text(db.Totals(DateTimeOffset.Now.AddDays(-7))), Text(db.Totals(DateTimeOffset.UnixEpoch)),
+            Top("artist"), Top("title"), Top("album"));
+    }
+}
+
+public sealed record StatRow(string Label, string Value, double Share);

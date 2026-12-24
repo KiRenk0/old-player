@@ -68,7 +68,8 @@ public static class TagService
     }
 
     private static double? Known(double v) => double.IsNaN(v) ? null : v;
-    private static string Clean(string? s) => s?.Trim('\0', ' ', '\r', '\n') ?? "";
+    /// <summary>Text the file stored in the wrong encoding is beyond repair here; an empty field lets better ones step in.</summary>
+    private static string Clean(string? s) => s is null || s.Contains('\uFFFD') ? "" : s.Trim('\0', ' ', '\r', '\n');
     private static string Join(string[]? values) =>
         values is null ? "" : string.Join(" / ", values.Select(Clean).Where(v => v.Length > 0).Distinct());
 

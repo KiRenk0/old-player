@@ -1,0 +1,259 @@
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using Microsoft.Win32;
+using OldPlayer.App.Controls;
+using OldPlayer.App.Services;
+using OldPlayer.App.ViewModels;
+using OldPlayer.App.Views;
+using OldPlayer.Core.Audio;
+using OldPlayer.Core.Sources;
+
+namespace OldPlayer.App.Dialogs;
+
+/// <summary>Everything takes effect at once; there is no separate apply step.</summary>
+public partial class SettingsDialog
+{
+    private sealed record Choice(string Label, object? Value);
+    private sealed record EqPresetFile(string Id, string Zh, string En, double[] Gains);
+
+    private readonly MainViewModel _model = App.Model!;
+    private Settings Settings => _model.Settings;
+    private readonly List<DragSlider> _faders = []; // preamp first, then the ten bands
+    private bool _loading = true;
+
+    public SettingsDialog()
+    {
+        DataContext = _model;
+        InitializeComponent();
+        LoadSound();
+        LoadEq();
+        LoadRest();
+        _loading = false;
+    }
+
+    public int StartPage { set => Pages.SelectedIndex = value; }
+
+    private void OnPage(object sender, SelectionChangedEventArgs e)
+    {
+        if (Sheets is null) return;
+        for (var i = 0; i < Sheets.Children.Count; i++) Sheets.Children[i].Visibility = i == Pages.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static void Fill(ComboBox box, IEnumerable<Choice> choices, object? value)
+    {
+        var list = choices.ToList();
+        box.ItemsSource = list;
+        box.SelectedItem = list.FirstOrDefault(c => Equals(c.Value, value)) ?? list[0];
+    }
+
+    private static T Picked<T>(ComboBox box) => (T)((Choice)box.SelectedItem).Value!;
+
+    // ---- sound ---------------------------------------------------------------------------------
+
+    private void LoadSound()
+    {
+        var engine = Settings.Engine;
+        var devices = new List<Choice> { new("系统默认设备（共享）", (OutputKind.WasapiShared, (string?)null)) };
+        try
+        {
+            devices.AddRange(OutputFactory.ListDevices().OrderBy(d => d.Kind).Select(d => new Choice(d.Kind switch
+            {
+                OutputKind.WasapiShared => $"{d.Name}（共享）", OutputKind.WasapiExclusive => $"{d.Name}（独占）", _ => $"ASIO：{d.Name}",
+            }, (d.Kind, (string?)d.Id))));
+        }
+        catch (System.Runtime.InteropServices.COMException) { } // audio service stopped: only the default stays
+        Fill(Device, devices, (engine.Output, engine.DeviceId));
+        BitPerfect.IsChecked = engine.BitPerfect;
+        Dop.IsChecked = engine.Dop;
+        Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice($"{v} 毫秒", v)), engine.LatencyMs);
+        Fill(GainMode, [new("关闭", ReplayGainMode.Off), new("按单曲", ReplayGainMode.Track), new("按专辑", ReplayGainMode.Album)], engine.ReplayGain);
+        Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
+        Fill(Crossfade, new[] { 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v == 0 ? "关闭（无缝衔接）" : $"{v} 秒", (double)v)), engine.CrossfadeSeconds);
+        UpdateSound();
+    }
+
+    private void UpdateSound()
+    {
+        var exclusive = Picked<(OutputKind Kind, string?)>(Device).Kind != OutputKind.WasapiShared;
+        BitPerfect.IsEnabled = Dop.IsEnabled = exclusive;
+    }
+
+    private void OnSound(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var (kind, id) = Picked<(OutputKind, string?)>(Device);
+        UpdateSound();
+        _model.ApplyEngine(Settings.Engine with
+        {
+            Output = kind, DeviceId = id, BitPerfect = BitPerfect.IsChecked == true, Dop = Dop.IsChecked == true, LatencyMs = Picked<int>(Latency),
+            ReplayGain = Picked<ReplayGainMode>(GainMode), ReplayGainPreampDb = Picked<double>(GainPreamp), CrossfadeSeconds = Picked<double>(Crossfade),
+        });
+        Settings.Save();
+    }
+
+    // ---- equaliser -----------------------------------------------------------------------------
+
+    private static double ToLevel(double db) => (db + 12) / 24;
+    private static double ToDb(double level) => Math.Round((level * 24 - 12) * 2) / 2; // half-decibel steps
+
+    private void LoadEq()
+    {
+        EqOn.IsChecked = Settings.EqEnabled;
+        AddFader("前级", Settings.EqPreamp);
+        for (var i = 0; i < Equalizer.Frequencies.Length; i++)
+        {
+            var f = Equalizer.Frequencies[i];
+            AddFader(f >= 1000 ? $"{f / 1000:0}k" : $"{f:0}", Settings.EqGains[i]);
+        }
+        var file = Path.Combine(AppContext.BaseDirectory, "shared", "eq-presets.json");
+        var presets = JsonSerializer.Deserialize<EqPresetFile[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        EqPreset.ItemsSource = presets.Select(p => new Choice(p.Zh, p.Gains)).ToList();
+        EqPreset.SelectedItem = EqPreset.Items.Cast<Choice>().FirstOrDefault(c => ((double[])c.Value!).SequenceEqual(Settings.EqGains));
+    }
+
+    private void AddFader(string name, double db)
+    {
+        var fader = new DragSlider { Style = (Style)FindResource("Fader"), Value = ToLevel(db) };
+        var value = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11, Margin = new Thickness(0, 0, 0, 6), Text = $"{db:+0.#;-0.#;0}" };
+        fader.ValueChanged += (_, _) =>
+        {
+            value.Text = $"{ToDb(fader.Value):+0.#;-0.#;0}";
+            if (_loading) return;
+            EqPreset.SelectedItem = null;
+            ApplyEq();
+        };
+        fader.MouseDoubleClick += (_, _) => fader.Value = 0.5;
+        var label = new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) };
+        DockPanel.SetDock(value, Dock.Top);
+        DockPanel.SetDock(label, Dock.Bottom);
+        Faders.Children.Add(new DockPanel { Children = { value, label, fader } });
+        _faders.Add(fader);
+    }
+
+    private void OnEq(object sender, RoutedEventArgs e) => ApplyEq();
+
+    private void OnEqPreset(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || EqPreset.SelectedItem is not Choice { Value: double[] gains }) return;
+        _loading = true;
+        for (var i = 0; i < gains.Length; i++) _faders[i + 1].Value = ToLevel(gains[i]);
+        _faders[0].Value = ToLevel(-Math.Max(0, gains.Max())); // leave room for the boost
+        EqOn.IsChecked = true;
+        _loading = false;
+        ApplyEq();
+    }
+
+    private void ApplyEq()
+    {
+        Settings.EqEnabled = EqOn.IsChecked == true;
+        Settings.EqPreamp = ToDb(_faders[0].Value);
+        Settings.EqGains = [.. _faders.Skip(1).Select(f => ToDb(f.Value))];
+        _model.Player.Engine.SetEqualizer(Settings.EqEnabled, Settings.EqPreamp, Settings.EqGains);
+    }
+
+    // ---- lyrics, folders, sources, other -------------------------------------------------------
+
+    private void LoadRest()
+    {
+        Online.IsChecked = Settings.OnlineLyrics;
+        Desktop.IsChecked = Settings.DesktopLyrics;
+        DesktopLocked.IsChecked = Settings.DesktopLyricsLocked;
+        Fill(DesktopSize, new[] { 22, 28, 34, 42, 52, 64 }.Select(v => new Choice(v.ToString(), (double)v)), Settings.DesktopLyricsSize);
+        FolderList.ItemsSource = Settings.Folders.ToList();
+        ShowSources();
+        Tray.IsChecked = Settings.CloseToTray;
+        Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
+        DataPlace.Text = $"设置、曲库和缓存保存在 {Settings.DataFolder}";
+    }
+
+    private void OnLyrics(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.OnlineLyrics = Online.IsChecked == true;
+        Settings.DesktopLyricsLocked = DesktopLocked.IsChecked == true;
+        Settings.DesktopLyricsSize = Picked<double>(DesktopSize);
+        Settings.DesktopLyrics = Desktop.IsChecked == true;
+        DesktopLyrics.Update(_model);
+        Settings.Save();
+    }
+
+    private async void OnAddFolder(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { Title = "选择音乐文件夹", Multiselect = true };
+        if (dialog.ShowDialog(this) != true) return;
+        foreach (var f in dialog.FolderNames)
+            if (!Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)) Settings.Folders.Add(f);
+        await FoldersChanged();
+    }
+
+    private async void OnRemoveFolder(object sender, RoutedEventArgs e)
+    {
+        if (FolderList.SelectedItem is not string f) return;
+        Settings.Folders.Remove(f);
+        await FoldersChanged();
+    }
+
+    private async Task FoldersChanged()
+    {
+        Settings.Save();
+        FolderList.ItemsSource = Settings.Folders.ToList();
+        if (!_model.IsScanning) await _model.RescanCommand.ExecuteAsync(null);
+    }
+
+    private void ShowSources() => SourceList.ItemsSource = Settings.Sources.Select(s => new Choice($"{s.Name}（{s.Address}）", s)).ToList();
+
+    private async void OnAddSource(object sender, RoutedEventArgs e)
+    {
+        var address = SourceAddress.Text.Trim();
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { SourceStatus.Text = "地址要以 http:// 或 https:// 开头"; return; }
+        var config = new SourceConfig(Guid.NewGuid().ToString("N")[..8], SourceKindBox.SelectedIndex == 0 ? SourceKind.WebDav : SourceKind.Subsonic,
+            SourceName.Text.Trim() is { Length: > 0 } name ? name : uri.Host, address, SourceUser.Text.Trim(),
+            SourcePassword.Password.Length > 0 ? SourceConfig.Protect(SourcePassword.Password) : "");
+        AddSource.IsEnabled = false;
+        SourceStatus.Text = "正在连接…";
+        try
+        {
+            using var source = SourceFactory.Create(config, MainViewModel.CacheFolder);
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await source.TestAsync(limit.Token);
+        }
+        catch (Exception x) when (x is HttpRequestException or IOException or OperationCanceledException or JsonException or System.Xml.XmlException or UnauthorizedAccessException)
+        {
+            SourceStatus.Text = x is OperationCanceledException ? "连接超时" : x.Message;
+            return;
+        }
+        finally { AddSource.IsEnabled = true; }
+        Settings.Sources.Add(config);
+        Settings.Save();
+        _model.ReloadSources();
+        ShowSources();
+        SourceStatus.Text = "已添加，正在读取歌曲";
+        SourcePassword.Clear();
+        if (!_model.IsScanning) await _model.RescanCommand.ExecuteAsync(null);
+        SourceStatus.Text = "已添加";
+    }
+
+    private void OnRemoveSource(object sender, RoutedEventArgs e)
+    {
+        if (SourceList.SelectedItem is not Choice { Value: SourceConfig config }) return;
+        Settings.Sources.Remove(config);
+        Settings.Save();
+        _model.Library.Remove(_model.AllTracks.Where(t => t.Uri.StartsWith($"src://{config.Id}/", StringComparison.Ordinal)).Select(t => t.Uri).ToList());
+        _model.ReloadSources();
+        _model.Reload();
+        ShowSources();
+    }
+
+    private void OnOther(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.CloseToTray = Tray.IsChecked == true;
+        Settings.CacheLimitMb = Picked<long>(Cache);
+        Settings.Save();
+    }
+}
