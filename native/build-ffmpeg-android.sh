@@ -52,6 +52,8 @@ case "\$1" in
 esac
 END
   chmod +x "$mod/pkg-config"
+  # FFmpeg adds -lstdc++, which would mean libc++_shared.so. Found first, this turns it into the static one.
+  echo 'INPUT(-lc++_static -lc++abi)' > "$mod/libc++.a"
 
   build="$OP_TOOLS/build-ffmpeg/$abi"
   rm -rf "$build"; mkdir -p "$build"; cd "$build"
@@ -82,6 +84,9 @@ END
   make -j"${JOBS:-$(nproc)}" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -20 make.log; exit 1; }
   rm -rf "${OUT:?}/$abi"
   make install > install.log 2>&1
+  # Anything beyond these is not on the phone and not in the APK.
+  strange=$("$NDK_BIN/llvm-readelf.exe" -d "$OUT/$abi/lib/"*.so | grep NEEDED | grep -vE '\[lib(c|m|z|dl|log|avutil|avcodec|avformat|swresample)\.so\]' || true)
+  [ -z "$strange" ] || { echo "$abi: unexpected dependency: $strange"; exit 1; }
   ls -la "$OUT/$abi/lib/"*.so
 done
 echo "=== all done"
