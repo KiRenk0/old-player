@@ -1,0 +1,631 @@
+using System.Diagnostics;
+
+namespace OldPlayer.Core.Audio;
+
+public enum PlaybackState { Stopped, Playing, Paused }
+
+/// <summary>One thing to play. Start/End cut a CUE track out of a longer file.</summary>
+public sealed record PlayItem(
+    object Tag, Func<bool, FFmpegDecoder> Open, TimeSpan Start = default, TimeSpan? End = null, ReplayGain Gain = default);
+
+public sealed record EngineSettings
+{
+    public OutputKind Output { get; init; } = OutputKind.WasapiShared;
+    public string? DeviceId { get; init; }
+    public int LatencyMs { get; init; } = 100;
+    /// <summary>Skips EQ, limiter, ReplayGain and software volume. Only meaningful for exclusive outputs.</summary>
+    public bool BitPerfect { get; init; }
+    public bool Dop { get; init; }
+    public double CrossfadeSeconds { get; init; }
+    public ReplayGainMode ReplayGain { get; init; } = ReplayGainMode.Off;
+    public double ReplayGainPreampDb { get; init; }
+}
+
+/// <summary>
+/// Decode thread -> ring buffer -> device callback. The next item is opened early and appended to the same
+/// ring, so consecutive tracks of the same format join with no gap. Position and visuals follow what the
+/// device has actually played, not what has been decoded.
+/// </summary>
+public sealed class PlaybackEngine : IDisposable
+{
+    private sealed class Voice(PlayItem item, FFmpegDecoder decoder) : IDisposable
+    {
+        public PlayItem Item => item;
+        public FFmpegDecoder Decoder => decoder;
+        public long FramesRead;             // output frames since item start
+        public long FrameLimit = long.MaxValue;
+        public float Gain = 1;
+        public TimeSpan Length => (item.End ?? decoder.Info.Duration) - item.Start;
+
+        public int Read(Span<float> buffer)
+        {
+            var channels = decoder.OutputChannels;
+            var frames = (int)Math.Min(buffer.Length / channels, FrameLimit - FramesRead);
+            if (frames <= 0) return 0;
+            var got = decoder.Read(buffer[..(frames * channels)]);
+            FramesRead += got;
+            if (Gain != 1) for (var i = 0; i < got * channels; i++) buffer[i] *= Gain;
+            return got;
+        }
+
+        public void Dispose() => decoder.Dispose();
+    }
+
+    /// <summary>From ring frame <c>AtFrame</c> on, <c>Voice</c> is what the listener hears.</summary>
+    private sealed record Segment(long AtFrame, long ItemFrame, PlayItem Item, SourceInfo Info, TimeSpan Length);
+
+    private readonly Lock _control = new();   // serialises Play/Seek/Stop/settings
+    private readonly Lock _ringLock = new();  // guards ring indices and segments; held only briefly
+    private readonly AutoResetEvent _wake = new(false);
+    private readonly Func<PlayItem?> _next;
+
+    private EngineSettings _settings = new();
+    private IOutput? _output;
+    private Thread? _thread;
+    private volatile bool _stopThread;
+
+    private float[] _ring = [];
+    private long _written, _read;             // absolute frames
+    private readonly List<Segment> _segments = [];
+    private Segment? _audible;
+    private bool _drained;                    // decoder side finished, nothing more will be written
+    private PlayItem? _reopenWith;            // next item needs a different device format
+    private bool _endRaised;
+
+    private Equalizer? _eq;
+    private Limiter? _limiter;
+    private bool _eqEnabled;
+    private double _eqPreamp;
+    private double[] _eqGains = new double[10];
+    private float _volume = 1, _appliedVolume = 1;
+    private volatile bool _nextInvalidated;
+    private volatile bool _dspBypass;
+
+    private readonly Func<OutputRequest, FillBuffer, IOutput> _createOutput;
+
+    /// <param name="createOutput">Tests pass a stand-in for the sound card.</param>
+    public PlaybackEngine(Func<PlayItem?> next, Func<OutputRequest, FillBuffer, IOutput>? createOutput = null) =>
+        (_next, _createOutput) = (next, createOutput ?? OutputFactory.Create);
+
+    public AudioTap Tap { get; } = new();
+    public PlaybackState State { get; private set; }
+    public string OutputDescription { get; private set; } = "";
+    public SourceInfo? CurrentInfo => _audible?.Info;
+
+    /// <summary>Raised on a worker thread when the listener starts hearing a different item.</summary>
+    public event Action<PlayItem, SourceInfo>? ItemStarted;
+    public event Action<PlaybackState>? StateChanged;
+    /// <summary>The queue ran out and everything has been heard.</summary>
+    public event Action? Finished;
+    public event Action<PlayItem?, Exception>? Failed;
+
+    public float Volume
+    {
+        get => _volume;
+        set => _volume = Math.Clamp(value, 0, 1);
+    }
+
+    public void SetEqualizer(bool enabled, double preampDb, IReadOnlyList<double> gains)
+    {
+        (_eqEnabled, _eqPreamp, _eqGains) = (enabled, preampDb, gains.ToArray());
+        _eq?.Set(enabled, preampDb, _eqGains);
+    }
+
+    public void Apply(EngineSettings settings)
+    {
+        lock (_control)
+        {
+            var old = _settings;
+            _settings = settings;
+            var reopen = old with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0 }
+                         != settings with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0 };
+            if (!reopen || _audible is not { } current || State == PlaybackState.Stopped) return;
+            var (at, wasPaused) = (Position, State == PlaybackState.Paused);
+            StartLocked(current.Item, at, wasPaused);
+        }
+    }
+
+    public TimeSpan Position
+    {
+        get
+        {
+            lock (_ringLock)
+            {
+                if (_audible is not { } s || _output is not { } o) return TimeSpan.Zero;
+                var frame = Math.Max(0, HeardFrame(o) - s.AtFrame) + s.ItemFrame;
+                return TimeSpan.FromSeconds(frame / (double)o.SampleRate);
+            }
+        }
+    }
+
+    public TimeSpan Duration => _audible?.Length ?? TimeSpan.Zero;
+
+    private long HeardFrame(IOutput o) => Math.Max(0, _read - o.LatencyFrames);
+
+    public void Play(PlayItem item, TimeSpan from = default)
+    {
+        lock (_control) StartLocked(item, from, false);
+    }
+
+    public void Pause()
+    {
+        lock (_control)
+        {
+            if (State != PlaybackState.Playing) return;
+            _output?.Pause();
+            SetState(PlaybackState.Paused);
+        }
+    }
+
+    public void Resume()
+    {
+        lock (_control)
+        {
+            if (State != PlaybackState.Paused) return;
+            _output?.Play();
+            SetState(PlaybackState.Playing);
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_control)
+        {
+            Teardown();
+            CloseOutput();
+            lock (_ringLock) _audible = null;
+            SetState(PlaybackState.Stopped);
+        }
+    }
+
+    public void Seek(TimeSpan position)
+    {
+        lock (_control)
+        {
+            if (_audible is not { } s) return;
+            var max = s.Length > TimeSpan.Zero ? s.Length : position;
+            StartLocked(s.Item, position < TimeSpan.Zero ? TimeSpan.Zero : position > max ? max : position,
+                State == PlaybackState.Paused);
+        }
+    }
+
+    /// <summary>Call after the queue changes so an already opened next item is thrown away.</summary>
+    public void InvalidateNext()
+    {
+        _nextInvalidated = true;
+        _wake.Set();
+    }
+
+    private void StartLocked(PlayItem item, TimeSpan from, bool paused)
+    {
+        Teardown();
+        Voice? voice = null;
+        try
+        {
+            voice = OpenVoice(item);
+            EnsureOutput(voice.Decoder);
+            Prepare(voice, from);
+
+            lock (_ringLock)
+            {
+                var rate = _output!.SampleRate;
+                _ring = new float[rate * _output.Channels]; // one second
+                _written = _read = 0;
+                _drained = _endRaised = false;
+                _reopenWith = null;
+                _segments.Clear();
+                var changed = _audible is null || !ReferenceEquals(_audible.Item, item);
+                _audible = new Segment(0, (long)(from.TotalSeconds * rate), item, voice.Decoder.Info, voice.Length);
+                if (changed) ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(item, voice.Decoder.Info));
+            }
+            Tap.Reset(_output.SampleRate, _output.Channels);
+            _stopThread = false;
+            _nextInvalidated = false;
+            var first = voice;
+            _thread = new Thread(() => DecodeLoop(first))
+            {
+                IsBackground = true, Name = "decode", Priority = ThreadPriority.AboveNormal,
+            };
+            _thread.Start();
+            voice = null; // now owned by the thread
+
+            if (paused) SetState(PlaybackState.Paused);
+            else
+            {
+                _output.Play();
+                SetState(PlaybackState.Playing);
+            }
+        }
+        catch (Exception e)
+        {
+            voice?.Dispose();
+            Teardown();
+            CloseOutput();
+            lock (_ringLock) _audible = null;
+            SetState(PlaybackState.Stopped);
+            ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
+        }
+    }
+
+    private Voice OpenVoice(PlayItem item)
+    {
+        var dop = _settings is { Dop: true, BitPerfect: true } && _settings.Output != OutputKind.WasapiShared;
+        return new Voice(item, item.Open(dop));
+    }
+
+    private void EnsureOutput(FFmpegDecoder decoder)
+    {
+        var wanted = new OutputRequest(_settings.Output, _settings.DeviceId, _settings.LatencyMs,
+            decoder.OutputRate, decoder.OutputChannels, decoder.Info.BitDepth, decoder.IsDop);
+        if (_output != null && _output.Satisfies(wanted)) return;
+        CloseOutput();
+        _output = _createOutput(wanted, FillDevice);
+        _output.Broken += OnOutputBroken;
+        OutputDescription = _output.Description;
+        _eq = new Equalizer(_output.SampleRate, _output.Channels);
+        _eq.Set(_eqEnabled, _eqPreamp, _eqGains);
+        _limiter = new Limiter(_output.SampleRate, _output.Channels);
+        _dspBypass = _settings.BitPerfect && _settings.Output != OutputKind.WasapiShared;
+    }
+
+    private void Prepare(Voice voice, TimeSpan from)
+    {
+        var rate = _output!.SampleRate;
+        voice.Decoder.ConfigureOutput(rate, _output.Channels);
+        var start = voice.Item.Start + from;
+        if (start > TimeSpan.Zero) voice.Decoder.Seek(start);
+        if (voice.Item.End is { } end) voice.FrameLimit = (long)Math.Round((end - voice.Item.Start).TotalSeconds * rate);
+        voice.FramesRead = (long)(from.TotalSeconds * rate);
+        voice.Gain = _dspBypass ? 1 : voice.Item.Gain.LinearGain(_settings.ReplayGain, _settings.ReplayGainPreampDb);
+    }
+
+    // ---- decode thread -------------------------------------------------------------------------
+
+    private void DecodeLoop(Voice current)
+    {
+        Voice? next = null;
+        PlayItem? failing = current.Item;
+        var channels = _output!.Channels;
+        var rate = _output.SampleRate;
+        var block = new float[2048 * channels];
+        var mix = new float[block.Length];
+        var nextAsked = false;
+        long fadeTotal = 0, fadeDone = 0;     // non-zero while crossfading into `next`
+        try
+        {
+            while (!_stopThread)
+            {
+                if (_nextInvalidated && fadeTotal == 0)
+                {
+                    _nextInvalidated = false;
+                    next?.Dispose();
+                    next = null;
+                    nextAsked = false;
+                }
+
+                if (!HasRoom(block.Length / channels)) { _wake.WaitOne(20); continue; }
+
+                var remaining = current.Length > TimeSpan.Zero
+                    ? (long)(current.Length.TotalSeconds * rate) - current.FramesRead : long.MaxValue;
+                var fade = _dspBypass ? 0 : (long)(_settings.CrossfadeSeconds * rate);
+
+                if (!nextAsked && remaining < Math.Max(fade, 0) + rate * 5L)
+                {
+                    nextAsked = true;
+                    next = OpenNext(ref failing);
+                    failing = current.Item;
+                }
+
+                if (fadeTotal == 0 && fade > 0 && next != null && remaining <= fade && Compatible(next))
+                {
+                    fadeTotal = Math.Max(1, Math.Min(fade, remaining));
+                    fadeDone = 0;
+                    AddSegment(next, 0);
+                }
+
+                var frames = current.Read(block);
+                if (fadeTotal > 0)
+                {
+                    // Keep reading the new track even if the old one ended slightly early.
+                    var count = frames > 0 ? frames : (int)Math.Min(block.Length / channels, fadeTotal - fadeDone);
+                    if (frames == 0) Array.Clear(block);
+                    var got = count > 0 ? next!.Read(mix.AsSpan(0, count * channels)) : 0;
+                    for (var f = 0; f < count; f++)
+                    {
+                        var t = Math.Min(1.0, (fadeDone + f) / (double)fadeTotal) * Math.PI / 2;
+                        float down = (float)Math.Cos(t), up = (float)Math.Sin(t);
+                        for (var c = 0; c < channels; c++)
+                        {
+                            var i = f * channels + c;
+                            block[i] = block[i] * down + (f < got ? mix[i] * up : 0);
+                        }
+                    }
+                    fadeDone += count;
+                    if (count > 0) Write(block.AsSpan(0, count * channels));
+                    if (fadeDone < fadeTotal && count > 0) continue;
+                    current.Dispose();
+                    (current, next) = (next!, null);
+                    fadeTotal = 0;
+                    nextAsked = false;
+                    failing = current.Item;
+                    continue;
+                }
+
+                if (frames > 0)
+                {
+                    Write(block.AsSpan(0, frames * channels));
+                    continue;
+                }
+
+                // End of this item.
+                if (!nextAsked) next = OpenNext(ref failing);
+                if (next is null) break;
+                if (!Compatible(next))
+                {
+                    lock (_ringLock) _reopenWith = next.Item;
+                    break;
+                }
+                AddSegment(next, 0);
+                current.Dispose();
+                (current, next) = (next, null);
+                nextAsked = false;
+                failing = current.Item;
+            }
+        }
+        catch (Exception e)
+        {
+            var item = failing;
+            ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
+        }
+        finally
+        {
+            current.Dispose();
+            next?.Dispose();
+            lock (_ringLock) _drained = true;
+        }
+    }
+
+    /// <summary>Skips items that will not open, reporting each one, so a bad file never stops the queue.</summary>
+    private Voice? OpenNext(ref PlayItem? failing)
+    {
+        for (var attempts = 0; attempts < 50 && !_stopThread; attempts++)
+        {
+            var item = _next();
+            if (item is null) return null;
+            failing = item;
+            try
+            {
+                var voice = OpenVoice(item);
+                if (Compatible(voice)) Prepare(voice, TimeSpan.Zero);
+                return voice;
+            }
+            catch (Exception e)
+            {
+                ThreadPool.QueueUserWorkItem(_ => Failed?.Invoke(item, e));
+            }
+        }
+        return null;
+    }
+
+    private bool Compatible(Voice v) => _output!.Satisfies(new OutputRequest(_settings.Output, _settings.DeviceId,
+        _settings.LatencyMs, v.Decoder.IsDop || _output.FollowsSource ? NativeRate(v.Decoder) : _output.SampleRate,
+        _output.FollowsSource ? v.Decoder.Info.Channels : _output.Channels, v.Decoder.Info.BitDepth, v.Decoder.IsDop));
+
+    private static int NativeRate(FFmpegDecoder d) =>
+        d.IsDop ? d.OutputRate : d.Info.IsDsd ? 176400 : d.Info.SampleRate;
+
+    private void AddSegment(Voice voice, long itemFrame)
+    {
+        lock (_ringLock)
+            _segments.Add(new Segment(_written, itemFrame, voice.Item, voice.Decoder.Info, voice.Length));
+    }
+
+    private bool HasRoom(int frames)
+    {
+        lock (_ringLock) return _written - _read + frames <= _ring.Length / _output!.Channels;
+    }
+
+    private void Write(ReadOnlySpan<float> samples)
+    {
+        lock (_ringLock)
+        {
+            var channels = _output!.Channels;
+            var at = (int)(_written * channels % _ring.Length);
+            var head = Math.Min(samples.Length, _ring.Length - at);
+            samples[..head].CopyTo(_ring.AsSpan(at));
+            samples[head..].CopyTo(_ring);
+            _written += samples.Length / channels;
+        }
+    }
+
+    // ---- device callback -----------------------------------------------------------------------
+
+    /// <summary>Always fills the whole buffer; silence when starved so the device keeps running.</summary>
+    private void FillDevice(Span<float> buffer)
+    {
+        int frames;
+        var channels = _output?.Channels ?? 2;
+        lock (_ringLock)
+        {
+            frames = (int)Math.Min(buffer.Length / channels, _written - _read);
+            if (frames > 0)
+            {
+                var at = (int)(_read * channels % _ring.Length);
+                var count = frames * channels;
+                var head = Math.Min(count, _ring.Length - at);
+                _ring.AsSpan(at, head).CopyTo(buffer);
+                _ring.AsSpan(0, count - head).CopyTo(buffer[head..]);
+                _read += frames;
+            }
+        }
+        buffer[(frames * channels)..].Clear();
+        _wake.Set();
+
+        if (!_dspBypass && frames > 0)
+        {
+            var audio = buffer[..(frames * channels)];
+            _eq?.Process(audio);
+            // Ramp volume across the block so slider moves do not click. The curve matches perceived loudness.
+            var target = _volume * _volume;
+            var step = (target - _appliedVolume) / frames;
+            for (var f = 0; f < frames; f++)
+            {
+                _appliedVolume += step;
+                for (var c = 0; c < channels; c++) audio[f * channels + c] *= _appliedVolume;
+            }
+            _appliedVolume = target;
+            _limiter?.Process(audio);
+        }
+        if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(buffer[..(frames * channels)]);
+        CheckProgress();
+    }
+
+    private void CheckProgress()
+    {
+        Segment? started = null;
+        var finished = false;
+        PlayItem? reopen = null;
+        lock (_ringLock)
+        {
+            if (_output is not { } o) return;
+            var heard = HeardFrame(o);
+            while (_segments.Count > 0 && _segments[0].AtFrame <= heard)
+            {
+                _audible = started = _segments[0];
+                _segments.RemoveAt(0);
+            }
+            if (_drained && !_endRaised && _read >= _written)
+            {
+                _endRaised = finished = true;
+                reopen = _reopenWith;
+            }
+        }
+        if (started != null)
+        {
+            var s = started;
+            ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(s.Item, s.Info));
+        }
+        if (!finished) return;
+        var latency = _output is { } output ? output.LatencyFrames * 1000 / output.SampleRate : 0;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay((int)latency + 20); // let the device play out what it holds
+            if (reopen != null) Play(reopen);
+            else
+            {
+                Stop();
+                Finished?.Invoke();
+            }
+        });
+    }
+
+    /// <summary>Copies the audio being heard right now for the visualiser.</summary>
+    public bool SnapshotAudible(Span<float> left, Span<float> right)
+    {
+        var o = _output;
+        return o != null && State == PlaybackState.Playing && Tap.Snapshot(o.LatencyFrames, left, right);
+    }
+
+    // ---- lifecycle -----------------------------------------------------------------------------
+
+    private void OnOutputBroken(Exception e)
+    {
+        // Typically the device was unplugged. Report it off the audio thread.
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            var item = _audible?.Item;
+            Stop();
+            Failed?.Invoke(item, e);
+        });
+    }
+
+    private void Teardown()
+    {
+        _output?.Pause();
+        _stopThread = true;
+        _wake.Set();
+        if (_thread is { } t && t != Thread.CurrentThread) t.Join();
+        _thread = null;
+        _output?.Flush();
+    }
+
+    private void CloseOutput()
+    {
+        if (_output is null) return;
+        _output.Broken -= OnOutputBroken;
+        _output.Dispose();
+        _output = null;
+        OutputDescription = "";
+    }
+
+    private void SetState(PlaybackState state)
+    {
+        if (State == state) return;
+        State = state;
+        ThreadPool.QueueUserWorkItem(_ => StateChanged?.Invoke(state));
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        _wake.Dispose();
+    }
+}
+
+/// <summary>Remembers the last couple of seconds sent to the device so visuals can look back by its latency.</summary>
+public sealed class AudioTap
+{
+    private readonly Lock _lock = new();
+    private float[] _data = new float[2];
+    private int _channels = 1;
+    private long _frames;
+    private long _lastWrite;
+
+    public int SampleRate { get; private set; } = 44100;
+
+    public void Reset(int sampleRate, int channels)
+    {
+        lock (_lock)
+        {
+            SampleRate = sampleRate;
+            _channels = channels;
+            _data = new float[sampleRate * 2 * channels];
+            _frames = 0;
+        }
+    }
+
+    public void Write(ReadOnlySpan<float> samples)
+    {
+        lock (_lock)
+        {
+            if (samples.Length > _data.Length) samples = samples[^_data.Length..];
+            var at = (int)(_frames * _channels % _data.Length);
+            var head = Math.Min(samples.Length, _data.Length - at);
+            samples[..head].CopyTo(_data.AsSpan(at));
+            samples[head..].CopyTo(_data);
+            _frames += samples.Length / _channels;
+            _lastWrite = Stopwatch.GetTimestamp();
+        }
+    }
+
+    public bool Snapshot(long latencyFrames, Span<float> left, Span<float> right)
+    {
+        lock (_lock)
+        {
+            // The device pulls in blocks; the clock fills in between them so motion stays smooth.
+            var since = (long)(Stopwatch.GetElapsedTime(_lastWrite).TotalSeconds * SampleRate);
+            var end = _frames - Math.Max(0, latencyFrames - since);
+            var start = end - left.Length;
+            var capacity = _data.Length / _channels;
+            if (start < Math.Max(0, _frames - capacity)) return false;
+            var r = _channels > 1 ? 1 : 0;
+            for (var i = 0; i < left.Length; i++)
+            {
+                var at = (int)((start + i) % capacity) * _channels;
+                left[i] = _data[at];
+                right[i] = _data[at + r];
+            }
+            return true;
+        }
+    }
+}

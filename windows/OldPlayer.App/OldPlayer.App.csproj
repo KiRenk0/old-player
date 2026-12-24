@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>OldPlayer</AssemblyName>
+    <RootNamespace>OldPlayer.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.1.0</Version>
+    <!-- System.Windows.Forms is only used for the tray icon; its global usings clash with WPF. -->
+    <DisableWinFormsImplicitUsings>true</DisableWinFormsImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <ProjectReference Include="..\OldPlayer.Core\OldPlayer.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\shared\**\*" Exclude="..\..\shared\*-testdata\**" LinkBase="shared" CopyToOutputDirectory="PreserveNewest" />
+    <!-- native/copy-ffmpeg.sh puts the LGPL DLLs here -->
+    <Content Include="..\ffmpeg\*" LinkBase="ffmpeg" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

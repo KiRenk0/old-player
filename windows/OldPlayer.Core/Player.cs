@@ -1,0 +1,373 @@
+using System.Diagnostics;
+using OldPlayer.Core.Audio;
+using OldPlayer.Core.Library;
+using OldPlayer.Core.Lyrics;
+using OldPlayer.Core.Sources;
+
+namespace OldPlayer.Core;
+
+public enum RepeatMode { Off, All, One }
+
+/// <summary>Identity object for one slot in the queue; the same track may appear twice.</summary>
+public sealed class QueueEntry(Track track)
+{
+    public Track Track { get; set; } = track;
+}
+
+/// <summary>Everything a skin needs: queue, transport, covers and lyrics. Events may arrive on any thread.</summary>
+public sealed class Player : IDisposable
+{
+    private readonly Lock _lock = new();
+    private readonly List<QueueEntry> _queue = [];
+    private List<QueueEntry> _order = []; // play order; equals the queue unless shuffled
+    private readonly Dictionary<string, IMediaSource> _sources = [];
+    private readonly Random _random = new();
+    private QueueEntry? _current;
+    private bool _shuffle;
+    private RepeatMode _repeat;
+    private int _failures;
+
+    private readonly Stopwatch _listening = new();
+
+    public Player(LibraryDb library)
+    {
+        Library = library;
+        Engine = new PlaybackEngine(NextItem);
+        Engine.ItemStarted += OnItemStarted;
+        Engine.StateChanged += OnStateChanged;
+        Engine.Finished += () => { RecordListening(); };
+        Engine.Failed += OnFailed;
+    }
+
+    public LibraryDb Library { get; }
+    public PlaybackEngine Engine { get; }
+    public Track? Current { get { lock (_lock) return _current?.Track; } }
+    public QueueEntry? CurrentEntry { get { lock (_lock) return _current; } }
+    public IReadOnlyList<QueueEntry> Queue { get { lock (_lock) return [.. _queue]; } }
+
+    public event Action<Track>? TrackChanged;
+    public event Action? QueueChanged;
+    public event Action<PlaybackState>? StateChanged;
+    public event Action<string>? Error;
+
+    public bool Shuffle
+    {
+        get => _shuffle;
+        set
+        {
+            lock (_lock) { _shuffle = value; Reorder(); }
+            Engine.InvalidateNext();
+            QueueChanged?.Invoke();
+        }
+    }
+
+    public RepeatMode Repeat
+    {
+        get => _repeat;
+        set { _repeat = value; Engine.InvalidateNext(); QueueChanged?.Invoke(); }
+    }
+
+    public void SetSources(IEnumerable<IMediaSource> sources)
+    {
+        lock (_lock)
+        {
+            foreach (var s in _sources.Values) s.Dispose();
+            _sources.Clear();
+            foreach (var s in sources) _sources[s.Id] = s;
+        }
+    }
+
+    public IMediaSource? SourceOf(Track t)
+    {
+        if (!t.IsNetwork) return null;
+        lock (_lock) return _sources.GetValueOrDefault(SourceUri.Parse(t.Uri).SourceId);
+    }
+
+    // ---- queue ---------------------------------------------------------------------------------
+
+    public void PlayAll(IEnumerable<Track> tracks, int startIndex = 0)
+    {
+        QueueEntry? first;
+        lock (_lock)
+        {
+            _queue.Clear();
+            _queue.AddRange(tracks.Select(t => new QueueEntry(t)));
+            first = _queue.ElementAtOrDefault(startIndex);
+            _failures = 0;
+            SetCurrent(first);
+            Reorder();
+        }
+        QueueChanged?.Invoke();
+        if (first != null) Start(first);
+    }
+
+    public void Enqueue(IEnumerable<Track> tracks, bool next)
+    {
+        lock (_lock)
+        {
+            var added = tracks.Select(t => new QueueEntry(t)).ToList();
+            _queue.InsertRange(next && _current != null ? _queue.IndexOf(_current) + 1 : _queue.Count, added);
+            if (_shuffle) _order.InsertRange(next && _current != null ? _order.IndexOf(_current) + 1 : _order.Count, added);
+            else Reorder();
+        }
+        Engine.InvalidateNext();
+        QueueChanged?.Invoke();
+    }
+
+    public void RemoveFromQueue(QueueEntry entry)
+    {
+        lock (_lock)
+        {
+            if (entry == _current) return; // the playing slot stays so "next" keeps its place
+            _queue.Remove(entry);
+            _order.Remove(entry);
+        }
+        Engine.InvalidateNext();
+        QueueChanged?.Invoke();
+    }
+
+    public void MoveInQueue(int from, int to)
+    {
+        lock (_lock)
+        {
+            if (from < 0 || from >= _queue.Count || to < 0 || to >= _queue.Count) return;
+            var e = _queue[from];
+            _queue.RemoveAt(from);
+            _queue.Insert(to, e);
+            if (!_shuffle) Reorder();
+        }
+        Engine.InvalidateNext();
+        QueueChanged?.Invoke();
+    }
+
+    /// <summary>Restores the queue from the last session without starting it.</summary>
+    public void Restore(IEnumerable<Track> tracks, int index)
+    {
+        lock (_lock)
+        {
+            _queue.Clear();
+            _queue.AddRange(tracks.Select(t => new QueueEntry(t)));
+            SetCurrent(_queue.ElementAtOrDefault(index));
+            Reorder();
+        }
+        QueueChanged?.Invoke();
+        if (Current is { } t) TrackChanged?.Invoke(t);
+    }
+
+    /// <summary>After tags change, shows the new values everywhere without interrupting playback.</summary>
+    public void RefreshTracks(IReadOnlyDictionary<long, Track> updated)
+    {
+        lock (_lock)
+            foreach (var e in _queue)
+                if (updated.TryGetValue(e.Track.Id, out var t)) e.Track = t;
+        QueueChanged?.Invoke();
+        if (Current is { } c && updated.ContainsKey(c.Id)) TrackChanged?.Invoke(c);
+    }
+
+    private void Reorder()
+    {
+        if (!_shuffle) { _order = [.. _queue]; return; }
+        _order = [.. _queue];
+        for (var i = _order.Count - 1; i > 0; i--)
+        {
+            var j = _random.Next(i + 1);
+            (_order[i], _order[j]) = (_order[j], _order[i]);
+        }
+        if (_current is null) return;
+        _order.Remove(_current);
+        _order.Insert(0, _current);
+    }
+
+    private void SetCurrent(QueueEntry? e) => _current = e;
+
+    private QueueEntry? Neighbour(int step, bool wrap)
+    {
+        if (_order.Count == 0) return null;
+        var i = _current is null ? (step > 0 ? 0 : _order.Count - 1) : _order.IndexOf(_current) + step;
+        if (i >= 0 && i < _order.Count) return _order[i];
+        return wrap ? _order[(i + _order.Count) % _order.Count] : null;
+    }
+
+    // The engine opens the following track ahead of time, and may ask again after a bad file, so remember how far it got.
+    private QueueEntry? _askedFrom, _lastOffered;
+
+    private PlayItem? NextItem()
+    {
+        lock (_lock)
+        {
+            if (_repeat == RepeatMode.One && _current != null) return ToItem(_current);
+            var from = _askedFrom == _current && _lastOffered != null && _lastOffered != _current && _order.Contains(_lastOffered)
+                ? _lastOffered : _current;
+            if (from is null) return null;
+            var i = _order.IndexOf(from) + 1;
+            if (i >= _order.Count)
+            {
+                if (_repeat != RepeatMode.All) return null;
+                i = 0;
+            }
+            (_askedFrom, _lastOffered) = (_current, _order[i]);
+            return ToItem(_order[i]);
+        }
+    }
+
+    private PlayItem ToItem(QueueEntry e)
+    {
+        var t = e.Track;
+        return new PlayItem(e, dop => OpenDecoder(t, dop), TimeSpan.FromMilliseconds(t.CueStartMs),
+            t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain);
+    }
+
+    private FFmpegDecoder OpenDecoder(Track t, bool dop)
+    {
+        if (!t.IsNetwork) return new FFmpegDecoder(t.Uri, dop);
+        var source = SourceOf(t) ?? throw new DecoderException("这首歌所在的网络曲库已被移除");
+        var path = SourceUri.Parse(t.Uri).Path;
+        return new FFmpegDecoder(source.Open(path), path, dop);
+    }
+
+    // ---- transport -----------------------------------------------------------------------------
+
+    private void Start(QueueEntry e, TimeSpan from = default)
+    {
+        RecordListening();
+        lock (_lock) { _askedFrom = _lastOffered = null; SetCurrent(e); }
+        Engine.Play(ToItem(e), from);
+    }
+
+    public void PlayEntry(QueueEntry e) => Start(e);
+
+    public void TogglePlay()
+    {
+        switch (Engine.State)
+        {
+            case PlaybackState.Playing: Engine.Pause(); break;
+            case PlaybackState.Paused: Engine.Resume(); break;
+            default:
+                QueueEntry? e;
+                lock (_lock) e = _current ?? _order.FirstOrDefault();
+                if (e != null) Start(e);
+                break;
+        }
+    }
+
+    public void Next()
+    {
+        QueueEntry? e;
+        lock (_lock) e = Neighbour(1, true);
+        if (e != null) Start(e);
+    }
+
+    /// <summary>Restarts the track first, like the iPod did, and goes back only near its beginning.</summary>
+    public void Previous()
+    {
+        if (Engine.Position.TotalSeconds > 3) { Engine.Seek(TimeSpan.Zero); return; }
+        QueueEntry? e;
+        lock (_lock) e = Neighbour(-1, true);
+        if (e != null) Start(e);
+    }
+
+    public void Stop() { RecordListening(); Engine.Stop(); }
+
+    // ---- engine events -------------------------------------------------------------------------
+
+    private Track? _listeningTo;
+
+    private void OnItemStarted(PlayItem item, SourceInfo info)
+    {
+        var e = (QueueEntry)item.Tag;
+        RecordListening();
+        lock (_lock)
+        {
+            SetCurrent(e);
+            _askedFrom = _lastOffered = null;
+            _failures = 0;
+        }
+        _listeningTo = e.Track;
+        if (Engine.State == PlaybackState.Playing) _listening.Restart(); else _listening.Reset();
+        TrackChanged?.Invoke(e.Track);
+    }
+
+    private void OnStateChanged(PlaybackState s)
+    {
+        if (s == PlaybackState.Playing) _listening.Start(); else _listening.Stop();
+        StateChanged?.Invoke(s);
+    }
+
+    private void RecordListening()
+    {
+        var track = Interlocked.Exchange(ref _listeningTo, null);
+        var ms = _listening.ElapsedMilliseconds;
+        _listening.Reset();
+        if (track is { Id: > 0 } && LibraryDb.CountsAsPlay(ms, track.DurationMs)) Library.RecordPlay(track.Id, ms);
+    }
+
+    private void OnFailed(PlayItem? item, Exception e)
+    {
+        var entry = item?.Tag as QueueEntry;
+        Error?.Invoke(entry is null ? e.Message : $"无法播放“{entry.Track.DisplayTitle}”：{e.Message}");
+        // Only decoder trouble is about this one file. A device problem would fail for every track, so stop there.
+        if (e is not DecoderException and not IOException and not HttpRequestException) return;
+        if (Engine.State != PlaybackState.Stopped) return;
+        QueueEntry? next;
+        lock (_lock)
+        {
+            if (++_failures >= Math.Min(10, _order.Count)) return;
+            next = Neighbour(1, _repeat == RepeatMode.All);
+        }
+        if (next != null) Start(next);
+    }
+
+    // ---- extras --------------------------------------------------------------------------------
+
+    public async Task<byte[]?> CoverAsync(Track t, CancellationToken cancel = default)
+    {
+        try
+        {
+            return SourceOf(t) is { } s ? await s.CoverAsync(SourceUri.Parse(t.Uri).Path, cancel)
+                : t.IsNetwork ? null : await Task.Run(() => TagService.ReadCover(t.Uri), cancel);
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>A lyric file beside the song wins over lyrics inside its tags.</summary>
+    public async Task<LyricDocument> LyricsAsync(Track t, CancellationToken cancel = default)
+    {
+        try
+        {
+            string? text;
+            if (SourceOf(t) is { } s) text = await s.LyricsAsync(SourceUri.Parse(t.Uri).Path, cancel);
+            else if (t.IsNetwork) return LyricDocument.Empty;
+            else text = await Task.Run(() => LocalLyrics(t), cancel);
+            return text is null ? LyricDocument.Empty : LyricParser.Parse(text);
+        }
+        catch (Exception e) when (e is IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException)
+        {
+            return LyricDocument.Empty;
+        }
+    }
+
+    private static string? LocalLyrics(Track t)
+    {
+        foreach (var ext in new[] { ".ttml", ".spl", ".lrc", ".srt", ".txt" })
+        {
+            var beside = Path.ChangeExtension(t.Uri, ext);
+            if (!t.IsCue && File.Exists(beside)) return TextFile.Read(beside);
+            // Tracks cut from one file look for "Title.lrc" or "Artist - Title.lrc" instead.
+            var folder = Path.GetDirectoryName(t.Uri)!;
+            foreach (var name in new[] { t.Title, $"{t.Artist} - {t.Title}" })
+            {
+                if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) continue;
+                var candidate = Path.Combine(folder, name + ext);
+                if (File.Exists(candidate)) return TextFile.Read(candidate);
+            }
+        }
+        return t.IsCue ? null : TagService.ReadLyrics(t.Uri);
+    }
+
+    public void Dispose()
+    {
+        RecordListening();
+        Engine.Dispose();
+        SetSources([]);
+    }
+}

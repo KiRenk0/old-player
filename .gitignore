@@ -1,0 +1,17 @@
+dist/
+bin/
+obj/
+build/
+.gradle/
+.kotlin/
+.cxx/
+.vs/
+.idea/
+local.properties
+*.user
+*.jks
+*.keystore
+# Fetched or built by scripts
+windows/ffmpeg/
+android/core/src/main/jniLibs/
+native/out/

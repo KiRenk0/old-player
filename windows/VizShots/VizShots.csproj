@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Developer tool: renders every preset against a real song off-screen and saves contact sheets. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenTK" Version="4.9.4" />
+    <Compile Include="..\OldPlayer.App\Visuals\VizRenderer.cs" />
+    <ProjectReference Include="..\OldPlayer.Core\OldPlayer.Core.csproj" />
+  </ItemGroup>
+</Project>

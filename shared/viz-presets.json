@@ -1,0 +1,125 @@
+{
+  "_doc": "Read by both apps. kind: feedback = warp + ribbons + present, bars = direct, mist = mist + present. Vector order matches the uniform comments in shaders/.",
+  "presets": [
+    {
+      "id": "alchemy", "group": "炼金术", "name": "随机", "kind": "feedback", "morph": ["alchemy-star", "alchemy-bloom", "alchemy-orbit", "alchemy-web"]
+    },
+    {
+      "id": "alchemy-star", "group": "炼金术", "name": "星芒", "kind": "feedback",
+      "warpA": [1.018, 0.006, 0.010, 0], "warpB": [0, 1, 0, 1], "fade": [0.968, 0.012, 0.12, 0.0015], "drift": [0, 0],
+      "look": [1.55, 0.35, 0.5, 0], "max": true,
+      "palette": ["#ff2d6f", "#ffb300", "#19d3ff", "#8a3cff"],
+      "lines": [
+        { "a": [3, 8, 0.55, 0.16], "b": [0.0075, 0.35, 0, 0], "ink": [0.05, 0.35, 0.95, 0.8] },
+        { "a": [1, 1, 0.22, 0.10], "b": [0.0050, -0.2, 0, 0], "ink": [0.09, 1.0, 0.8, 0.5] }
+      ]
+    },
+    {
+      "id": "alchemy-bloom", "group": "炼金术", "name": "花火", "kind": "feedback",
+      "warpA": [1.012, -0.009, -0.020, 6], "warpB": [0, 1, 0.0012, 22], "fade": [0.974, 0.016, 0.10, 0.0015], "drift": [0, 0],
+      "look": [1.5, 0.35, 0.5, 0], "max": true,
+      "palette": ["#00e5a8", "#1e7bff", "#e83cff", "#ffe14a"],
+      "lines": [
+        { "a": [5, 1, 0.26, 0.30], "b": [0.0060, 0.25, 5, 0], "ink": [0.06, 1.0, 0.9, 0.6] },
+        { "a": [5, 1, 0.16, 0.15], "b": [0.0045, -0.4, 3, 1], "ink": [0.08, 1.0, 0.8, 0.6] }
+      ]
+    },
+    {
+      "id": "alchemy-orbit", "group": "炼金术", "name": "轨道", "kind": "feedback",
+      "warpA": [1.022, 0.014, 0, 0], "warpB": [0.0006, 5, 0, 1], "fade": [0.962, 0.020, 0.08, 0.0015], "drift": [0, 0],
+      "look": [1.55, 0.4, 0.5, 0], "max": true,
+      "palette": ["#ff6a00", "#ff0055", "#5b2bff", "#00d0ff"],
+      "lines": [
+        { "a": [2, 4, 0.34, 0.24], "b": [0.0060, 0.3, 0, 0], "ink": [0.07, 0.5, 0.9, 0.7] }
+      ]
+    },
+    {
+      "id": "alchemy-web", "group": "炼金术", "name": "蛛网", "kind": "feedback",
+      "warpA": [0.988, 0.004, 0.030, 10], "warpB": [0, 1, 0, 1], "fade": [0.970, -0.014, 0.08, 0.0015], "drift": [0, 0],
+      "look": [1.5, 0.3, 0.4, 0], "max": true,
+      "palette": ["#b6ff3c", "#00c2a8", "#2a5bff", "#ff4fa3"],
+      "lines": [
+        { "a": [1, 1, 0.30, 0.42], "b": [0.0050, 0.1, 0, 0], "ink": [0.05, 2.0, 0.85, 0.6] },
+        { "a": [3, 5, 0.40, 0.30], "b": [0.0050, -0.25, 0, 0], "ink": [0.08, 0.4, 0.8, 0.8] }
+      ]
+    },
+    {
+      "id": "scope", "group": "条形与波浪", "name": "波形", "kind": "feedback",
+      "warpA": [1, 0, 0, 0], "warpB": [0, 1, 0, 1], "fade": [0.72, 0, 0, 0.004], "drift": [0, 0],
+      "look": [1.5, 0.45, 0.15, 0], "max": true,
+      "palette": ["#3cff5a", "#3cff5a", "#7dff8f", "#3cff5a"],
+      "lines": [{ "a": [0, 1, 0.42, 0], "b": [0.0055, 0, 0, 0], "ink": [0, 0, 1.0, 0] }]
+    },
+    {
+      "id": "scope-stereo", "group": "条形与波浪", "name": "双声道波形", "kind": "feedback",
+      "warpA": [1, 0, 0, 0], "warpB": [0, 1, 0, 1], "fade": [0.80, 0, 0, 0.004], "drift": [0, 0],
+      "look": [1.5, 0.45, 0.15, 0], "max": true,
+      "palette": ["#4db8ff", "#8fd6ff", "#4db8ff", "#2f7dff"],
+      "lines": [{ "a": [0, 2, 0.24, 0.22], "b": [0.0050, 0, 0, 0], "ink": [0, 0, 1.0, 0] }]
+    },
+    {
+      "id": "bars", "group": "条形与波浪", "name": "条形", "kind": "bars",
+      "bars": [64, 0.28, 0, 0.0], "palette": ["#0b7a1f", "#3ee04a", "#d8ff5a", "#c9ffd0"]
+    },
+    {
+      "id": "bars-aero", "group": "条形与波浪", "name": "玻璃条形", "kind": "bars",
+      "bars": [48, 0.30, 0, 0.26], "palette": ["#0a4fa8", "#35a7ff", "#c8f0ff", "#ffffff"]
+    },
+    {
+      "id": "bars-led", "group": "条形与波浪", "name": "灯柱", "kind": "bars",
+      "bars": [32, 0.22, 28, 0.0], "palette": ["#12c43a", "#f2d21b", "#ff3524", "#ffffff"]
+    },
+    {
+      "id": "ocean-mist", "group": "条形与波浪", "name": "海雾", "kind": "mist",
+      "bars": [96, 0.10, 0.0065, 0.00045], "fade": [0.978, 0, 2.2, 0.0018], "look": [1.45, 0.25, 0.25, 0],
+      "palette": ["#06305e", "#1b86c8", "#c4f4ff", "#2aa0ff"]
+    },
+    {
+      "id": "fire-storm", "group": "条形与波浪", "name": "火焰风暴", "kind": "mist",
+      "bars": [96, 0.10, 0.0090, 0.00080], "fade": [0.970, 0, 2.0, 0.0022], "look": [1.6, 0.25, 0.25, 0],
+      "palette": ["#7a0c00", "#ff5a00", "#ffe27a", "#ff3000"]
+    },
+    {
+      "id": "ambience-swirl", "group": "环境", "name": "漩涡", "kind": "feedback",
+      "warpA": [1.006, 0.022, -0.055, 0], "warpB": [0.0007, 4, 0, 1], "fade": [0.982, 0.004, 0.30, 0.0012], "drift": [0, 0],
+      "look": [1.5, 0.3, 0.6, 0], "max": true,
+      "palette": ["#0037ff", "#00c8ff", "#7a2cff", "#e8f6ff"],
+      "lines": [{ "a": [4, 2, 0.30, 0.50], "b": [0.0080, 0.5, 1, 0], "ink": [0.04, 0.8, 0.75, 0.6] }]
+    },
+    {
+      "id": "ambience-water", "group": "环境", "name": "水", "kind": "feedback",
+      "warpA": [1.003, 0, 0, 0], "warpB": [0.0016, 7, 0.0022, 34], "fade": [0.984, 0.002, 0.35, 0.0012], "drift": [0, 0],
+      "look": [1.45, 0.3, 0.5, 0], "max": true,
+      "palette": ["#003a6b", "#0095c8", "#6ff3ff", "#004fd6"],
+      "lines": [{ "a": [6, 3, 0.20, 0.16], "b": [0.0110, 0, 0, 0], "ink": [0.03, 0.5, 0.65, 0.6] }]
+    },
+    {
+      "id": "ambience-warp", "group": "环境", "name": "曲速", "kind": "feedback",
+      "warpA": [1.035, 0.003, 0, 0], "warpB": [0, 1, 0, 1], "fade": [0.966, 0.006, 0.20, 0.0012], "drift": [0, 0],
+      "look": [1.5, 0.35, 0.6, 0], "max": true,
+      "palette": ["#ff8a00", "#ff2f92", "#7b2cff", "#ffd84a"],
+      "lines": [{ "a": [1, 1, 0.20, 0.13], "b": [0.0070, 0.2, 0, 0], "ink": [0.05, 1.0, 0.85, 0.6] }]
+    },
+    {
+      "id": "ambience-ribbon", "group": "环境", "name": "丝带", "kind": "feedback",
+      "warpA": [1.002, 0, 0, 0], "warpB": [0.0009, 3, 0, 1], "fade": [0.978, 0.005, 0.15, 0.0012], "drift": [0, 0.0028],
+      "look": [1.5, 0.3, 0.5, 0], "max": true,
+      "palette": ["#ff3d7f", "#ff9f1c", "#2ec4b6", "#5a4bff"],
+      "lines": [{ "a": [6, 2, 0.24, 0.20], "b": [0.0060, 0, 0, 0], "ink": [0.05, 0.8, 0.8, 0.6] }]
+    },
+    {
+      "id": "battery-dance", "group": "电池", "name": "电光", "kind": "feedback",
+      "warpA": [1.014, 0.004, 0.045, 0], "warpB": [0.0012, 9, 0.0010, 18], "fade": [0.976, 0, 0.45, 0.0012], "drift": [0, 0],
+      "look": [1.4, 0.3, 0.5, 0.85], "max": true,
+      "palette": ["#050018", "#3a00a8", "#00b7ff", "#f4ffb0"],
+      "lines": [{ "a": [2, 3, 0.42, 0.30], "b": [0.0090, 0.45, 0, 0], "ink": [0.1, 0.5, 0.9, 0.6] }]
+    },
+    {
+      "id": "battery-ember", "group": "电池", "name": "余烬", "kind": "feedback",
+      "warpA": [0.994, -0.010, 0.020, 4], "warpB": [0.0018, 6, 0, 1], "fade": [0.980, 0, 0.45, 0.0012], "drift": [0, 0],
+      "look": [1.4, 0.3, 0.5, 0.85], "max": true,
+      "palette": ["#0a0000", "#a01000", "#ff8a00", "#fff3c0"],
+      "lines": [{ "a": [5, 1, 0.30, 0.38], "b": [0.0090, 0.2, 7, 0], "ink": [0.1, 1.0, 0.9, 0.6] }]
+    }
+  ]
+}
