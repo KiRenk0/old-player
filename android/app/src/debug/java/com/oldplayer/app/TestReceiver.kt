@@ -81,6 +81,7 @@ class TestReceiver : BroadcastReceiver() {
             "viz" -> screen(music) { show(book.presets.first { it.id == arg }) }
             "turn" -> TestScreen.now?.let { a -> a.runOnUiThread { a.requestedOrientation = arg.toInt() } } // 0 landscape, 1 portrait
             "update" -> screen(music) { updater.tap() }
+            "install" -> Ui.of(music.context).updater.install(File(music.context.cacheDir, "update/$arg"))
             "lang" -> screen(music) { speak(arg) }
             "window" -> screen(music) {
                 windows.clear()

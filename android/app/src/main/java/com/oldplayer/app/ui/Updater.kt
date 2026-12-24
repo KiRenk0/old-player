@@ -64,7 +64,7 @@ class Updater(private val ui: Ui) {
         status = t("等待确认安装", "Waiting for your consent")
     }
 
-    private fun install(file: File) {
+    internal fun install(file: File) {
         val installer = ui.context.packageManager.packageInstaller
         installer.mySessions.forEach { try { installer.abandonSession(it.sessionId) } catch (_: SecurityException) { } }
         val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(ui.context.packageName); setSize(file.length()) })
