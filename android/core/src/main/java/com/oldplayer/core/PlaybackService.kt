@@ -1,0 +1,116 @@
+package com.oldplayer.core
+
+import android.app.PendingIntent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player.*
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.oldplayer.core.audio.PlaybackState
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.io.ByteArrayOutputStream
+
+/** Notification, lock screen, headset buttons, watches and cars all talk to this. */
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+
+    @OptIn(UnstableApi::class)
+    override fun onCreate() {
+        super.onCreate()
+        val open = packageManager.getLaunchIntentForPackage(packageName)!!
+        session = MediaSession.Builder(this, SessionPlayer(Music.of(this)))
+            .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        session?.run { player.release(); release() }
+        session = null
+        super.onDestroy()
+    }
+}
+
+/** Shows the real player to Media3. The playlist it reports is only the previous, current and next song. */
+@OptIn(UnstableApi::class)
+private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.getMainLooper()) {
+    private val player = music.player
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var cover: Pair<Long, ByteArray>? = null
+
+    init {
+        scope.launch { merge(player.state, player.current, player.playing, player.queue, player.shuffle, player.repeat, player.seeks).collect { invalidateState() } }
+        scope.launch {
+            player.current.collectLatest { e ->
+                val data = e?.let { withContext(Dispatchers.IO) { music.files.cover(it.track.uri)?.let(::shrink) } }
+                cover = if (data != null) e.key to data else null
+                invalidateState()
+            }
+        }
+    }
+
+    /** Covers travel to other processes, which only take small ones. */
+    private fun shrink(data: ByteArray): ByteArray? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        if (o.outWidth <= 0) return null
+        o.inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, minOf(o.outWidth, o.outHeight) / 512)))
+        o.inJustDecodeBounds = false
+        val image = BitmapFactory.decodeByteArray(data, 0, data.size, o) ?: return null
+        return ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+    }
+
+    private fun data(e: QueueEntry): MediaItemData {
+        val t = e.track
+        val about = MediaMetadata.Builder().setTitle(t.displayTitle).setArtist(t.displayArtist).setAlbumTitle(t.displayAlbum).setIsPlayable(true).setIsBrowsable(false)
+        cover?.let { (key, data) -> if (key == e.key) about.setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        return MediaItemData.Builder(e.key).setMediaItem(MediaItem.Builder().setMediaId(t.id.toString()).setMediaMetadata(about.build()).build())
+            .setDurationUs(if (t.durationMs > 0) t.durationMs * 1000 else C.TIME_UNSET).setIsSeekable(true).build()
+    }
+
+    override fun getState(): State {
+        val now = player.current.value
+        val state = player.state.value
+        val b = State.Builder().setAvailableCommands(COMMANDS)
+            .setPlayWhenReady(state == PlaybackState.Playing, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setShuffleModeEnabled(player.shuffle.value)
+            .setRepeatMode(when (player.repeat.value) { RepeatMode.Off -> REPEAT_MODE_OFF; RepeatMode.All -> REPEAT_MODE_ALL; RepeatMode.One -> REPEAT_MODE_ONE })
+        if (now == null) return b.setPlaybackState(STATE_IDLE).build()
+        val around = listOfNotNull(player.neighbour(-1, true), now, player.neighbour(1, true)).distinct()
+        return b.setPlaylist(around.map(::data)).setCurrentMediaItemIndex(around.indexOf(now)).setPlaybackState(STATE_READY)
+            .setContentPositionMs { (player.engine.position * 1000).toLong() }.build()
+    }
+
+    private fun did(act: () -> Unit): ListenableFuture<*> { act(); return Futures.immediateVoidFuture() }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = did { if (playWhenReady) player.play() else player.pause() }
+    override fun handleStop() = did { player.stop() }
+    override fun handlePrepare() = did { }
+    override fun handleRelease() = did { scope.cancel() }
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean) = did { player.setShuffle(shuffleModeEnabled) }
+    override fun handleSetRepeatMode(repeatMode: Int) = did { player.setRepeat(when (repeatMode) { REPEAT_MODE_ONE -> RepeatMode.One; REPEAT_MODE_ALL -> RepeatMode.All; else -> RepeatMode.Off }) }
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int) = did {
+        when (seekCommand) {
+            COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> player.next()
+            COMMAND_SEEK_TO_PREVIOUS -> player.previous()
+            COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> player.neighbour(-1, true)?.let { player.playEntry(it) }
+            else -> if (positionMs != C.TIME_UNSET) player.seek(positionMs / 1000.0)
+        }
+    }
+
+    private companion object {
+        val COMMANDS: Commands = Commands.Builder().addAll(COMMAND_PLAY_PAUSE, COMMAND_PREPARE, COMMAND_STOP, COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT,
+            COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD, COMMAND_SET_SHUFFLE_MODE,
+            COMMAND_SET_REPEAT_MODE, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE, COMMAND_GET_METADATA, COMMAND_RELEASE).build()
+    }
+}

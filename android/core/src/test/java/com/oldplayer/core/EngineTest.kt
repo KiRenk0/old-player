@@ -1,0 +1,100 @@
+package com.oldplayer.core
+
+import com.oldplayer.core.audio.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+class EngineTest {
+    /** Counts upwards from [first], one step a frame, so any seam shows. */
+    private class Ramp(private val frames: Int, private val first: Int = 0, rate: Int = 48000) : PcmSource {
+        override val info = SourceInfo("ramp", "test", rate, 1, 16, 0, frames / rate.toDouble())
+        override var outputRate = rate
+        override var outputChannels = 1
+        private var at = 0
+        override fun configure(rate: Int, channels: Int) { outputRate = rate; outputChannels = channels }
+        override fun read(target: FloatArray, samples: Int): Int {
+            val n = minOf(samples / outputChannels, frames - at)
+            for (f in 0 until n) for (c in 0 until outputChannels) target[f * outputChannels + c] = (first + at + f + 1) / 1e6f
+            at += n
+            return n * outputChannels
+        }
+        override fun seek(seconds: Double) { at = (seconds * info.sampleRate).toInt() }
+        override fun close() {}
+    }
+
+    /** A sound card that takes everything as fast as it comes and remembers it. */
+    private class Card(private val r: OutputRequest, private val fill: (FloatArray, Int) -> Unit, private val heard: MutableList<Float>) : Output {
+        override val sampleRate = if (r.sampleRate == 0) 48000 else r.sampleRate
+        override val channels = r.channels
+        override val latencyFrames = 0L
+        override val description = "card"
+        override val followsSource = r.mode != OutputMode.Standard
+        override val exact = false
+        override fun satisfies(r: OutputRequest) = r == this.r
+        @Volatile private var run = false
+        @Volatile private var closed = false
+        private val worker = thread(isDaemon = true) {
+            val b = FloatArray(480 * channels)
+            while (!closed) { if (run) { fill(b, b.size); synchronized(heard) { for (i in b.indices step channels) if (b[i] != 0f) heard.add(b[i]) } }; Thread.sleep(1) }
+        }
+        override fun play() { run = true }
+        override fun pause() { run = false }
+        override fun close() { closed = true; if (Thread.currentThread() !== worker) worker.join() }
+    }
+
+    private val heard = ArrayList<Float>()
+    private val rates = CopyOnWriteArrayList<Int>()
+    private val failures = CopyOnWriteArrayList<Any?>()
+    private val started = CopyOnWriteArrayList<Any>()
+    @Volatile private var finished = false
+    private lateinit var engine: PlaybackEngine
+
+    private fun run(settings: EngineSettings, first: PlayItem, vararg others: PlayItem) {
+        val rest = others.toMutableList()
+        engine = PlaybackEngine({ rest.removeFirstOrNull() }) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }
+        engine.onFinished = { finished = true }
+        engine.onFailed = { i, _ -> failures.add(i?.tag) }
+        engine.onItemStarted = { i, _ -> started.add(i.tag) }
+        engine.apply(settings)
+        engine.play(first)
+        val end = System.nanoTime() + 20_000_000_000
+        while (!finished && System.nanoTime() < end) Thread.sleep(5)
+        assertTrue("finished", finished)
+    }
+
+    @After fun close() = engine.close()
+    private fun steps() = synchronized(heard) { heard.map { Math.round(it * 1e6f) } }
+
+    @Test fun twoHalvesPlayAsOne() {
+        run(EngineSettings(), PlayItem("a") { Ramp(100_000) }, PlayItem("b") { Ramp(100_000, 100_000) })
+        assertEquals((1..200_000).toList(), steps())
+        assertEquals(listOf<Any>("a", "b"), started)
+        assertEquals(1, rates.size)
+    }
+
+    @Test fun aCuePartIsCutExactly() {
+        run(EngineSettings(), PlayItem("a", 0.5, 1.0) { Ramp(100_000) })
+        assertEquals((24_001..48_000).toList(), steps())
+    }
+
+    @Test fun anotherRateReopensTheDevice() {
+        run(EngineSettings(OutputMode.Source), PlayItem("a") { Ramp(30_000) }, PlayItem("b") { Ramp(30_000, 30_000, 44100) })
+        assertEquals(listOf(48000, 44100), rates)
+        assertEquals((1..60_000).toList(), steps())
+    }
+
+    @Test fun crossfadeOverlaps() {
+        run(EngineSettings(crossfadeSeconds = 0.5), PlayItem("a") { Ramp(96_000) }, PlayItem("b") { Ramp(96_000) })
+        assertTrue("${steps().size}", steps().size in 168_000..170_100) // starts on a block boundary
+    }
+
+    @Test fun aBrokenFileIsSkipped() {
+        run(EngineSettings(), PlayItem("a") { Ramp(20_000) }, PlayItem("bad") { throw IOException("no") }, PlayItem("b") { Ramp(20_000, 20_000) })
+        assertEquals((1..40_000).toList(), steps())
+        assertEquals(listOf<Any?>("bad"), failures)
+    }
+}

@@ -1,0 +1,132 @@
+package com.oldplayer.core.audio
+
+import kotlin.math.*
+
+/** The same maths as windows/OldPlayer.Core/Audio/Dsp.cs; shared/dsp-testdata checks both. */
+class Equalizer(private val rate: Int, private val channels: Int) {
+    private class Coefficients(val active: Boolean, val preamp: Double, val b0: DoubleArray, val b1: DoubleArray, val b2: DoubleArray, val a1: DoubleArray, val a2: DoubleArray)
+
+    private val z1 = DoubleArray(BANDS * channels)
+    private val z2 = DoubleArray(BANDS * channels)
+    @Volatile private var current = build(false, 0.0, DoubleArray(BANDS))
+
+    /** Safe to call while audio is running. */
+    fun set(enabled: Boolean, preampDb: Double, gainsDb: DoubleArray) { current = build(enabled, preampDb, gainsDb) }
+
+    private fun build(enabled: Boolean, preampDb: Double, gains: DoubleArray): Coefficients {
+        val c = Coefficients(enabled, 10.0.pow(preampDb / 20), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS))
+        for (i in 0 until BANDS) {
+            // Bands at or above Nyquist, and flat bands, pass straight through.
+            if (FREQUENCIES[i] >= rate * 0.49 || abs(gains[i]) < 0.01) { c.b0[i] = 1.0; continue }
+            val a = 10.0.pow(gains[i] / 40)
+            val w = 2 * PI * FREQUENCIES[i] / rate
+            val alpha = sin(w) / (2 * Q)
+            val a0 = 1 + alpha / a
+            c.b0[i] = (1 + alpha * a) / a0
+            c.b1[i] = -2 * cos(w) / a0
+            c.b2[i] = (1 - alpha * a) / a0
+            c.a1[i] = c.b1[i]
+            c.a2[i] = (1 - alpha / a) / a0
+        }
+        return c
+    }
+
+    fun process(samples: FloatArray, count: Int) {
+        val c = current
+        if (!c.active) return
+        for (channel in 0 until channels) {
+            // Flat bands are identity filters with empty state, so they can be left out.
+            for (b in 0 until BANDS) {
+                if (c.b0[b] == 1.0 && c.b1[b] == 0.0 && c.a1[b] == 0.0) { z1[channel * BANDS + b] = 0.0; z2[channel * BANDS + b] = 0.0 }
+            }
+        }
+        var i = 0
+        while (i < count) {
+            val first = i % channels * BANDS
+            var x = samples[i] * c.preamp
+            for (b in 0 until BANDS) {
+                if (c.b0[b] == 1.0 && c.b1[b] == 0.0) continue
+                val s = first + b
+                val y = c.b0[b] * x + z1[s]
+                z1[s] = c.b1[b] * x - c.a1[b] * y + z2[s]
+                z2[s] = c.b2[b] * x - c.a2[b] * y
+                x = y
+            }
+            samples[i++] = x.toFloat()
+        }
+    }
+
+    companion object {
+        val FREQUENCIES = doubleArrayOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+        val BANDS = FREQUENCIES.size
+        private const val Q = 1.41
+    }
+}
+
+/** Instant-attack, slow-release peak limiter. Leaves audio below the ceiling untouched. */
+class Limiter(rate: Int, private val channels: Int) {
+    private val release = exp(-1.0 / (0.15 * rate)).toFloat()
+    private var gain = 1f
+
+    fun process(samples: FloatArray, count: Int) {
+        var i = 0
+        while (i + channels <= count) {
+            var peak = 0f
+            for (c in 0 until channels) peak = max(peak, abs(samples[i + c]))
+            gain = 1 - (1 - gain) * release
+            if (peak * gain > CEILING) gain = CEILING / peak
+            if (gain < 0.99999f) for (c in 0 until channels) samples[i + c] *= gain
+            i += channels
+        }
+    }
+
+    private companion object { const val CEILING = 0.989f } // -0.1 dBFS
+}
+
+enum class ReplayGainMode { Off, Track, Album }
+
+data class ReplayGain(val trackDb: Double? = null, val trackPeak: Double? = null, val albumDb: Double? = null, val albumPeak: Double? = null) {
+    /** Linear gain, lowered if needed so the known peak does not clip. */
+    fun linear(mode: ReplayGainMode, preampDb: Double): Float {
+        if (mode == ReplayGainMode.Off) return 1f
+        val useAlbum = mode == ReplayGainMode.Album && albumDb != null
+        val db = (if (useAlbum) albumDb else trackDb ?: albumDb) ?: return 1f
+        val peak = if (useAlbum) albumPeak else trackPeak ?: albumPeak
+        val gain = 10.0.pow((db + preampDb) / 20)
+        return (if (peak != null && peak > 0) min(gain, 1 / peak) else gain).toFloat()
+    }
+}
+
+/** Keeps the last two seconds of what went to the device, for the visuals. */
+class AudioTap {
+    private var data = FloatArray(0)
+    private var channels = 2
+    private var frames = 0L
+    var sampleRate = 48000; private set
+
+    @Synchronized fun reset(rate: Int, count: Int) { sampleRate = rate; channels = count; data = FloatArray(rate * 2 * count); frames = 0 }
+
+    @Synchronized fun write(samples: FloatArray, count: Int) {
+        if (data.isEmpty() || count > data.size) return
+        val at = (frames * channels % data.size).toInt()
+        val head = min(count, data.size - at)
+        samples.copyInto(data, at, 0, head)
+        samples.copyInto(data, 0, head, count)
+        frames += count / channels
+    }
+
+    /** The newest samples the listener has actually heard, [latency] frames behind what was written. */
+    @Synchronized fun snapshot(latency: Long, left: FloatArray, right: FloatArray): Boolean {
+        if (data.isEmpty()) return false
+        val capacity = data.size / channels
+        val start = frames - max(0, latency) - left.size
+        if (start < max(0, frames - capacity)) return false
+        val r = if (channels > 1) 1 else 0
+        for (i in left.indices) {
+            val at = ((start + i) % capacity).toInt() * channels
+            left[i] = data[at]
+            right[i] = data[at + r]
+        }
+        return true
+    }
+}
