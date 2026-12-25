@@ -1,11 +1,14 @@
 package com.oldplayer.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -28,7 +31,7 @@ import kotlin.math.exp
 
 /** Lyrics that follow the song, word by word where the file has word times. Drag to look around, tap a line to go there. */
 @Composable
-fun LyricsView(active: Color, idle: Color, size: TextUnit, modifier: Modifier = Modifier) {
+fun LyricsView(active: Color, idle: Color, size: TextUnit, modifier: Modifier = Modifier, adjust: Boolean = true) {
     val ui = LocalUi.current
     val doc = ui.lyrics
     if (doc.lines.isEmpty()) {
@@ -56,7 +59,7 @@ fun LyricsView(active: Color, idle: Color, size: TextUnit, modifier: Modifier = 
         var scroll by remember(doc) { mutableFloatStateOf(0f) }
         var now by remember(doc) { mutableIntStateOf(0) }
         var browsing by remember(doc) { mutableStateOf(false) }
-        fun ms() = (ui.exactPosition() * 1000).toInt() + ui.settings.lyricOffsetMs
+        fun ms() = (ui.exactPosition() * 1000).toInt() + ui.lyricOffsetMs
         fun limit(v: Float) = if (doc.synced) v.coerceIn(0f, total) else v.coerceIn(0f, maxOf(0f, total - high + 24 * density.density))
 
         if (doc.synced) LaunchedEffect(doc, rows) {
@@ -84,7 +87,7 @@ fun LyricsView(active: Color, idle: Color, size: TextUnit, modifier: Modifier = 
                     if (!doc.synced) return@detectTapGestures
                     val y = p.y - high / 2 + scroll
                     val row = rows.firstOrNull { y >= it.top && y < it.top + it.height } ?: return@detectTapGestures
-                    ui.player.seek(((row.line.startMs - ui.settings.lyricOffsetMs) / 1000.0).coerceAtLeast(0.0))
+                    ui.player.seek(((row.line.startMs - ui.lyricOffsetMs) / 1000.0).coerceAtLeast(0.0))
                     browsing = false
                 }
             }) {
@@ -101,6 +104,22 @@ fun LyricsView(active: Color, idle: Color, size: TextUnit, modifier: Modifier = 
                 drawText(row.words, if (lit) active else idle, at, alpha = clear)
                 if (i == current && row.line.hasWords) sung(row, at, now, active)
                 row.translation?.let { drawText(it, idle, Offset(at.x, at.y + row.words.size.height), alpha = clear) }
+            }
+        }
+        if (adjust && doc.synced && ui.track != null) {
+            val secs = ui.lyricOffsetMs / 1000.0
+            val text = if (ui.lyricOffsetMs == 0) t("0.0 秒", "0.0 s") else t("%+.1f 秒".format(secs), "%+.1f s".format(secs))
+            Row(Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x66000000)).padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Press(t("歌词早 0.5 秒", "Lyrics 0.5 s earlier"), { ui.setLyricOffset(ui.lyricOffsetMs + 500) }, Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) { down ->
+                    Words(t("早 0.5 秒", "0.5 s earlier"), if (down) Color.White else 80.light, 11.sp)
+                }
+                Press(t("重置歌词时间", "Reset lyric timing"), { if (ui.lyricOffsetMs != 0) ui.setLyricOffset(0) }, Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    Words(text, 75.light, 11.sp)
+                }
+                Press(t("歌词晚 0.5 秒", "Lyrics 0.5 s later"), { ui.setLyricOffset(ui.lyricOffsetMs - 500) }, Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) { down ->
+                    Words(t("晚 0.5 秒", "0.5 s later"), if (down) Color.White else 80.light, 11.sp)
+                }
             }
         }
     }

@@ -12,22 +12,19 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-25，版本 1.2）
+## 当前状态（2026-12-25，基于版本 1.2 的未提交工作区）
 
-- 版本 1.2，主分支 `main`，`plugins` 分支已合并进去。
-- 五套皮肤、播放、曲库、网络来源、歌词、应用内更新和插件系统，两端都已实现。
-- 自动测试：Windows 130 项全部通过；Android 32 项，31 通过，`SmbTest` 因没有服务器跳过。
-- **没有验证过**：ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙、锁屏、振动、耗电；ListenBrainz 真实账号。
+- 主分支基于 `plugins`（1.2）完成了“正在做：插件”里的示例插件打包，以及“第一步：每天都会碰到的小事”全部 17 项（Windows 与 Android 两端对齐）。
+- 新增数据库迁移机制（两端 `library.db` 升至版本 2，新增 `lyric_offset_ms`）。
+- 自动测试：Windows 137 项全部通过；Android `:core` 35 项（`SmbTest` 因无服务器跳过）、`:app`（`LibraryDbUpgradeTest`、`PlaybackResumptionTest`、`OpenWithTest`、`PhoneShots`、`TabletShots`）全部通过。
+- 示例插件已打包为 `dist/plugin-aurora.zip`、`dist/plugin-web-search.zip`、`dist/plugin-listenbrainz.zip`。
+- **没有验证过**：ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电；ListenBrainz 真实账号；Windows 资源管理器真实注册“打开方式”后的双击效果。
 
 ## 接下来做什么
 
-按[路线图](docs/roadmap.md)的顺序。眼前是“正在做：插件”里没有勾选的几项，然后是“第一步：每天都会碰到的小事”。
+按[路线图](docs/roadmap.md)的顺序，下一步是“第二步：放心地长期使用”（备份恢复、M3U 导入导出、智能播放列表、查重、在线封面、变速不变调、本地错误日志、全局快捷键、SMB 浏览、Android 桌面小部件、Android Auto）。
 
-适合先修的小问题，原因都已查明，见[坑和已知问题](docs/cards/pitfalls.md)：
-
-- Windows 用方向键快进网络歌曲会卡界面（`SkinWindow.OnKeyDown` 绕过了 `Player.Seek`）。
-- 三处注释指向不存在的文件。
-- 部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试。
+环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 
 ## 必须遵守
 

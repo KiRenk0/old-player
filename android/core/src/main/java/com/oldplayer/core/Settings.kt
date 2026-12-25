@@ -18,6 +18,7 @@ class Settings(context: Context) {
     }
     private fun text(default: String) = Item({ getString(it, default)!! }) { k, v -> putString(k, v) }
     private fun number(default: Int) = Item({ getInt(it, default) }) { k, v -> putInt(k, v) }
+    private fun longNumber(default: Long) = Item({ getLong(it, default) }) { k, v -> putLong(k, v) }
     private fun decimal(default: Float) = Item({ getFloat(it, default) }) { k, v -> putFloat(k, v) }
     private fun flag(default: Boolean) = Item({ getBoolean(it, default) }) { k, v -> putBoolean(k, v) }
 
@@ -62,5 +63,6 @@ class Settings(context: Context) {
     var repeat by text(RepeatMode.Off.name)
     var queueIds by text("")
     var queueIndex by number(-1)
+    var queuePositionMs by longNumber(0L)
     var sources by text("[]")
 }

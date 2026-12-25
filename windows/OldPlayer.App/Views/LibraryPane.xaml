@@ -76,6 +76,8 @@
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Note}" Content="{c:Tr '歌曲', 'Songs'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Tag}" Content="{c:Tr '流派', 'Genres'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Genres}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Clock}" Content="{c:Tr '最近播放', 'Recently played'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Recent}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Plus}" Content="{c:Tr '最近添加', 'Recently added'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Added}"/>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Star}" Content="{c:Tr '我喜欢的', 'Favorites'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Favorites}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Chart}" Content="{c:Tr '听歌统计', 'Statistics'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Stats}"/>
                         <DockPanel Margin="14,14,14,4">
                             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '新建', 'New'}" FontSize="11" Click="OnNewPlaylist"/>
@@ -122,6 +124,7 @@
                         <Border BorderBrush="#40000000" BorderThickness="1"/>
                     </Grid>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource LinkButton}" Content="{Binding SortLabel}" Click="OnSortMenu" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
                         <Button Style="{StaticResource LinkButton}" Content="{c:Tr '全部播放', 'Play all'}" Click="OnPlayAll" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
                         <Button Style="{StaticResource LinkButton}" Content="{c:Tr '随机播放全部', 'Shuffle all'}" Command="{Binding ShuffleAllCommand}" Margin="12,0,0,0"/>
                     </StackPanel>
@@ -141,16 +144,19 @@
 
                 <ListView x:Name="SongList" ItemsSource="{Binding Songs}" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
                           ItemContainerStyle="{StaticResource SongRow}" AlternationCount="2" SelectionMode="Extended" ContextMenuOpening="OnSongMenu" MouseDoubleClick="OnSongDoubleClick" KeyDown="OnSongKey"
+                          GridViewColumnHeader.Click="OnColumnClick"
                           VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SizeChanged="OnSongListSize">
                     <ListView.View>
                         <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
-                            <GridViewColumn Header="#" Width="40"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '标题', 'Title'}" Width="240"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '时长', 'Length'}" Width="56"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DurationText}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '艺术家', 'Artist'}" Width="160"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayArtist}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '专辑', 'Album'}" Width="180"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayAlbum}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '格式', 'Format'}" Width="58"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Codec}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '次数', 'Plays'}" Width="46"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding PlayCount, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="#" Width="36"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '标题', 'Title'}" Width="220"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '时长', 'Length'}" Width="52"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DurationText}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '艺术家', 'Artist'}" Width="140"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayArtist}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '专辑', 'Album'}" Width="160"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayAlbum}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '年份', 'Year'}" Width="46"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Year, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '星级', 'Rating'}" Width="78"><GridViewColumn.CellTemplate><DataTemplate><c:StarRating Track="{Binding}" Rating="{Binding Rating}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '格式', 'Format'}" Width="54"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Codec}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
+                            <GridViewColumn Header="{c:Tr '次数', 'Plays'}" Width="44"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding PlayCount, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
                         </GridView>
                     </ListView.View>
                 </ListView>

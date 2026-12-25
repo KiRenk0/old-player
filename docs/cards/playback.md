@@ -16,6 +16,10 @@ verified: e85faa1
 - 比特完美（非共享输出）绕过 DSP，不淡化。DoP 还要求打开比特完美。
 - `Player` 的慢操作都进命令队列，由一个工作线程执行。`Replace` 取消旧的网络读取，只有最新的一次生效。
 - 听过一次 = 听满一半或 4 分钟。
+- `Restore` 恢复上次队列与播放位置（`Position` 在停止时返回 `_resumeFrom`/`resumeFrom`），开始播放后从该处继续；距结尾不足 1 秒时归零。
+- `ClearQueue` 停止播放、清空队列与当前歌曲，并取消睡眠定时器。
+- 睡眠定时器支持定时暂停和“播完这首再停”（设置后调用 `InvalidateNext()`，让 `NextItem` 返回 `null`，结束时自动清除）。
+- Android `PlaybackService` 声明了 `MediaBrowserService` 与 `MediaButtonReceiver`，并在 `onPlaybackResumption` 中等待 `Music.ensureRestored()` 后返回恢复队列。
 
 ## 不变式
 

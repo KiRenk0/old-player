@@ -13,7 +13,7 @@ data class Track(
     val codec: String = "", val sampleRate: Int = 0, val bitDepth: Int = 0, val channels: Int = 0, val bitRate: Int = 0,
     val cueStartMs: Long = 0, val cueEndMs: Long? = null, val trackGain: Double? = null, val trackPeak: Double? = null,
     val albumGain: Double? = null, val albumPeak: Double? = null, val size: Long = 0, val modifiedAt: Long = 0, val addedAt: Long = 0,
-    val playCount: Int = 0, val lastPlayedAt: Long? = null, val rating: Int = 0,
+    val playCount: Int = 0, val lastPlayedAt: Long? = null, val rating: Int = 0, val lyricOffsetMs: Int = 0,
 ) {
     val isNetwork get() = uri.startsWith("src://")
     val isCue get() = cueStartMs > 0 || cueEndMs != null

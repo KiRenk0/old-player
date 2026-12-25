@@ -187,7 +187,7 @@
                         <Grid>
                             <Path Data="{StaticResource I.Search}" Fill="#8A9097" Stretch="Uniform" Width="13" HorizontalAlignment="Left" Margin="9,0,0,0"/>
                             <TextBlock Text="{c:Tr '搜索', 'Search'}" Foreground="#B4B9BF" FontSize="14" VerticalAlignment="Center" Margin="29,0,0,0" IsHitTestVisible="False" Visibility="{Binding Search.Length, Converter={StaticResource ShowIf}, ConverterParameter=not}"/>
-                            <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
+                            <TextBox x:Name="SearchBox" AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}" Background="Transparent" Foreground="Black" BorderThickness="0" FontSize="14" VerticalContentAlignment="Center" Margin="26,0,10,0"/>
                         </Grid>
                     </Border>
                 </Border>
@@ -325,19 +325,26 @@
                     <Grid x:Name="WordsSheet" Visibility="Collapsed"><Rectangle Fill="#A0000000"/><c:LyricsView ActiveBrush="White" IdleBrush="#90FFFFFF" FontSize="19" Margin="10,0"/></Grid>
                     <ContentControl x:Name="VizSheet" Visibility="Collapsed" Focusable="False"/>
                     <Border x:Name="QueueSheet" Visibility="Collapsed" Background="#C0000000">
-                        <ListBox x:Name="QueueList" Style="{StaticResource PlainList}" ItemsSource="{Binding Queue}" Foreground="White" MouseDoubleClick="OnQueueOpen" AlternationCount="2">
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem"><Setter Property="Foreground" Value="White"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="B" Background="#14FFFFFF" BorderBrush="#20FFFFFF" BorderThickness="0,0,0,1" Padding="14,9"><ContentPresenter/></Border>
-                                        <ControlTemplate.Triggers><Trigger Property="ItemsControl.AlternationIndex" Value="1"><Setter TargetName="B" Property="Background" Value="#04FFFFFF"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#30FFFFFF"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource RowBlue}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-                            </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Track.DurationText}" Opacity="0.7" Margin="10,0,0,0"/><Path x:Name="Now" DockPanel.Dock="Left" Data="{StaticResource I.Play}" Fill="#4FA2FF" Stretch="Uniform" Width="10" Margin="0,0,8,0" Visibility="Hidden"/><TextBlock Text="{Binding Track.DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis"/></DockPanel>
-                                    <DataTemplate.Triggers><DataTrigger Value="True"><DataTrigger.Binding><MultiBinding Converter="{StaticResource Same}"><Binding/><Binding Path="DataContext.CurrentEntry" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></DataTrigger.Binding><Setter TargetName="Now" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Bottom" Margin="14,7" LastChildFill="False" Visibility="{Binding Queue.Count, Converter={StaticResource ShowIf}}">
+                                <TextBlock Text="{Binding Queue.Count, StringFormat={c:Tr '共 {0} 首', 'Songs: {0}'}}" Foreground="#B0FFFFFF" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Foreground="#6DB2FF" Content="{c:Tr '存为播放列表', 'Save as playlist'}" FontSize="11.5" Click="OnQueueSave"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Foreground="#D0FFFFFF" Content="{c:Tr '清空', 'Clear'}" FontSize="11.5" Margin="0,0,12,0" Command="{Binding ClearQueueCommand}"/>
+                            </DockPanel>
+                            <ListBox x:Name="QueueList" Style="{StaticResource PlainList}" ItemsSource="{Binding Queue}" Foreground="White" MouseDoubleClick="OnQueueOpen" ContextMenuOpening="OnQueueMenu" AlternationCount="2">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem"><Setter Property="Foreground" Value="White"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="B" Background="#14FFFFFF" BorderBrush="#20FFFFFF" BorderThickness="0,0,0,1" Padding="14,9"><ContentPresenter/></Border>
+                                            <ControlTemplate.Triggers><Trigger Property="ItemsControl.AlternationIndex" Value="1"><Setter TargetName="B" Property="Background" Value="#04FFFFFF"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#30FFFFFF"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource RowBlue}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Track.DurationText}" Opacity="0.7" Margin="10,0,0,0"/><Path x:Name="Now" DockPanel.Dock="Left" Data="{StaticResource I.Play}" Fill="#4FA2FF" Stretch="Uniform" Width="10" Margin="0,0,8,0" Visibility="Hidden"/><TextBlock Text="{Binding Track.DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis"/></DockPanel>
+                                        <DataTemplate.Triggers><DataTrigger Value="True"><DataTrigger.Binding><MultiBinding Converter="{StaticResource Same}"><Binding/><Binding Path="DataContext.CurrentEntry" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></DataTrigger.Binding><Setter TargetName="Now" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
                     </Border>
                 </Grid>
             </DockPanel>

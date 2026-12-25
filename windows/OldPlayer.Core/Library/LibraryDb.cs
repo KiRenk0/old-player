@@ -29,6 +29,7 @@ public sealed class LibraryDb : IDisposable
               cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
               album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
               play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
+              lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
               UNIQUE(uri, cue_start_ms));
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlist_items(
@@ -41,6 +42,30 @@ public sealed class LibraryDb : IDisposable
               played_at INTEGER NOT NULL, listened_ms INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS history_time ON history(played_at);
             """);
+        Migrate();
+    }
+
+    private void Migrate()
+    {
+        lock (_lock)
+        {
+            using var read = Command("PRAGMA user_version");
+            var version = Convert.ToInt32(read.ExecuteScalar());
+            if (version < 2)
+            {
+                var hasOffset = false;
+                using (var info = Command("PRAGMA table_info(tracks)"))
+                using (var r = info.ExecuteReader())
+                    while (r.Read()) if (r.GetString(1) == "lyric_offset_ms") hasOffset = true;
+                if (!hasOffset)
+                {
+                    using var alter = Command("ALTER TABLE tracks ADD COLUMN lyric_offset_ms INTEGER NOT NULL DEFAULT 0");
+                    alter.ExecuteNonQuery();
+                }
+                using var bump = Command("PRAGMA user_version = 2");
+                bump.ExecuteNonQuery();
+            }
+        }
     }
 
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -84,7 +109,7 @@ public sealed class LibraryDb : IDisposable
                     CueStartMs = L("cue_start_ms"), CueEndMs = Ln("cue_end_ms"), TrackGain = D("track_gain"),
                     TrackPeak = D("track_peak"), AlbumGain = D("album_gain"), AlbumPeak = D("album_peak"), Size = L("size"),
                     ModifiedAt = L("modified_at"), AddedAt = L("added_at"), PlayCount = I("play_count"),
-                    LastPlayedAt = Ln("last_played_at"), Rating = I("rating"),
+                    LastPlayedAt = Ln("last_played_at"), Rating = I("rating"), LyricOffsetMs = I("lyric_offset_ms"),
                 });
             return list;
         }
@@ -173,6 +198,9 @@ public sealed class LibraryDb : IDisposable
 
     public void SetRating(long id, int rating) =>
         Execute("UPDATE tracks SET rating=$r WHERE id=$i", ("$r", Math.Clamp(rating, 0, 5)), ("$i", id));
+
+    public void SetLyricOffset(long id, int offsetMs) =>
+        Execute("UPDATE tracks SET lyric_offset_ms=$o WHERE id=$i", ("$o", offsetMs), ("$i", id));
 
     // ---- history -------------------------------------------------------------------------------
 

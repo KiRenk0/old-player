@@ -80,7 +80,7 @@
         <!-- feature bar -->
         <DockPanel Grid.Row="1" Background="{DynamicResource Tabs.Back}" Margin="1,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Style="{StaticResource SearchBox}" Width="180" Height="22" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
+                <TextBox x:Name="SearchBox" AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Style="{StaticResource SearchBox}" Width="180" Height="22" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                 <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Menu}" Click="OnMainMenu" ToolTip="{c:Tr '菜单', 'Menu'}" Margin="6,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True" Margin="8,0,0,0">

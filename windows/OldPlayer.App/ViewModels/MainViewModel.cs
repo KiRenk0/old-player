@@ -18,7 +18,8 @@ using OldPlayer.Core.Visuals;
 
 namespace OldPlayer.App.ViewModels;
 
-public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Stats, Queue }
+public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Added, Favorites, Stats, Queue }
+public enum SongSort { Default, Title, Artist, Year, Added, Plays }
 
 /// <summary>A row in an artist, album, genre or playlist list.</summary>
 public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0)
@@ -41,7 +42,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly DispatcherTimer _clock;
     private readonly LibraryScanner _scanner;
+    private readonly FolderWatcher _watcher;
     private CancellationTokenSource? _scan, _trackLoad;
+    private bool _rescanPending, _disposed;
 
     public Settings Settings { get; }
     public LibraryDb Library { get; }
@@ -57,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings = settings;
         Library = new LibraryDb(Path.Combine(Settings.DataFolder, "library.db"));
         _scanner = new LibraryScanner(Library);
+        _watcher = new FolderWatcher(() => _ui.BeginInvoke(OnFolderActivity));
         Viz = VizBook.Load(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "viz-presets.json")));
         Player = new Player(Library) { Shuffle = settings.Shuffle, Repeat = settings.Repeat };
         Player.Engine.Volume = settings.Volume;
@@ -70,6 +74,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             OutputText = Player.Engine.OutputDescription;
         });
         Player.QueueChanged += () => _ui.BeginInvoke(RefreshQueue);
+        Player.SleepChanged += () => _ui.BeginInvoke(UpdateSleep);
         Player.Error += m => _ui.BeginInvoke(() => ShowMessage(m));
 
         Plugins = new PluginBook(Path.Combine(Settings.DataFolder, "plugins"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "plugin-api.js")),
@@ -85,8 +90,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         Reload();
+        WatchFolders();
         var byId = _all.ToDictionary(t => t.Id);
-        Player.Restore(settings.QueueIds.Where(byId.ContainsKey).Select(i => byId[i]), settings.QueueIndex);
+        Player.Restore(settings.QueueIds.Where(byId.ContainsKey).Select(i => byId[i]), settings.QueueIndex, TimeSpan.FromMilliseconds(settings.QueuePositionMs));
     }
 
     // ---- transport -----------------------------------------------------------------------------
@@ -95,15 +101,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private Track? _current;
     [ObservableProperty] private ImageSource? _cover;
     [ObservableProperty] private LyricDocument _lyrics = LyricDocument.Empty;
+    [ObservableProperty] private int _lyricOffsetMs;
     [ObservableProperty] private string _outputText = "";
     [ObservableProperty] private string _message = "";
     [ObservableProperty] private string _positionText = "0:00";
     [ObservableProperty] private string _remainingText = "-0:00";
     [ObservableProperty] private string _durationText = "0:00";
+    [ObservableProperty] private string _sleepText = "";
     private double _progress;
     private bool _dragging;
 
     public bool HasTrack => Current != null;
+    public string LyricOffsetText => Tr($"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒", $"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} s");
+    partial void OnLyricOffsetMsChanged(int value) => OnPropertyChanged(nameof(LyricOffsetText));
+
+    public void SetLyricOffset(int offsetMs)
+    {
+        LyricOffsetMs = offsetMs;
+        if (Current is not { } t) return;
+        var updated = t with { LyricOffsetMs = offsetMs };
+        Current = updated;
+        if (t.Id <= 0) return;
+        Library.SetLyricOffset(t.Id, offsetMs);
+        var i = _all.FindIndex(x => x.Id == t.Id);
+        if (i >= 0) _all[i] = updated;
+        Player.UpdateTrack(updated);
+    }
+
+    public void ShiftLyricOffset(int deltaMs) => SetLyricOffset(LyricOffsetMs + deltaMs);
+    [RelayCommand] private void ResetLyricOffset() => SetLyricOffset(0);
+
+    public void ReloadLyrics()
+    {
+        if (Current is { } t) OnTrack(t);
+    }
     public string FormatText => Current is not { } t ? "" : string.Join(" · ", new[]
     {
         t.Codec, t.SampleRate > 0 ? $"{t.SampleRate / 1000.0:0.#} kHz" : "", t.BitDepth > 0 ? $"{t.BitDepth} bit" : "",
@@ -128,7 +159,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!_dragging) return;
         _dragging = false;
-        if (Player.Engine.State != PlaybackState.Stopped) Player.Seek(Length * _progress);
+        if (Current != null) { Player.Seek(Length * _progress); Tick(); }
     }
 
     public TimeSpan Length => Player.Engine.Duration > TimeSpan.Zero ? Player.Engine.Duration : Current?.Duration ?? TimeSpan.Zero;
@@ -186,13 +217,35 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void Tick()
     {
+        UpdateSleep();
         if (_dragging) return;
-        var position = Player.Engine.State == PlaybackState.Stopped ? TimeSpan.Zero : Player.Engine.Position;
+        var position = Player.Position;
         var length = Length;
         _progress = length > TimeSpan.Zero ? Math.Clamp(position / length, 0, 1) : 0;
         OnPropertyChanged(nameof(Progress));
         UpdateTimes(position);
     }
+
+    private void UpdateSleep()
+    {
+        if (Player.SleepAfterTrack) SleepText = Tr("播完这首再停", "Stop after song");
+        else if (Player.SleepUntil is { } until)
+        {
+            var mins = Math.Max(1, (int)Math.Ceiling((until - DateTimeOffset.UtcNow).TotalMinutes));
+            SleepText = Tr($"睡眠 {mins} 分", $"Sleep {mins} min");
+        }
+        else SleepText = "";
+    }
+
+    public void SetSleep(TimeSpan? duration, bool afterTrack = false)
+    {
+        Player.SetSleepTimer(duration, afterTrack);
+        ShowMessage(afterTrack ? Tr("将在播完这首歌后停止", "Will stop after this song")
+            : duration is { } d ? Tr($"将在 {(int)d.TotalMinutes} 分钟后暂停播放", $"Will pause in {(int)d.TotalMinutes} min")
+            : Tr("已关闭睡眠定时器", "Sleep timer off"));
+    }
+
+    [RelayCommand] private void CancelSleep() => SetSleep(null, false);
 
     private void UpdateTimes(TimeSpan position)
     {
@@ -210,6 +263,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _trackLoad?.Cancel();
         var cancel = (_trackLoad = new CancellationTokenSource()).Token;
         Current = t;
+        LyricOffsetMs = t.LyricOffsetMs;
         OnPropertyChanged(nameof(HasTrack));
         OnPropertyChanged(nameof(FormatText));
         OutputText = Player.Engine.OutputDescription;
@@ -223,7 +277,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Backdrop = await Task.Run(() => Blur(cover as BitmapSource), cancel);
             var lyrics = await Player.LyricsAsync(t, cancel);
             if (lyrics.Lines.Count == 0 && await Plugins.LyricsAsync(t, cancel) is { } text) lyrics = LyricParser.Parse(text);
-            if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, cancel);
+            if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, Path.Combine(CacheFolder, "lyrics"), cancel);
             if (!cancel.IsCancellationRequested) Lyrics = lyrics;
         }
         catch (OperationCanceledException) { }
@@ -304,6 +358,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private List<Track> _all = [];
 
     [ObservableProperty] private Section _section = Section.Albums;
+    [ObservableProperty] private SongSort _sort = SongSort.Default;
+    [ObservableProperty] private bool _sortDescending;
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private IReadOnlyList<GroupItem> _groups = [];
     [ObservableProperty] private GroupItem? _openGroup;
@@ -320,11 +376,79 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool ShowsSongs => !ShowsGroups && Section is not Section.Stats;
     public bool ShowsStats => Section == Section.Stats;
     public string Title => OpenGroup?.Title ?? SectionName(Section);
+    public string SortLabel => Sort == SongSort.Default ? Tr("排序", "Sort") : SortName(Sort) + (SortDescending ? " ↓" : " ↑");
+
+    public static string SortName(SongSort s) => s switch
+    {
+        SongSort.Title => Tr("标题", "Title"),
+        SongSort.Artist => Tr("艺术家", "Artist"),
+        SongSort.Year => Tr("年份", "Year"),
+        SongSort.Added => Tr("添加时间", "Date added"),
+        SongSort.Plays => Tr("播放次数", "Plays"),
+        _ => Tr("默认", "Default"),
+    };
+
+    public void SetSort(SongSort by)
+    {
+        if (by == Sort && by != SongSort.Default) SortDescending = !SortDescending;
+        else
+        {
+            Sort = by;
+            SortDescending = by is SongSort.Year or SongSort.Added or SongSort.Plays;
+        }
+        OnPropertyChanged(nameof(SortLabel));
+        Refresh();
+    }
+
+    public void SetRating(IEnumerable<Track> tracks, int rating)
+    {
+        var value = Math.Clamp(rating, 0, 5);
+        foreach (var t in tracks)
+        {
+            if (t.Id <= 0) continue;
+            Library.SetRating(t.Id, value);
+            var updated = t with { Rating = value };
+            var idx = _all.FindIndex(x => x.Id == t.Id);
+            if (idx >= 0) _all[idx] = updated;
+            Player.UpdateTrack(updated);
+            if (Current?.Id == t.Id) Current = updated;
+        }
+        Refresh();
+    }
+
+    [RelayCommand]
+    private void ToggleFavorite(Track? t)
+    {
+        if ((t ?? Current) is { Id: > 0 } target) SetRating([target], target.Rating >= 4 ? 0 : 5);
+    }
+
+    private IReadOnlyList<Track> ApplySort(IEnumerable<Track> tracks, Func<IEnumerable<Track>, IEnumerable<Track>> defaultOrder)
+    {
+        if (Sort == SongSort.Default) return [.. defaultOrder(tracks)];
+        return Sort switch
+        {
+            SongSort.Title => SortDescending ? [.. tracks.OrderByDescending(t => t.DisplayTitle, Names)] : [.. tracks.OrderBy(t => t.DisplayTitle, Names)],
+            SongSort.Artist => SortDescending
+                ? [.. tracks.OrderByDescending(t => t.DisplayArtist, Names).ThenBy(t => t.DisplayAlbum, Names).ThenBy(t => t.TrackNo)]
+                : [.. tracks.OrderBy(t => t.DisplayArtist, Names).ThenBy(t => t.DisplayAlbum, Names).ThenBy(t => t.TrackNo)],
+            SongSort.Year => SortDescending
+                ? [.. tracks.OrderBy(t => t.Year == 0).ThenByDescending(t => t.Year).ThenBy(t => t.DisplayTitle, Names)]
+                : [.. tracks.OrderBy(t => t.Year == 0).ThenBy(t => t.Year).ThenBy(t => t.DisplayTitle, Names)],
+            SongSort.Added => SortDescending
+                ? [.. tracks.OrderByDescending(t => t.AddedAt).ThenBy(t => t.DisplayTitle, Names)]
+                : [.. tracks.OrderBy(t => t.AddedAt).ThenBy(t => t.DisplayTitle, Names)],
+            SongSort.Plays => SortDescending
+                ? [.. tracks.OrderByDescending(t => t.PlayCount).ThenBy(t => t.DisplayTitle, Names)]
+                : [.. tracks.OrderBy(t => t.PlayCount).ThenBy(t => t.DisplayTitle, Names)],
+            _ => [.. defaultOrder(tracks)],
+        };
+    }
 
     public static string SectionName(Section s) => s switch
     {
         Section.Artists => Tr("艺术家", "Artists"), Section.Albums => Tr("专辑", "Albums"), Section.Songs => Tr("歌曲", "Songs"), Section.Genres => Tr("流派", "Genres"),
-        Section.Playlists => Tr("播放列表", "Playlists"), Section.Recent => Tr("最近播放", "Recently played"), Section.Stats => Tr("听歌统计", "Statistics"), _ => Tr("正在播放列表", "Now playing list"),
+        Section.Playlists => Tr("播放列表", "Playlists"), Section.Recent => Tr("最近播放", "Recently played"), Section.Added => Tr("最近添加", "Recently added"),
+        Section.Favorites => Tr("我喜欢的", "Favorites"), Section.Stats => Tr("听歌统计", "Statistics"), _ => Tr("正在播放列表", "Now playing list"),
     };
 
     partial void OnSectionChanged(Section value) { OpenGroup = null; Refresh(); }
@@ -372,10 +496,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Groups = Section == Section.Playlists
                 ? [.. GroupsOf(Section, _all).Where(g => g.Title.Contains(Search, StringComparison.CurrentCultureIgnoreCase))]
                 : GroupsOf(Section, visible);
-        Songs = OpenGroup is { } open ? [.. open.Tracks.Where(Matches)] : Section switch
+        Songs = OpenGroup is { } open ? ApplySort(open.Tracks.Where(Matches), x => x) : Section switch
         {
-            Section.Songs => [.. visible.OrderBy(t => t.DisplayTitle, Names)],
-            Section.Recent => [.. Library.RecentHistory(300).Select(h => h.Track).DistinctBy(t => t.Id).Where(Matches)],
+            Section.Songs => ApplySort(visible, x => x.OrderBy(t => t.DisplayTitle, Names)),
+            Section.Recent => ApplySort(Library.RecentHistory(300).Select(h => h.Track).DistinctBy(t => t.Id).Where(Matches), x => x),
+            Section.Added => ApplySort(visible, x => x.OrderByDescending(t => t.AddedAt).ThenBy(t => t.DisplayTitle, Names)),
+            Section.Favorites => ApplySort(visible.Where(t => t.Rating >= 4), x => x.OrderByDescending(t => t.Rating).ThenBy(t => t.DisplayTitle, Names)),
             Section.Queue => [.. Player.Queue.Select(q => q.Track)],
             _ => [],
         };
@@ -393,6 +519,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             Queue.Clear();
             foreach (var e in now) Queue.Add(e);
+        }
+        if (Player.Current is null && Current != null)
+        {
+            _trackLoad?.Cancel();
+            Current = null;
+            Cover = null;
+            Backdrop = null;
+            Lyrics = LyricDocument.Empty;
+            LyricOffsetMs = 0;
+            OnPropertyChanged(nameof(HasTrack));
+            OnPropertyChanged(nameof(FormatText));
+            Tick();
         }
         OnPropertyChanged(nameof(CurrentEntry));
     }
@@ -414,7 +552,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand] private void Back() => OpenGroup = null;
     [RelayCommand] private void PlayQueueEntry(QueueEntry? e) { if (e != null) Player.PlayEntry(e); }
     [RelayCommand] private void RemoveQueueEntry(QueueEntry? e) { if (e != null) Player.RemoveFromQueue(e); }
+    [RelayCommand] private void ClearQueue() => Player.ClearQueue();
     [RelayCommand] private void ShuffleAll() { Shuffle = true; if (_all.Count > 0) Player.PlayAll(_all, Random.Shared.Next(_all.Count)); }
+
+    public void WatchFolders() => _watcher.Watch(Settings.Folders);
+
+    public void PlayTrackById(long id)
+    {
+        var track = _all.FirstOrDefault(t => t.Id == id) ?? Library.AllTracks().FirstOrDefault(t => t.Id == id);
+        if (track != null) Player.PlayAll([track], 0);
+    }
+
+    private void OnFolderActivity()
+    {
+        if (_disposed) return;
+        if (IsScanning) { _rescanPending = true; return; }
+        _ = ScanLocalAsync();
+    }
+
+    private async Task ScanLocalAsync()
+    {
+        if (_disposed || IsScanning || Settings.Folders.Count == 0) return;
+        _scan = new CancellationTokenSource();
+        var cancel = _scan.Token;
+        IsScanning = true;
+        try
+        {
+            var result = await Task.Run(() => _scanner.Scan(Settings.Folders, null, cancel), cancel);
+            Reload();
+            if (result.Added + result.Removed > 0)
+                ShowMessage(Tr($"自动更新了 {result.Added} 首，移除 {result.Removed} 首", $"{result.Added} updated, {result.Removed} removed"));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
+        finally
+        {
+            IsScanning = false;
+            ScanText = "";
+            if (_rescanPending && !_disposed) { _rescanPending = false; _ = ScanLocalAsync(); }
+        }
+    }
 
     [RelayCommand] private Task Rescan() => ScanAsync(true);
 
@@ -445,7 +622,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) { Reload(); }
         catch (Exception e) { Reload(); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
-        finally { IsScanning = false; ScanText = ""; }
+        finally
+        {
+            IsScanning = false;
+            ScanText = "";
+            if (_rescanPending && !_disposed) { _rescanPending = false; _ = ScanLocalAsync(); }
+        }
     }
 
     /// <summary>A server that cannot be reached keeps its songs in the library and does not stop the others.</summary>
@@ -620,7 +802,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         private Player Player => model.Player;
         public Track? Current => Player.Current;
         public bool Playing => Player.Engine.State == PlaybackState.Playing;
-        public long PositionMs => Player.Engine.State == PlaybackState.Stopped ? 0 : (long)Player.Engine.Position.TotalMilliseconds;
+        public long PositionMs => (long)Player.Position.TotalMilliseconds;
 
         public void Control(string action, long ms)
         {
@@ -645,11 +827,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var queue = Player.Queue;
         Settings.QueueIds = [.. queue.Select(q => q.Track.Id).Take(5000)];
         Settings.QueueIndex = queue.ToList().IndexOf(Player.CurrentEntry!);
+        Settings.QueuePositionMs = (long)Player.Position.TotalMilliseconds;
         Settings.Save();
     }
 
     public void Dispose()
     {
+        _disposed = true;
+        _watcher.Dispose();
         _scan?.Cancel();
         _clock.Stop();
         SaveState();

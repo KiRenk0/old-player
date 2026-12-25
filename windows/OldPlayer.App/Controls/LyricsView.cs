@@ -46,7 +46,7 @@ public sealed class LyricsView : FrameworkElement
 
     private void Invalidate() { _laidOutWidth = 0; InvalidateVisual(); }
 
-    private int NowMs => Model is { } m ? (int)m.Player.Engine.Position.TotalMilliseconds + m.Settings.LyricOffsetMs : 0;
+    private int NowMs => Model is { } m ? (int)m.Player.Position.TotalMilliseconds + m.LyricOffsetMs : 0;
 
     private void OnFrame(object? sender, EventArgs e)
     {
@@ -172,7 +172,7 @@ public sealed class LyricsView : FrameworkElement
         if (_document is not { Synced: true } || Model is not { } model) return;
         var y = e.GetPosition(this).Y - ActualHeight / 2 + _scroll;
         if (_rows.FirstOrDefault(r => y >= r.Top && y < r.Top + r.Height) is not { } row) return;
-        model.Player.Seek(TimeSpan.FromMilliseconds(Math.Max(0, row.Line.StartMs - model.Settings.LyricOffsetMs)));
+        model.Player.Seek(TimeSpan.FromMilliseconds(Math.Max(0, row.Line.StartMs - model.LyricOffsetMs)));
         _browsingUntil = default;
     }
 }

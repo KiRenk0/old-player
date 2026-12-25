@@ -101,7 +101,7 @@ public sealed class DesktopLyrics : Window
             return p;
         }
 
-        private int NowMs => (int)_model.Player.Engine.Position.TotalMilliseconds + _model.Settings.LyricOffsetMs;
+        private int NowMs => (int)_model.Player.Position.TotalMilliseconds + _model.LyricOffsetMs;
 
         private void OnFrame(object? sender, EventArgs e)
         {

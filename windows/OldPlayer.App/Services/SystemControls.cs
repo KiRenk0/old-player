@@ -49,7 +49,36 @@ public sealed class SystemControls : IDisposable
         };
         _tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) App.ShowShell(); };
         model.PropertyChanged += OnModel;
+        model.Player.Played += OnPlayed;
         UpdateStatus();
+        UpdateJumpList();
+    }
+
+    private void OnPlayed(Track track, DateTimeOffset since, long listenedMs) =>
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(UpdateJumpList);
+
+    private void UpdateJumpList()
+    {
+        if (System.Windows.Application.Current is not { } app || Environment.ProcessPath is not { Length: > 0 } exe) return;
+        try
+        {
+            var list = new System.Windows.Shell.JumpList { ShowRecentCategory = false, ShowFrequentCategory = false };
+            var category = Tr("最近播放", "Recently played");
+            foreach (var t in _model.Library.RecentHistory(30).Select(h => h.Track).DistinctBy(t => t.Id).Take(10))
+            {
+                list.JumpItems.Add(new System.Windows.Shell.JumpTask
+                {
+                    CustomCategory = category,
+                    Title = t.DisplayTitle,
+                    Description = $"{t.DisplayArtist} - {t.DisplayAlbum}",
+                    ApplicationPath = exe,
+                    Arguments = $"--play={t.Id}",
+                    IconResourcePath = exe,
+                });
+            }
+            System.Windows.Shell.JumpList.SetJumpList(app, list);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
     }
 
     private void OnModel(object? sender, PropertyChangedEventArgs e)
@@ -102,6 +131,7 @@ public sealed class SystemControls : IDisposable
     public void Dispose()
     {
         _model.PropertyChanged -= OnModel;
+        _model.Player.Played -= OnPlayed;
         _tray.Visible = false;
         _tray.Dispose();
         _owner.Dispose();

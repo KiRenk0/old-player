@@ -8,7 +8,6 @@ public partial class LyricsPane
     public LyricsPane()
     {
         InitializeComponent();
-        Loaded += (_, _) => Shift(0);
     }
 
     private void OnEarlier(object sender, RoutedEventArgs e) => Shift(500);
@@ -17,7 +16,6 @@ public partial class LyricsPane
     private void Shift(int ms)
     {
         if (DataContext is not MainViewModel model) return;
-        model.Settings.LyricOffsetMs += ms;
-        Offset.Text = Tr($"{model.Settings.LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒", $"{model.Settings.LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} s");
+        model.ShiftLyricOffset(ms);
     }
 }

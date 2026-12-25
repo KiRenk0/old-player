@@ -50,7 +50,7 @@ public sealed class Plugin
 
 /// <summary>
 /// The installed plugins: a folder with plugin.json and main.js for each, and beside it {id}.json with its switch, settings
-/// and storage. plugins/Plugins.kt is the same for Android.
+/// and storage. plugins/PluginBook.kt is the same for Android.
 /// </summary>
 public sealed class PluginBook : IDisposable
 {

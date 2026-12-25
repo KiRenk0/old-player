@@ -27,18 +27,11 @@ verified: e85faa1
 
 ## 已知的缺陷
 
-- Windows 用方向键快进网络歌曲会卡界面：`SkinWindow.OnKeyDown` 直接调用 `engine.Seek`，应当改用 `Player.Seek`。
-- Windows 用讲述人切换设置里的复选框不会保存。
-- 数据库没有升级机制，见 [library](library.md)。
 - 没有许可证，没有 CI。
 
-## 过时的注释（以这里为准）
+## 过时的注释
 
-| 文件 | 注释里写的 | 实际 |
-|---|---|---|
-| `Audio/Dsp.cs` | `android/core/src/main/cpp/dsp.h`、`shared/dsp-testdata` | `audio/Dsp.kt`、`shared/testdata/core.json` |
-| `Lyrics/Lyrics.cs` | `shared/lyrics-testdata` | `shared/testdata/core.json` |
-| `Plugins/PluginBook.cs` | `plugins/Plugins.kt` | `plugins/PluginBook.kt` |
+（此前 `Dsp.cs`、`Lyrics.cs`、`PluginBook.cs` 的三处过时注释已修正。）
 
 ## 没有在真实硬件上验证过
 

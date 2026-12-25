@@ -45,7 +45,7 @@ public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
 }
 
 /// <summary>
-/// LRC, enhanced LRC, SPL, TTML and SRT. The Kotlin port must agree with shared/lyrics-testdata.
+/// LRC, enhanced LRC, SPL, TTML and SRT. The Kotlin port must agree with shared/testdata/core.json.
 /// </summary>
 public static partial class LyricParser
 {

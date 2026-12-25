@@ -44,9 +44,9 @@
                     <TextBlock Text="{c:Tr '声音输出', 'Sound output'}" Style="{StaticResource Head}"/>
                     <TextBlock Text="{c:Tr '设备', 'Device'}"/>
                     <ComboBox x:Name="Device" Margin="0,4,0,10" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <CheckBox x:Name="BitPerfect" Content="{c:Tr '比特完美：不经过均衡器、响度平衡和软件音量', 'Bit-perfect: bypass equaliser, loudness levelling and software volume'}" Click="OnSound"/>
+                    <CheckBox x:Name="BitPerfect" Content="{c:Tr '比特完美：不经过均衡器、响度平衡和软件音量', 'Bit-perfect: bypass equaliser, loudness levelling and software volume'}" Checked="OnSound" Unchecked="OnSound"/>
                     <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '只对独占和 ASIO 输出有效，此时用设备自己的音量调节。ASIO 尚未在真实声卡上验证。', 'Only for exclusive and ASIO output; use the volume control of the device itself. ASIO is not yet verified on a real sound card.'}"/>
-                    <CheckBox x:Name="Dop" Content="{c:Tr 'DSD 以 DoP 方式直通', 'Pass DSD through as DoP'}" Click="OnSound"/>
+                    <CheckBox x:Name="Dop" Content="{c:Tr 'DSD 以 DoP 方式直通', 'Pass DSD through as DoP'}" Checked="OnSound" Unchecked="OnSound"/>
                     <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '解码器必须支持 DoP，否则会听到噪声。关闭时 DSD 会转换成 PCM。尚未在真实设备上验证。', 'The DAC must support DoP, otherwise you hear noise. When off, DSD is converted to PCM. Not yet verified on a real device.'}"/>
                     <TextBlock Text="{c:Tr '缓冲', 'Buffer'}"/>
                     <ComboBox x:Name="Latency" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
@@ -65,7 +65,7 @@
             <DockPanel Visibility="Collapsed">
                 <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,14">
                     <TextBlock Text="{c:Tr '均衡器', 'Equaliser'}" Style="{StaticResource Head}" Margin="0,0,18,0"/>
-                    <CheckBox x:Name="EqOn" Content="{c:Tr '启用', 'On'}" VerticalAlignment="Center" Click="OnEq"/>
+                    <CheckBox x:Name="EqOn" Content="{c:Tr '启用', 'On'}" VerticalAlignment="Center" Checked="OnEq" Unchecked="OnEq"/>
                     <ComboBox x:Name="EqPreset" DockPanel.Dock="Right" Width="150" DisplayMemberPath="Label" SelectionChanged="OnEqPreset"/>
                     <TextBlock DockPanel.Dock="Right" Text="{c:Tr '预设', 'Preset'}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                 </DockPanel>
@@ -75,10 +75,10 @@
 
             <StackPanel Visibility="Collapsed">
                 <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>
-                <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Click="OnLyrics"/>
+                <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。', 'When on, title and artist of the song being played are sent to lrclib.net.'}"/>
-                <CheckBox x:Name="Desktop" Content="{c:Tr '显示桌面歌词', 'Show desktop lyrics'}" Click="OnLyrics"/>
-                <CheckBox x:Name="DesktopLocked" Content="{c:Tr '锁定桌面歌词（鼠标可以穿过它点到下面的窗口）', 'Lock desktop lyrics (clicks go through to the window below)'}" Margin="0,8,0,0" Click="OnLyrics"/>
+                <CheckBox x:Name="Desktop" Content="{c:Tr '显示桌面歌词', 'Show desktop lyrics'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
+                <CheckBox x:Name="DesktopLocked" Content="{c:Tr '锁定桌面歌词（鼠标可以穿过它点到下面的窗口）', 'Lock desktop lyrics (clicks go through to the window below)'}" Margin="0,8,0,0" Checked="OnLyrics" Unchecked="OnLyrics"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                     <TextBlock Text="{c:Tr '桌面歌词字号', 'Desktop lyrics size'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <ComboBox x:Name="DesktopSize" Width="90" DisplayMemberPath="Label" SelectionChanged="OnLyrics"/>
@@ -137,7 +137,9 @@
                 <TextBlock Text="语言 / Language" Margin="0,0,0,4"/>
                 <ComboBox x:Name="LanguageBox" Width="250" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <TextBlock x:Name="LanguageHint" Style="{StaticResource Hint}" Visibility="Hidden"/>
-                <CheckBox x:Name="Tray" Content="{c:Tr '关闭窗口时留在托盘继续播放', 'Keep playing in the tray when the window is closed'}" Click="OnOther"/>
+                <CheckBox x:Name="Tray" Content="{c:Tr '关闭窗口时留在托盘继续播放', 'Keep playing in the tray when the window is closed'}" Checked="OnOther" Unchecked="OnOther"/>
+                <Button x:Name="FileAssocButton" Style="{StaticResource GlossButton}" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OnFileAssoc"/>
+                <TextBlock x:Name="FileAssocHint" Style="{StaticResource Hint}"/>
                 <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,16,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <StackPanel Orientation="Horizontal" Margin="0,18,0,4">

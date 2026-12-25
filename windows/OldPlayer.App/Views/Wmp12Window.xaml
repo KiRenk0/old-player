@@ -43,7 +43,7 @@
 
         <Border Grid.Row="2" Background="{DynamicResource Tabs.Back}" BorderBrush="{DynamicResource Frame.Edge}" BorderThickness="0,1,0,1">
             <DockPanel>
-                <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
+                <TextBox x:Name="SearchBox" AutomationProperties.Name="{c:Tr '搜索', 'Search'}" DockPanel.Dock="Right" Style="{StaticResource SearchBox}" Width="200" Height="22" Margin="0,0,8,0" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="6,0">
                     <Button Style="{StaticResource Tool}" Content="{c:Tr '文件 ▾', 'File ▾'}" Click="OnMainMenu"/>
                     <Button Style="{StaticResource Tool}" Content="{c:Tr '效果 ▾', 'Effects ▾'}" Click="OnVizMenu"/>

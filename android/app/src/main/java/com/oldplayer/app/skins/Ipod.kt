@@ -67,7 +67,9 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
     private fun music() = screen({ t("音乐", "Music") }, false,
         listOf(Section.Playlists, Section.Artists, Section.Albums, Section.Genres).map { s -> Entry(s.title, true) { later { val all = ui.groups(s, ui.tracks); { groups(s, all) } } } } +
             Entry(t("歌曲", "Songs"), true) { later { val all = ui.allSongs(); { songs(t("歌曲", "Songs"), all) } } } +
-            Entry(t("最近播放", "Recently Played"), true) { later { val all = ui.recent(100); { songs(t("最近播放", "Recently Played"), all) } } })
+            Entry(t("最近播放", "Recently Played"), true) { later { val all = ui.recent(100); { songs(t("最近播放", "Recently Played"), all) } } } +
+            Entry(t("最近添加", "Recently Added"), true) { later { val all = ui.tracks.sortedByDescending { it.addedAt }; { songs(t("最近添加", "Recently Added"), all) } } } +
+            Entry(t("我喜欢的", "Favorites"), true) { later { val all = ui.tracks.filter { it.rating >= 4 }.sortedByDescending { it.rating }; { songs(t("我喜欢的", "Favorites"), all) } } })
 
     /** Sorting thousands of names must not hold up the wheel. */
     private fun later(work: () -> () -> Unit) { scope.launch { withContext(Dispatchers.Default) { work() }() } }
@@ -84,6 +86,7 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("随机播放", "Shuffle"), value = { if (ui.shuffle) t("开", "On") else t("关", "Off") }) { ui.player.setShuffle(!ui.shuffle) },
         Entry(t("重复", "Repeat"), value = { when (ui.repeat) { RepeatMode.All -> t("全部", "All"); RepeatMode.One -> t("一首", "One"); else -> t("关", "Off") } }) { ui.cycleRepeat() },
         Entry(t("滴答声", "Clicker"), value = { if (clicks) t("开", "On") else t("关", "Off") }) { clicks = !clicks; ui.settings.wheelClicks = clicks },
+        Entry(t("睡眠定时器", "Sleep timer"), value = { ui.sleepText }) { ui.sleepMenu() },
         Entry(t("皮肤", "Skin"), true) { screen({ t("皮肤", "Skin") }, true, Skin.entries.map { s -> Entry(s.title) { ui.wear(s) } }) },
         Entry(t("重新扫描音乐", "Scan for Music")) { ui.music.rescan(true) },
         Entry(t("声音与更多…", "Sound and More…")) { ui.openSettings() }))
@@ -177,7 +180,7 @@ private fun Display(pod: Pod, modifier: Modifier) = Box(modifier.clip(RoundedCor
                         Layer.Menu -> MenuLayer(pod, screen)
                         Layer.Now -> NowLayer(pod)
                         Layer.Flow -> FlowLayer(pod)
-                        Layer.Words -> LyricsView(Color.White, 56.light, 14.5.sp, Modifier.fillMaxSize().background(Color.Black))
+                        Layer.Words -> LyricsView(Color.White, 56.light, 14.5.sp, Modifier.fillMaxSize().background(Color.Black), adjust = false)
                         Layer.Viz -> VizView(Modifier.fillMaxSize()) { pod.pressed(WheelKey.Centre) }
                     }
                 }

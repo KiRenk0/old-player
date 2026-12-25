@@ -139,6 +139,89 @@ public class EngineTests
     }
 
     [Fact]
+    public async Task Restore_resumes_from_saved_position_and_clamps_near_end()
+    {
+        using var db = new LibraryDb(":memory:");
+        var heard = new List<float>();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, heard));
+        var track = new Track { Uri = Sample("s.flac"), Title = "S", DurationMs = 4000 };
+
+        player.Restore([track], 0, TimeSpan.FromSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(2), player.Position);
+
+        var started = new TaskCompletionSource();
+        player.Started += _ => started.TrySetResult();
+        player.TogglePlay();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(SpinWait.SpinUntil(() => player.Engine.State == PlaybackState.Playing, TimeSpan.FromSeconds(10)));
+        Assert.True(player.Position >= TimeSpan.FromSeconds(1.5), $"expected >= 1.5s, got {player.Position}");
+
+        player.Stop();
+        Assert.True(SpinWait.SpinUntil(() => player.Engine.State == PlaybackState.Stopped, TimeSpan.FromSeconds(5)));
+        Assert.Equal(TimeSpan.Zero, player.Position);
+
+        player.Restore([track], 0, TimeSpan.FromSeconds(3.8));
+        Assert.Equal(TimeSpan.Zero, player.Position); // clamped near end
+    }
+
+    [Fact]
+    public async Task ClearQueue_stops_playback_and_empties_state()
+    {
+        using var db = new LibraryDb(":memory:");
+        var heard = new List<float>();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, heard));
+        var started = new TaskCompletionSource();
+        player.TrackChanged += _ => started.TrySetResult();
+        player.PlayAll([new Track { Uri = Sample("s.flac") }, new Track { Uri = Sample("gap1.flac") }]);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        player.ClearQueue();
+        Assert.Empty(player.Queue);
+        Assert.Null(player.Current);
+        Assert.True(SpinWait.SpinUntil(() => player.Engine.State == PlaybackState.Stopped, TimeSpan.FromSeconds(5)));
+        Assert.Equal(TimeSpan.Zero, player.Position);
+    }
+
+    [Fact]
+    public async Task Sleep_after_track_stops_gapless_advance()
+    {
+        using var db = new LibraryDb(":memory:");
+        var heard = new List<float>();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, heard));
+        var started = new List<string>();
+        var finished = new TaskCompletionSource();
+        player.TrackChanged += t => { lock (started) started.Add(t.Title); };
+        player.Engine.Finished += () => finished.TrySetResult();
+        player.PlayAll([
+            new Track { Uri = Sample("gap1.flac"), Title = "One" },
+            new Track { Uri = Sample("gap2.flac"), Title = "Two" },
+        ]);
+        await Task.Delay(50);
+        player.SetSleepTimer(null, afterTrack: true);
+        Assert.True(player.SleepAfterTrack);
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await Task.Delay(100);
+        Assert.False(player.SleepAfterTrack);
+        lock (started) Assert.Equal(["One"], started);
+    }
+
+    [Fact]
+    public async Task Timed_sleep_timer_pauses_playback()
+    {
+        using var db = new LibraryDb(":memory:");
+        var heard = new List<float>();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, heard));
+        var started = new TaskCompletionSource();
+        player.TrackChanged += _ => started.TrySetResult();
+        player.PlayAll([new Track { Uri = Sample("s.flac"), Title = "S" }]);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        player.SetSleepTimer(TimeSpan.FromMilliseconds(150));
+        Assert.NotNull(player.SleepUntil);
+        Assert.True(SpinWait.SpinUntil(() => player.Engine.State == PlaybackState.Paused && player.SleepUntil is null, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public void Equalizer_boosts_only_its_band()
     {
         double Gain(double hz)
@@ -335,6 +418,91 @@ public class LibraryTests : IDisposable
         Assert.Equal(3, db.RecentHistory(10).Count);
         Assert.True(LibraryDb.CountsAsPlay(100_000, 200_000));
         Assert.False(LibraryDb.CountsAsPlay(50_000, 200_000));
+    }
+
+    [Fact]
+    public void Upgrades_v1_database_and_preserves_history_playlists_and_per_track_lyric_offset()
+    {
+        var path = Path.Combine(_folder, "v1.db");
+        using (var raw = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            raw.Open();
+            using var cmd = raw.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE tracks(
+                  id INTEGER PRIMARY KEY, uri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL,
+                  album_artist TEXT NOT NULL, genre TEXT NOT NULL, composer TEXT NOT NULL, year INTEGER NOT NULL,
+                  track_no INTEGER NOT NULL, disc_no INTEGER NOT NULL, duration_ms INTEGER NOT NULL, codec TEXT NOT NULL,
+                  sample_rate INTEGER NOT NULL, bit_depth INTEGER NOT NULL, channels INTEGER NOT NULL, bit_rate INTEGER NOT NULL,
+                  cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
+                  album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
+                  play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
+                  UNIQUE(uri, cue_start_ms));
+                CREATE TABLE playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+                CREATE TABLE playlist_items(
+                  playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                  position INTEGER NOT NULL,
+                  track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                  PRIMARY KEY(playlist_id, position));
+                CREATE TABLE history(
+                  id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                  played_at INTEGER NOT NULL, listened_ms INTEGER NOT NULL);
+                INSERT INTO tracks(id,uri,title,artist,album,album_artist,genre,composer,year,track_no,disc_no,duration_ms,codec,sample_rate,bit_depth,channels,bit_rate,cue_start_ms,size,modified_at,added_at,play_count,rating)
+                VALUES(7,'/m/old.flac','Old','Singer','Album','','','',2001,1,1,180000,'flac',44100,16,2,900,0,100,200,300,3,4);
+                INSERT INTO playlists(id,name,created_at) VALUES(1,'Keep',300);
+                INSERT INTO playlist_items(playlist_id,position,track_id) VALUES(1,0,7);
+                INSERT INTO history(track_id,played_at,listened_ms) VALUES(7,400,180000);
+                PRAGMA user_version = 0;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        using (var db = new LibraryDb(path))
+        {
+            var t = Assert.Single(db.AllTracks());
+            Assert.Equal((7L, 3, 4, 0), (t.Id, t.PlayCount, t.Rating, t.LyricOffsetMs));
+            Assert.Equal(7L, Assert.Single(db.PlaylistTracks(1)).Id);
+            Assert.Equal((1, 180_000L), db.Totals(DateTimeOffset.UnixEpoch));
+
+            db.SetLyricOffset(7, 750);
+            Assert.Equal(750, Assert.Single(db.AllTracks()).LyricOffsetMs);
+
+            db.Upsert([t with { Title = "New", Size = 101 }]);
+            var after = Assert.Single(db.AllTracks());
+            Assert.Equal(("New", 3, 4, 750), (after.Title, after.PlayCount, after.Rating, after.LyricOffsetMs));
+        }
+
+        using (var check = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            check.Open();
+            using var cmd = check.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version";
+            Assert.Equal(2, Convert.ToInt32(cmd.ExecuteScalar()));
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
+
+    [Fact]
+    public async Task FolderWatcher_debounces_audio_changes_and_ignores_unrelated_files()
+    {
+        var count = 0;
+        var fired = new TaskCompletionSource();
+        using var watcher = new FolderWatcher(() =>
+        {
+            Interlocked.Increment(ref count);
+            fired.TrySetResult();
+        }, TimeSpan.FromMilliseconds(150));
+        watcher.Watch([_folder]);
+
+        File.WriteAllText(Path.Combine(_folder, "note.png"), "ignored");
+        await Task.Delay(350);
+        Assert.Equal(0, Volatile.Read(ref count));
+
+        Copy("s.flac");
+        Copy("gap1.flac");
+        await fired.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.Delay(300);
+        Assert.Equal(1, Volatile.Read(ref count));
     }
 
     public void Dispose() => Directory.Delete(_folder, true);

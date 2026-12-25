@@ -69,7 +69,7 @@ class FloatingLyrics(private val ui: Ui) {
                 icon(c, Icons.Close, width - 24 * dp)
             }
             val doc = ui.lyrics
-            val ms = (ui.exactPosition() * 1000).toInt() + ui.settings.lyricOffsetMs
+            val ms = (ui.exactPosition() * 1000).toInt() + ui.lyricOffsetMs
             val i = if (doc.synced) doc.indexAt(ms) else -1
             val line = doc.lines.getOrNull(i)
             val text = line?.text ?: ui.track?.let { "${it.displayTitle} - ${it.displayArtist}" } ?: ""

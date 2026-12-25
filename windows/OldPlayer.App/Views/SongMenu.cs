@@ -24,6 +24,16 @@ public static class SongMenu
         menu.Items.Add(Item(Tr("播放", "Play"), () => { if (tracks.Count > 1) model.Player.PlayAll(tracks); else model.PlaySongCommand.Execute(tracks[0]); }));
         menu.Items.Add(Item(Tr("下一首播放", "Play next"), () => model.Player.Enqueue(tracks, true)));
         menu.Items.Add(Item(Tr("加入播放队列", "Add to queue"), () => model.Player.Enqueue(tracks, false)));
+        var liked = tracks.All(t => t.Rating >= 4);
+        menu.Items.Add(Item(liked ? Tr("取消喜欢", "Unfavorite") : Tr("喜欢", "Favorite"), () => model.SetRating(tracks, liked ? 0 : 5)));
+        var stars = new MenuItem { Header = Tr("星级", "Rating") };
+        stars.Items.Add(Item(Tr("清除评分", "Clear rating"), () => model.SetRating(tracks, 0)));
+        for (var r = 1; r <= 5; r++)
+        {
+            var level = r;
+            stars.Items.Add(Item(new string('★', level), () => model.SetRating(tracks, level)));
+        }
+        menu.Items.Add(stars);
         var add = new MenuItem { Header = Tr("添加到播放列表", "Add to playlist") };
         foreach (var p in model.Playlists) add.Items.Add(Item(p.Title.Replace("_", "__"), () => model.AddToPlaylist(p.PlaylistId, tracks)));
         add.Items.Add(Item(Tr("新建播放列表…", "New playlist…"), () => { if (Prompt.Ask(owner, Tr("新建播放列表", "New playlist"), "") is { } name) model.AddToPlaylist(model.Library.CreatePlaylist(name), tracks); }));

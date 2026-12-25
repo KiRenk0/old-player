@@ -54,7 +54,7 @@
         <Border Grid.Row="1" Background="{DynamicResource Tabs.Back}" BorderBrush="#2E9DBE" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBox AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Style="{StaticResource SearchBox}" Width="190" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
+                    <TextBox x:Name="SearchBox" AutomationProperties.Name="{c:Tr '搜索', 'Search'}" Style="{StaticResource SearchBox}" Width="190" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=180}"/>
                     <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Menu}" Click="OnMainMenu" ToolTip="{c:Tr '菜单', 'Menu'}" Margin="6,0"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" WindowChrome.IsHitTestVisibleInChrome="True">

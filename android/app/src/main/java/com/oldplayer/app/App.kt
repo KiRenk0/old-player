@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.*
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
@@ -99,9 +100,29 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (saved == null) {
+            if (intent?.action == Intent.ACTION_VIEW) openFrom(intent)
             if (ui.mayRead) ui.music.rescan(false)
             askToRead()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
+    }
+
+    private fun openFrom(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val name = if (uri.scheme == "content") {
+            try {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null }
+        } else null
+        ui.openExternal(uri, name ?: uri.lastPathSegment)
     }
 
     private fun askToRead() = ask.launch(listOfNotNull(permission, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())

@@ -2,7 +2,7 @@ namespace OldPlayer.Core.Audio;
 
 /// <summary>
 /// Ten peaking filters (RBJ cookbook) in transposed direct form II, plus preamp.
-/// android/core/src/main/cpp/dsp.h implements the same maths; shared/dsp-testdata checks both.
+/// android/core/src/main/java/com/oldplayer/core/audio/Dsp.kt implements the same maths; shared/testdata/core.json checks both.
 /// </summary>
 public sealed class Equalizer
 {

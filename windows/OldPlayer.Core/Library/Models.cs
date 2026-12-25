@@ -37,6 +37,7 @@ public sealed record Track
     public int PlayCount { get; init; }
     public long? LastPlayedAt { get; init; }
     public int Rating { get; init; }
+    public int LyricOffsetMs { get; init; }
 
     /// <summary>Lists hand this to screen readers.</summary>
     public override string ToString() => $"{DisplayTitle}, {DisplayArtist}, {DurationText}";

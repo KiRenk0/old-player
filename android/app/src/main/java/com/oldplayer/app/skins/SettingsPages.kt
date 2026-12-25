@@ -46,10 +46,13 @@ fun SettingsPage() {
             PickRow(t("响度前级", "Levelling preamp"), engine.replayGainPreampDb, (-6..6).map { it.toDouble() to "${if (it > 0) "+" else ""}$it dB" }) { set(engine.copy(replayGainPreampDb = it)) }
             GoRow(t("计算没有响度信息的歌曲", "Measure songs without loudness data"), ui.tracks.count { it.trackGain == null && !it.isNetwork }.let { if (it == 0) t("没有", "none") else "$it" }) { ui.measure(ui.tracks.filter { it.trackGain == null }) }
             PickRow(t("交叉淡化", "Crossfade"), engine.crossfadeSeconds, listOf(0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = it)) }
+            GoRow(t("睡眠定时器", "Sleep timer"), ui.sleepText, onClick = ui::sleepMenu)
         }
         Block(t("歌词", "Lyrics"), t("开启在线查找后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。", "With online lookup on, title and artist of the song being played are sent to lrclib.net.")) {
             SwitchRow(t("本地没有歌词时在线查找", "Look online when there are none here"), s.onlineLyrics) { v -> changed { s.onlineLyrics = v; if (v) ui.lyricsAgain() } }
-            PickRow(t("歌词时间调整", "Timing"), s.lyricOffsetMs, (-6..6).map { it * 250 to if (it == 0) t("不调整", "None") else if (it > 0) t("提前 ${it * 0.25} 秒", "${it * 0.25} s earlier") else t("推后 ${-it * 0.25} 秒", "${-it * 0.25} s later") }) { changed { s.lyricOffsetMs = it } }
+            val hasTrack = ui.track != null
+            if (hasTrack) PickRow(t("当前歌曲歌词时间", "Song lyric timing"), ui.lyricOffsetMs, (-6..6).map { it * 250 to if (it == 0) t("不调整", "None") else if (it > 0) t("提前 ${it * 0.25} 秒", "${it * 0.25} s earlier") else t("推后 ${-it * 0.25} 秒", "${-it * 0.25} s later") }) { changed { ui.setLyricOffset(it) } }
+            else GoRow(t("歌词时间调整", "Timing"), t("未播放歌曲", "No song"), onClick = null)
             SwitchRow(t("悬浮歌词，显示在其他应用上面", "Floating lyrics above other apps"), s.floatingLyrics && ui.floating.allowed) { v -> changed { s.floatingLyrics = v; if (v && !ui.floating.allowed) ui.wish(Wish.AllowOverlay) else ui.floating.update() } }
             SwitchRow(t("锁定悬浮歌词，触摸会穿过它", "Lock it, touches go through"), s.floatingLocked) { v -> changed { s.floatingLocked = v; ui.floating.update() } }
             PickRow(t("悬浮歌词字号", "Floating text size"), s.floatingSize, listOf(16, 19, 22, 26, 30, 36).map { it to "$it" }) { changed { s.floatingSize = it; ui.floating.update() } }

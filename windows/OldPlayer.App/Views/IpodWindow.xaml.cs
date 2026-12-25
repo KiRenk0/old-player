@@ -77,6 +77,8 @@ public partial class IpodWindow
         .. new[] { Section.Playlists, Section.Artists, Section.Albums, Section.Genres }.Select(s => new IpodEntry(MainViewModel.SectionName(s), () => Push(GroupPage(s)), true)),
         new(Tr("歌曲", "Songs"), () => Push(SongPage(Tr("歌曲", "Songs"), [.. Model.AllTracks.OrderBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
         new(Tr("最近播放", "Recently played"), () => Push(SongPage(Tr("最近播放", "Recently played"), [.. Model.Library.RecentHistory(100).Select(h => h.Track).DistinctBy(t => t.Id)])), true),
+        new(Tr("最近添加", "Recently added"), () => Push(SongPage(Tr("最近添加", "Recently added"), [.. Model.AllTracks.OrderByDescending(t => t.AddedAt)])), true),
+        new(Tr("我喜欢的", "Favorites"), () => Push(SongPage(Tr("我喜欢的", "Favorites"), [.. Model.AllTracks.Where(t => t.Rating >= 4).OrderByDescending(t => t.Rating).ThenBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
     ], false);
 
     private Page GroupPage(Section section) => new(MainViewModel.SectionName(section),

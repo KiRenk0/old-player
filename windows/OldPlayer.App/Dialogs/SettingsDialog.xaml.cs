@@ -151,7 +151,12 @@ public partial class SettingsDialog
         _faders.Add(fader);
     }
 
-    private void OnEq(object sender, RoutedEventArgs e) => ApplyEq();
+    private void OnEq(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        ApplyEq();
+        Settings.Save();
+    }
 
     private void OnEqPreset(object sender, SelectionChangedEventArgs e)
     {
@@ -162,6 +167,7 @@ public partial class SettingsDialog
         EqOn.IsChecked = true;
         _loading = false;
         ApplyEq();
+        Settings.Save();
     }
 
     private void ApplyEq()
@@ -185,6 +191,7 @@ public partial class SettingsDialog
         ShowSources();
         Fill(LanguageBox, [new("跟随 Windows / Same as Windows", ""), new("中文", "zh"), new("English", "en")], Settings.Language);
         Tray.IsChecked = Settings.CloseToTray;
+        UpdateFileAssoc();
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
     }
@@ -192,12 +199,14 @@ public partial class SettingsDialog
     private void OnLyrics(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        var turnedOn = !Settings.OnlineLyrics && Online.IsChecked == true;
         Settings.OnlineLyrics = Online.IsChecked == true;
         Settings.DesktopLyricsLocked = DesktopLocked.IsChecked == true;
         Settings.DesktopLyricsSize = Picked<double>(DesktopSize);
         Settings.DesktopLyrics = Desktop.IsChecked == true;
         DesktopLyrics.Update(_model);
         Settings.Save();
+        if (turnedOn && _model.Lyrics.Lines.Count == 0) _model.ReloadLyrics();
     }
 
     private async void OnAddFolder(object sender, RoutedEventArgs e)
@@ -216,10 +225,34 @@ public partial class SettingsDialog
         await FoldersChanged();
     }
 
+    private void UpdateFileAssoc()
+    {
+        var on = FileAssociations.IsRegistered();
+        FileAssocButton.Content = on ? Tr("取消“打开方式”登记", "Unregister from “Open with”") : Tr("登记到系统的“打开方式”", "Register in Windows “Open with”");
+        FileAssocHint.Text = on
+            ? Tr("已登记到当前 Windows 账户。可在系统“默认应用”中设为默认播放器。", "Registered for this Windows account. You can also choose Old Player in Windows Default apps.")
+            : Tr("登记后可以在资源管理器里右键或双击音频文件用 Old Player 打开。", "Once registered, you can open audio files in Old Player from Explorer’s “Open with” menu or Default apps.");
+    }
+
+    private void OnFileAssoc(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (FileAssociations.IsRegistered()) FileAssociations.Unregister();
+            else FileAssociations.Register();
+            UpdateFileAssoc();
+        }
+        catch (Exception x) when (x is UnauthorizedAccessException or IOException or System.Security.SecurityException or InvalidOperationException)
+        {
+            FileAssocHint.Text = x.Message;
+        }
+    }
+
     private async Task FoldersChanged()
     {
         Settings.Save();
         FolderList.ItemsSource = Settings.Folders.ToList();
+        _model.WatchFolders();
         if (!_model.IsScanning) await _model.RescanCommand.ExecuteAsync(null);
     }
 
@@ -331,6 +364,7 @@ public partial class SettingsDialog
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         KeepFields();
+        Settings.Save();
         base.OnClosing(e);
     }
 

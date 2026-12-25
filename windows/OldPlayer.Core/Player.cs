@@ -25,6 +25,10 @@ public sealed class Player : IDisposable
     private readonly Dictionary<string, IMediaSource> _sources = [];
     private readonly Random _random = new();
     private QueueEntry? _current;
+    private TimeSpan _resumeFrom;
+    private DateTimeOffset? _sleepUntil;
+    private bool _sleepAfterTrack;
+    private Timer? _sleepTimer;
     private bool _shuffle;
     private RepeatMode _repeat;
     private int _failures;
@@ -37,7 +41,13 @@ public sealed class Player : IDisposable
         Engine = new PlaybackEngine(NextItem, createOutput);
         Engine.ItemStarted += OnItemStarted;
         Engine.StateChanged += OnStateChanged;
-        Engine.Finished += () => { RecordListening(); };
+        Engine.Finished += () =>
+        {
+            RecordListening();
+            bool cleared;
+            lock (_lock) { cleared = _sleepAfterTrack; _sleepAfterTrack = false; }
+            if (cleared) SleepChanged?.Invoke();
+        };
         Engine.Failed += OnFailed;
         _worker = Task.Run(async () => { await foreach (var act in _orders.Reader.ReadAllAsync()) act(); });
     }
@@ -47,11 +57,23 @@ public sealed class Player : IDisposable
     public Track? Current { get { lock (_lock) return _current?.Track; } }
     public QueueEntry? CurrentEntry { get { lock (_lock) return _current; } }
     public IReadOnlyList<QueueEntry> Queue { get { lock (_lock) return [.. _queue]; } }
+    public TimeSpan Position
+    {
+        get
+        {
+            if (Engine.State != PlaybackState.Stopped) return Engine.Position;
+            lock (_lock) return _resumeFrom;
+        }
+    }
+    public DateTimeOffset? SleepUntil { get { lock (_lock) return _sleepUntil; } }
+    public bool SleepAfterTrack { get { lock (_lock) return _sleepAfterTrack; } }
+    public bool HasSleepTimer { get { lock (_lock) return _sleepAfterTrack || _sleepUntil != null; } }
 
     public event Action<Track>? TrackChanged;
     public event Action? QueueChanged;
     public event Action<PlaybackState>? StateChanged;
     public event Action<string>? Error;
+    public event Action? SleepChanged;
     /// <summary>A song was heard for long enough to count: which, since when, and for how many milliseconds.</summary>
     public event Action<Track, DateTimeOffset, long>? Played;
     /// <summary>A song began to play. Unlike <see cref="TrackChanged"/> not raised for new tags or a restored queue.</summary>
@@ -102,6 +124,7 @@ public sealed class Player : IDisposable
             _queue.AddRange(tracks.Select(t => new QueueEntry(t)));
             first = _queue.ElementAtOrDefault(startIndex);
             _failures = 0;
+            _resumeFrom = TimeSpan.Zero;
             SetCurrent(first);
             Reorder();
         }
@@ -138,7 +161,7 @@ public sealed class Player : IDisposable
     {
         lock (_lock)
         {
-            if (from < 0 || from >= _queue.Count || to < 0 || to >= _queue.Count) return;
+            if (from < 0 || from >= _queue.Count || to < 0 || to >= _queue.Count || from == to) return;
             var e = _queue[from];
             _queue.RemoveAt(from);
             _queue.Insert(to, e);
@@ -148,14 +171,41 @@ public sealed class Player : IDisposable
         QueueChanged?.Invoke();
     }
 
+    public void ClearQueue()
+    {
+        RecordListening();
+        bool sleepChanged;
+        lock (_lock)
+        {
+            _queue.Clear();
+            _order.Clear();
+            _current = null;
+            _resumeFrom = TimeSpan.Zero;
+            _sleepTimer?.Dispose();
+            _sleepTimer = null;
+            sleepChanged = _sleepAfterTrack || _sleepUntil != null;
+            _sleepAfterTrack = false;
+            _sleepUntil = null;
+        }
+        Engine.InvalidateNext();
+        Replace(Engine.Stop);
+        if (sleepChanged) SleepChanged?.Invoke();
+        QueueChanged?.Invoke();
+    }
+
     /// <summary>Restores the queue from the last session without starting it.</summary>
-    public void Restore(IEnumerable<Track> tracks, int index)
+    public void Restore(IEnumerable<Track> tracks, int index, TimeSpan position = default)
     {
         lock (_lock)
         {
             _queue.Clear();
             _queue.AddRange(tracks.Select(t => new QueueEntry(t)));
-            SetCurrent(_queue.ElementAtOrDefault(index));
+            var current = _queue.ElementAtOrDefault(index);
+            SetCurrent(current);
+            var clamped = position > TimeSpan.Zero ? position : TimeSpan.Zero;
+            if (current != null && current.Track.DurationMs > 0 && clamped >= current.Track.Duration - TimeSpan.FromSeconds(1))
+                clamped = TimeSpan.Zero;
+            _resumeFrom = clamped;
             Reorder();
         }
         QueueChanged?.Invoke();
@@ -170,6 +220,14 @@ public sealed class Player : IDisposable
                 if (updated.TryGetValue(e.Track.Id, out var t)) e.Track = t;
         QueueChanged?.Invoke();
         if (Current is { } c && updated.ContainsKey(c.Id)) TrackChanged?.Invoke(c);
+    }
+
+    /// <summary>Updates one track in the queue without raising <see cref="TrackChanged"/>.</summary>
+    public void UpdateTrack(Track updated)
+    {
+        lock (_lock)
+            foreach (var e in _queue)
+                if (e.Track.Id == updated.Id) e.Track = updated;
     }
 
     private void Reorder()
@@ -200,6 +258,7 @@ public sealed class Player : IDisposable
     {
         lock (_lock)
         {
+            if (_sleepAfterTrack) return null;
             var before = (QueueEntry)after.Tag;
             if (_repeat == RepeatMode.One) return ToItem(before);
             var from = _order.Contains(before) ? before : _current;
@@ -276,6 +335,17 @@ public sealed class Player : IDisposable
 
     public void Seek(TimeSpan position)
     {
+        if (Engine.State == PlaybackState.Stopped)
+        {
+            lock (_lock)
+            {
+                if (_current is null) return;
+                var clamped = position < TimeSpan.Zero ? TimeSpan.Zero : position;
+                if (_current.Track.DurationMs > 0 && clamped > _current.Track.Duration) clamped = _current.Track.Duration;
+                _resumeFrom = clamped;
+            }
+            return;
+        }
         CancellationTokenSource? old = null;
         int mine;
         lock (_lock)
@@ -296,7 +366,11 @@ public sealed class Player : IDisposable
         StateChanged?.Invoke(Engine.State); // the output's description may be a new one
     });
 
-    public void PlayEntry(QueueEntry e) => Start(e);
+    public void PlayEntry(QueueEntry e)
+    {
+        lock (_lock) _resumeFrom = TimeSpan.Zero;
+        Start(e);
+    }
 
     public void TogglePlay() => Order(() =>
     {
@@ -306,8 +380,9 @@ public sealed class Player : IDisposable
             case PlaybackState.Paused: Engine.Resume(); break;
             default:
                 QueueEntry? e;
-                lock (_lock) e = _current ?? _order.FirstOrDefault();
-                if (e != null) Start(e);
+                TimeSpan from;
+                lock (_lock) { e = _current ?? _order.FirstOrDefault(); from = _resumeFrom; }
+                if (e != null) Start(e, from);
                 break;
         }
     });
@@ -315,20 +390,49 @@ public sealed class Player : IDisposable
     public void Next()
     {
         QueueEntry? e;
-        lock (_lock) e = Neighbour(1, true);
+        lock (_lock) { e = Neighbour(1, true); if (e != null) _resumeFrom = TimeSpan.Zero; }
         if (e != null) Start(e);
     }
 
     /// <summary>Restarts the track first, like the iPod did, and goes back only near its beginning.</summary>
     public void Previous()
     {
-        if (Engine.Position.TotalSeconds > 3) { Seek(TimeSpan.Zero); return; }
+        if (Position.TotalSeconds > 3) { Seek(TimeSpan.Zero); return; }
         QueueEntry? e;
-        lock (_lock) e = Neighbour(-1, true);
+        lock (_lock) { e = Neighbour(-1, true); if (e != null) _resumeFrom = TimeSpan.Zero; }
         if (e != null) Start(e);
     }
 
-    public void Stop() { RecordListening(); Replace(Engine.Stop); }
+    public void Stop() { RecordListening(); lock (_lock) _resumeFrom = TimeSpan.Zero; Replace(Engine.Stop); }
+
+    public void SetSleepTimer(TimeSpan? duration, bool afterTrack = false)
+    {
+        lock (_lock)
+        {
+            _sleepTimer?.Dispose();
+            _sleepTimer = null;
+            _sleepAfterTrack = afterTrack;
+            _sleepUntil = !afterTrack && duration is { Ticks: > 0 } d ? DateTimeOffset.UtcNow + d : null;
+            if (_sleepUntil != null) _sleepTimer = new Timer(_ => OnSleepExpired(), null, duration!.Value, Timeout.InfiniteTimeSpan);
+        }
+        Engine.InvalidateNext();
+        SleepChanged?.Invoke();
+    }
+
+    public void CancelSleepTimer() => SetSleepTimer(null, false);
+
+    private void OnSleepExpired()
+    {
+        lock (_lock)
+        {
+            if (_sleepUntil is null) return;
+            _sleepTimer?.Dispose();
+            _sleepTimer = null;
+            _sleepUntil = null;
+        }
+        Order(Engine.Pause);
+        SleepChanged?.Invoke();
+    }
 
     // ---- engine events -------------------------------------------------------------------------
 
@@ -342,6 +446,7 @@ public sealed class Player : IDisposable
         lock (_lock)
         {
             SetCurrent(e);
+            if (Engine.State != PlaybackState.Stopped) _resumeFrom = TimeSpan.Zero;
             _failures = 0;
         }
         _listeningSince = DateTimeOffset.UtcNow;
@@ -353,6 +458,7 @@ public sealed class Player : IDisposable
 
     private void OnStateChanged(PlaybackState s)
     {
+        if (s != PlaybackState.Stopped) lock (_lock) _resumeFrom = TimeSpan.Zero;
         if (s == PlaybackState.Playing) _listening.Start(); else _listening.Stop();
         StateChanged?.Invoke(s);
     }
@@ -433,6 +539,7 @@ public sealed class Player : IDisposable
     public void Dispose()
     {
         RecordListening();
+        lock (_lock) { _sleepTimer?.Dispose(); _sleepTimer = null; }
         _reading.Cancel();
         _orders.Writer.TryComplete();
         _worker.Wait(TimeSpan.FromSeconds(5));

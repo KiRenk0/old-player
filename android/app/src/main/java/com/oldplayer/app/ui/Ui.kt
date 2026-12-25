@@ -33,7 +33,12 @@ enum class Skin(val id: String, private val zh: String, private val en: String) 
 
 enum class Section(private val zh: String, private val en: String) {
     Playlists("播放列表", "Playlists"), Artists("艺术家", "Artists"), Songs("歌曲", "Songs"), Albums("专辑", "Albums"), Genres("流派", "Genres"),
-    Recent("最近播放", "Recently played"), Stats("听歌统计", "Statistics");
+    Recent("最近播放", "Recently played"), Added("最近添加", "Recently added"), Favorites("我喜欢的", "Favorites"), Stats("听歌统计", "Statistics");
+    val title get() = t(zh, en)
+}
+
+enum class SongSort(private val zh: String, private val en: String) {
+    Default("默认", "Default"), Title("标题", "Title"), Artist("艺术家", "Artist"), Year("年份", "Year"), Added("添加时间", "Date added"), Plays("播放次数", "Play count");
     val title get() = t(zh, en)
 }
 
@@ -91,6 +96,10 @@ class Ui private constructor(val context: Context) {
     var viz by mutableStateOf(effects.firstOrNull { it.id == settings.viz } ?: effects.first()); private set
     var section by mutableStateOf(Section.Albums); private set
     var group by mutableStateOf<Group?>(null); private set
+    var sort by mutableStateOf(SongSort.Default); private set
+    var sortDesc by mutableStateOf(false); private set
+    var pickedIds by mutableStateOf<Set<Long>>(emptySet()); private set
+    val picking get() = pickedIds.isNotEmpty()
     var search by mutableStateOf("")
     var page by mutableStateOf(Page(Section.Albums, null, emptyList(), emptyList(), null, emptyList())); private set
     /** False until the library has been read, so nobody is told it is empty too early. */
@@ -104,8 +113,10 @@ class Ui private constructor(val context: Context) {
     var queue by mutableStateOf<List<QueueEntry>>(emptyList()); private set
     var shuffle by mutableStateOf(false); private set
     var repeat by mutableStateOf(RepeatMode.Off); private set
+    var sleep by mutableStateOf(SleepState()); private set
     var scanning by mutableStateOf<String?>(null); private set
     var lyrics by mutableStateOf(NO_LYRICS); private set
+    var lyricOffsetMs by mutableIntStateOf(0); private set
     var toast by mutableStateOf<String?>(null); private set
     var volume by mutableFloatStateOf(0f); private set
     var position by mutableDoubleStateOf(0.0); private set
@@ -142,13 +153,14 @@ class Ui private constructor(val context: Context) {
 
     init {
         fun <T> Flow<T>.into(set: (T) -> Unit) = scope.launch { collect { set(it) } }
-        player.current.into { current = it; refreshPosition() }
+        player.current.into { current = it; lyricOffsetMs = it?.track?.lyricOffsetMs ?: 0; refreshPosition() }
         player.playing.into { info = it?.second }
         player.output.into { output = it }
         player.state.into { playing = it == PlaybackState.Playing; refreshPosition() }
         player.queue.into { queue = it }
         player.shuffle.into { shuffle = it }
         player.repeat.into { repeat = it }
+        player.sleep.into { sleep = it }
         player.seeks.into { refreshPosition() }
         music.scanning.into { scanning = it }
         music.plugins.changes.into {
@@ -166,8 +178,8 @@ class Ui private constructor(val context: Context) {
             }
         }
         scope.launch {
-            combine(snapshotFlow { Triple(section, group, search) }, music.tracks.filterNotNull(), music.changes) { s, all, _ -> s to all }
-                .collectLatest { (s, all) -> page = withContext(Dispatchers.Default) { build(s.first, s.second, s.third.trim(), all) } }
+            combine(snapshotFlow { Triple(section, group, search) }, snapshotFlow { sort to sortDesc }, music.tracks.filterNotNull(), music.changes) { s, orderBy, all, _ -> Triple(s, orderBy, all) }
+                .collectLatest { (s, orderBy, all) -> page = withContext(Dispatchers.Default) { build(s.first, s.second, s.third.trim(), all, orderBy.first, orderBy.second) } }
         }
         scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { loadLyrics(it) } }
         scope.launch(Dispatchers.IO) { covers.trim() }
@@ -202,15 +214,40 @@ class Ui private constructor(val context: Context) {
     fun allSongs() = tracks.byName { it.displayTitle }
     fun recent(limit: Int) = music.db.recent(limit)
 
-    private fun build(section: Section, open: Group?, find: String, all: List<Track>): Page {
+    private fun applySort(list: List<Track>, by: SongSort, desc: Boolean, fallback: (List<Track>) -> List<Track>): List<Track> = when (by) {
+        SongSort.Default -> fallback(list)
+        SongSort.Title -> list.sortedWith(if (desc) compareByDescending(order) { it.displayTitle } else compareBy(order) { it.displayTitle })
+        SongSort.Artist -> list.sortedWith(
+            (if (desc) compareByDescending<Track, String>(order) { it.displayArtist } else compareBy<Track, String>(order) { it.displayArtist })
+                .thenBy(order) { it.displayAlbum }.thenBy { it.trackNo }
+        )
+        SongSort.Year -> list.sortedWith(
+            compareBy<Track> { it.year == 0 }
+                .thenBy { if (desc) -it.year else it.year }
+                .thenBy(order) { it.displayTitle }
+        )
+        SongSort.Added -> list.sortedWith(
+            (if (desc) compareByDescending<Track> { it.addedAt } else compareBy { it.addedAt })
+                .thenBy(order) { it.displayTitle }
+        )
+        SongSort.Plays -> list.sortedWith(
+            (if (desc) compareByDescending<Track> { it.playCount } else compareBy { it.playCount })
+                .thenBy(order) { it.displayTitle }
+        )
+    }
+
+    private fun build(section: Section, open: Group?, find: String, all: List<Track>, by: SongSort, desc: Boolean): Page {
         fun fits(t: Track) = find.isEmpty() || t.displayTitle.contains(find, true) || t.artist.contains(find, true) || t.album.contains(find, true)
         if (open != null) {
             val fresh = if (open.playlist != null) music.db.playlistTracks(open.playlist) else { val byId = all.associateBy { it.id }; open.tracks.mapNotNull { byId[it.id] } }
-            return Page(section, open, null, fresh.filter(::fits), null, emptyList())
+            return Page(section, open, null, applySort(fresh.filter(::fits), by, desc) { it }, null, emptyList())
         }
         return when (section) {
-            Section.Songs -> all.filter(::fits).byName { it.displayTitle }.let { Page(section, null, null, it, null, marks(it) { s -> s.displayTitle }) }
-            Section.Recent -> Page(section, null, null, recent(300).filter(::fits), null, emptyList())
+            Section.Songs -> applySort(all.filter(::fits), by, desc) { it.byName { s -> s.displayTitle } }
+                .let { Page(section, null, null, it, null, if (by == SongSort.Default || by == SongSort.Title) marks(it) { s -> s.displayTitle } else emptyList()) }
+            Section.Recent -> Page(section, null, null, applySort(recent(300).filter(::fits), by, desc) { it }, null, emptyList())
+            Section.Added -> Page(section, null, null, applySort(all.filter(::fits), by, desc) { it.sortedWith(compareByDescending<Track> { s -> s.addedAt }.thenBy(order) { s -> s.displayTitle }) }, null, emptyList())
+            Section.Favorites -> Page(section, null, null, applySort(all.filter { it.rating >= 4 && fits(it) }, by, desc) { it.sortedWith(compareByDescending<Track> { s -> s.rating }.thenBy(order) { s -> s.displayTitle }) }, null, emptyList())
             Section.Stats -> Page(section, null, null, emptyList(), stats(), emptyList())
             Section.Playlists -> Page(section, null, groups(section, all).filter { it.title.contains(find, true) }, emptyList(), null, emptyList())
             else -> groups(section, all.filter(::fits)).let { Page(section, null, it, emptyList(), null, marks(it) { g -> g.title }) }
@@ -234,8 +271,65 @@ class Ui private constructor(val context: Context) {
             t("30 天内的专辑", "Albums, 30 days") to "album").map { (title, column) -> title to music.db.topPlayed(column, now - 30 * day, 10) }.filter { it.second.isNotEmpty() })
     }
 
-    fun go(to: Section) { section = to; group = null; search = "" }
-    fun open(g: Group?) { group = g }
+    fun go(to: Section) { section = to; group = null; search = ""; pickedIds = emptySet() }
+    fun open(g: Group?) { group = g; pickedIds = emptySet() }
+
+    val sortLabel: String get() = if (sort == SongSort.Default) t("排序", "Sort") else "${sort.title} ${if (sortDesc) "↓" else "↑"}"
+    fun sortBy(by: SongSort) {
+        if (by == sort && by != SongSort.Default) sortDesc = !sortDesc
+        else { sort = by; sortDesc = by in setOf(SongSort.Year, SongSort.Added, SongSort.Plays) }
+    }
+    fun sortMenu() {
+        menu = Menu(t("排序", "Sort"), SongSort.entries.map { by ->
+            val label = by.title + if (by == sort && by != SongSort.Default) (if (sortDesc) " ↓" else " ↑") else ""
+            Action(label, on = by == sort) { sortBy(by) }
+        })
+    }
+
+    fun setRating(songs: List<Track>, rating: Int) {
+        val value = rating.coerceIn(0, 5)
+        val valid = songs.filter { it.id > 0 }
+        if (valid.isEmpty()) return
+        val updated = valid.associate { it.id to it.copy(rating = value) }
+        tracks = tracks.map { updated[it.id] ?: it }
+        player.refresh(updated)
+        scope.launch(Dispatchers.IO) {
+            for (s in valid) music.db.setRating(s.id, value)
+            music.changes.update { it + 1 }
+        }
+    }
+
+    fun ratingMenu(songs: List<Track>) {
+        menu = Menu(t("星级", "Rating"), listOf(Action(t("清除评分", "Clear rating"), Icons.Close) { setRating(songs, 0) }) +
+            (1..5).map { r -> Action("★".repeat(r), Icons.Star) { setRating(songs, r) } })
+    }
+
+    fun startPick(track: Track) { if (track.id > 0) pickedIds = pickedIds + track.id }
+    fun togglePick(track: Track) { if (track.id > 0) pickedIds = if (track.id in pickedIds) pickedIds - track.id else pickedIds + track.id }
+    fun pickAll(songs: List<Track>) { pickedIds = songs.map { it.id }.filter { it > 0 }.toSet() }
+    fun clearPick() { pickedIds = emptySet() }
+
+    fun pickedMenu(songs: List<Track>, list: Group?) {
+        val chosen = songs.filter { it.id in pickedIds }
+        if (chosen.isEmpty()) return
+        val own = chosen.filter(::editable)
+        menu = Menu(t("已选 ${chosen.size} 首", "${chosen.size} selected"), listOfNotNull(
+            Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(chosen, true); clearPick() },
+            Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(chosen, false); clearPick() },
+            Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(chosen); clearPick() },
+            Action(t("星级…", "Rating…"), Icons.Star) { ratingMenu(chosen); clearPick() },
+            Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(own)); clearPick() }.takeIf { own.isNotEmpty() },
+            Action(t("按标签改文件名…", "Rename files from tags…"), Icons.Lyrics) { windows.add(Window.Rename(own)); clearPick() }.takeIf { own.isNotEmpty() },
+            Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(chosen); clearPick() },
+            list?.playlist?.let { id ->
+                Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) {
+                    val gone = chosen.map { it.id }.toSet()
+                    edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id }.filter { it !in gone }) }
+                    clearPick()
+                }
+            },
+        ) + commands(chosen).map { a -> Action(a.text, a.icon, a.danger, a.on) { a.run(); clearPick() } })
+    }
 
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
@@ -243,6 +337,16 @@ class Ui private constructor(val context: Context) {
         lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
     }
     fun lyricsAgain() = scope.launch { loadLyrics(track) }
+    fun setLyricOffset(ms: Int) {
+        lyricOffsetMs = ms
+        val t = track ?: return
+        val updated = t.copy(lyricOffsetMs = ms)
+        if (t.id > 0) {
+            player.refresh(mapOf(t.id to updated))
+            tracks = tracks.map { if (it.id == t.id) updated else it }
+            scope.launch(Dispatchers.IO) { music.db.setLyricOffset(t.id, ms) }
+        }
+    }
 
     /** What came from the net is kept, so a song is only ever asked about once. */
     private fun online(track: Track): String? {
@@ -254,13 +358,48 @@ class Ui private constructor(val context: Context) {
     // ---- playing -------------------------------------------------------------------------------
 
     fun play(songs: List<Track>, at: Int) = player.playAll(songs, at)
+    fun openExternal(uri: Uri, displayName: String?) = scope.launch(Dispatchers.IO) {
+        val path = if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
+        val all = if (ready) tracks else music.db.allTracks()
+        val known = all.filter { it.uri == path }.sortedBy { it.cueStartMs }
+        if (known.isNotEmpty()) { player.playAll(known, 0); return@launch }
+        try {
+            val track = music.files.open(path).use { d ->
+                SongFiles.read(d, Track(uri = path), displayName?.takeIf { it.isNotBlank() } ?: Track.nameOf(path))
+            }
+            player.playAll(listOf(track), 0)
+        } catch (_: IOException) {
+            music.message(t("无法打开这个文件", "Cannot open this file"))
+        } catch (_: SecurityException) {
+            music.message(t("没有权限打开这个文件", "No permission to open this file"))
+        }
+    }
     fun shuffleAll(songs: List<Track> = tracks) { if (songs.isEmpty()) return; player.setShuffle(true); player.playAll(songs, songs.indices.random()) }
     fun cycleRepeat() = player.setRepeat(RepeatMode.entries[(repeat.ordinal + 1) % 3])
     fun seekTo(share: Float) { position = share * duration; player.seek(position) }
     fun preview(share: Float) { position = share * duration }
-    fun refreshPosition() { position = player.engine.position }
+    fun refreshPosition() { position = player.position }
     /** For words that light up between two ticks. */
-    fun exactPosition() = player.engine.position
+    fun exactPosition() = player.position
+
+    val sleepText: String get() = when {
+        sleep.afterTrack -> t("播完这首再停", "End of song")
+        sleep.endAtMs != null -> {
+            val mins = ((sleep.endAtMs!! - System.currentTimeMillis() + 59_999) / 60_000).coerceAtLeast(1)
+            t("剩 $mins 分钟", "$mins min left")
+        }
+        else -> t("关", "Off")
+    }
+
+    fun sleepMenu() {
+        fun set(ms: Long?, after: Boolean, note: String) { player.setSleepTimer(ms, after); music.message(note) }
+        menu = Menu(t("睡眠定时器", "Sleep timer"), listOf(
+            Action(t("关闭", "Off"), on = !sleep.active) { set(null, false, t("已关闭睡眠定时器", "Sleep timer off")) },
+            Action(t("播完这首再停", "End of current song"), on = sleep.afterTrack) { set(null, true, t("将在播完这首歌后停止", "Will stop after this song")) },
+        ) + listOf(15, 30, 45, 60, 90).map { mins ->
+            Action(t("$mins 分钟", "$mins min"), Icons.Moon) { set(mins * 60_000L, false, t("将在 $mins 分钟后暂停播放", "Will pause in $mins min")) }
+        })
+    }
 
     fun setLoudness(v: Float) {
         volume = v.coerceIn(0f, 1f)
@@ -312,9 +451,13 @@ class Ui private constructor(val context: Context) {
     // ---- menus ---------------------------------------------------------------------------------
 
     fun songMenu(track: Track, list: Group?) {
+        val liked = track.rating >= 4
         menu = Menu(track.displayTitle, listOfNotNull(
             Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(listOf(track), true) },
             Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(listOf(track), false) },
+            Action(if (liked) t("取消喜欢", "Unfavorite") else t("喜欢", "Favorite"), Icons.Star) { setRating(listOf(track), if (liked) 0 else 5) }.takeIf { track.id > 0 },
+            Action(t("星级…", "Rating…"), Icons.Star) { ratingMenu(listOf(track)) }.takeIf { track.id > 0 },
+            Action(t("多选…", "Select multiple…"), Icons.Check) { startPick(track) }.takeIf { track.id > 0 },
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
             list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },

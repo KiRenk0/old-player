@@ -103,4 +103,32 @@ public class TextTests
         Assert.Equal(c.Tracks[1].Start, c.Tracks[0].End);
         Assert.Null(c.Tracks[1].End);
     }
+
+    [Fact]
+    public async Task LrcLib_caches_fetched_lyrics_by_track_and_duration()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"op-lrclib-{Guid.NewGuid():N}");
+        try
+        {
+            var track = new Track { Uri = "a.flac", Title = "Song", Artist = "Artist", DurationMs = 180_000 };
+            var other = track with { DurationMs = 190_000 };
+            var calls = 0;
+            Task<string?> Fetch(Track t, CancellationToken ct) { calls++; return Task.FromResult<string?>("[00:01.00]Hello"); }
+
+            var first = await LrcLib.FindAsync(track, folder, default, Fetch);
+            Assert.Equal(1, calls);
+            Assert.True(first.Synced);
+            Assert.Equal("Hello", first.Lines[0].Text);
+            Assert.True(File.Exists(LrcLib.CachePath(folder, track)));
+
+            var second = await LrcLib.FindAsync(track, folder, default, Fetch);
+            Assert.Equal(1, calls); // served from disk
+            Assert.Equal("Hello", second.Lines[0].Text);
+
+            Assert.NotEqual(LrcLib.CachePath(folder, track), LrcLib.CachePath(folder, other));
+            await LrcLib.FindAsync(other, folder, default, Fetch);
+            Assert.Equal(2, calls);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
 }

@@ -1,6 +1,7 @@
 package com.oldplayer.core
 
 import android.app.PendingIntent
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Looper
@@ -15,13 +16,14 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.oldplayer.core.audio.PlaybackState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
 
 /** Notification, lock screen, headset buttons, watches and cars all talk to this. */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaSessionService(), MediaSession.Callback {
     private var session: MediaSession? = null
 
     @OptIn(UnstableApi::class)
@@ -29,10 +31,45 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val open = packageManager.getLaunchIntentForPackage(packageName)!!
         session = MediaSession.Builder(this, SessionPlayer(Music.of(this)))
+            .setCallback(this)
             .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
     }
 
+    @OptIn(UnstableApi::class)
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onPlaybackResumption(mediaSession: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        val music = Music.of(this)
+        val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+        music.scope.launch(Dispatchers.IO) {
+            try {
+                music.ensureRestored()
+                val queue = music.player.queue.value
+                val current = music.player.current.value
+                val posMs = (music.player.position * 1000).toLong().coerceAtLeast(0L)
+                if (queue.isEmpty()) {
+                    future.set(MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET))
+                    return@launch
+                }
+                val items = queue.map { e ->
+                    val t = e.track
+                    MediaItem.Builder().setMediaId(t.id.toString()).setMediaMetadata(
+                        MediaMetadata.Builder().setTitle(t.displayTitle).setArtist(t.displayArtist).setAlbumTitle(t.displayAlbum).setIsPlayable(true).setIsBrowsable(false).build()
+                    ).build()
+                }
+                future.set(MediaSession.MediaItemsWithStartPosition(items, queue.indexOf(current).coerceAtLeast(0), posMs))
+            } catch (e: Exception) {
+                future.setException(e)
+            }
+        }
+        return future
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val p = session?.player
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+    }
 
     override fun onDestroy() {
         session?.run { player.release(); release() }
@@ -93,7 +130,15 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
 
     private fun did(act: () -> Unit): ListenableFuture<*> { act(); return Futures.immediateVoidFuture() }
 
-    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = did { if (playWhenReady) player.play() else player.pause() }
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean) = did {
+        if (!playWhenReady) player.pause()
+        else if (player.current.value != null) player.play()
+        else scope.launch { music.ensureRestored(); player.play() }
+    }
+    override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) = did {
+        if (player.current.value != null && player.state.value == PlaybackState.Stopped && startPositionMs != C.TIME_UNSET && startPositionMs > 0)
+            player.seek(startPositionMs / 1000.0)
+    }
     override fun handleStop() = did { player.stop() }
     override fun handlePrepare() = did { }
     override fun handleRelease() = did { scope.cancel() }
@@ -111,6 +156,6 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
     private companion object {
         val COMMANDS: Commands = Commands.Builder().addAll(COMMAND_PLAY_PAUSE, COMMAND_PREPARE, COMMAND_STOP, COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT,
             COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD, COMMAND_SET_SHUFFLE_MODE,
-            COMMAND_SET_REPEAT_MODE, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE, COMMAND_GET_METADATA, COMMAND_RELEASE).build()
+            COMMAND_SET_REPEAT_MODE, COMMAND_SET_MEDIA_ITEM, COMMAND_CHANGE_MEDIA_ITEMS, COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_TIMELINE, COMMAND_GET_METADATA, COMMAND_RELEASE).build()
     }
 }

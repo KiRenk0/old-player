@@ -38,6 +38,7 @@ public sealed class Settings
 
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;
+    public long QueuePositionMs { get; set; }
 
     // ---- storage -------------------------------------------------------------------------------
 

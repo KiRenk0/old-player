@@ -34,7 +34,6 @@ verified: e85faa1
 
 ## 尚未对齐的差异（可以改）
 
-- 在线歌词：Android 有磁盘缓存，Windows 没有。
 - WebDAV 旁的歌词：Windows 只认 `.lrc`、`.ttml`，Android 还认 `.spl`、`.srt`。
 
 ## 怎样改算法

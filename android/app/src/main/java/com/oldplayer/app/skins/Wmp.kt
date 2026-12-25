@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -73,6 +74,7 @@ private fun Tabs(tab: Tab, wide: Boolean, choose: (Tab) -> Unit) {
         TabItem(t("歌词", "Lyrics"), tab == Tab.Lyrics) { choose(Tab.Lyrics) }
         TabItem(t("效果 ▾", "Effects ▾"), null) { ui.vizMenu() }
         TabItem(t("皮肤 ▾", "Skins ▾"), null) { ui.skinMenu() }
+        TabItem(t("定时 ▾", "Sleep ▾"), null) { ui.sleepMenu() }
     }
 }
 
@@ -117,6 +119,7 @@ private fun QueuePane(modifier: Modifier) {
                     Words(track.displayTitle, text, 15.sp, bold = true, lines = 2)
                     Words(track.displayArtist, text, 13.sp, Modifier.padding(top = 2.dp))
                     Words(track.displayAlbum, text.copy(alpha = 0.65f), 12.sp, Modifier.padding(top = 2.dp))
+                    if (track.id > 0) StarRow(track.rating, color(0xE8A825), text.copy(alpha = 0.28f), 15.dp) { r -> ui.setRating(listOf(track), r) }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(text.copy(alpha = 0.18f)))
@@ -124,21 +127,27 @@ private fun QueuePane(modifier: Modifier) {
         if (ui.queue.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Words(t("播放列表是空的\n从媒体库中选择歌曲", "Nothing is queued\nPick a song in the library"), text.copy(alpha = 0.6f), 13.sp, lines = 3, align = TextAlign.Center) }
         else {
             val list = rememberLazyListState()
+            val reorder = remember(ui) { QueueReorderState(ui) }
             LaunchedEffect(ui.current) { ui.queue.indexOf(ui.current).let { if (it >= 0 && list.layoutInfo.visibleItemsInfo.none { v -> v.index == it }) list.scrollToItem(maxOf(0, it - 2)) } }
             LazyColumn(Modifier.weight(1f), list) {
                 items(ui.queue, { it.key }) { e ->
                     val on = e === ui.current
-                    Press(null, { ui.player.playEntry(e) }, Modifier.fillMaxWidth(), onLong = { queueMenu(ui, e) }, chosen = on) { down ->
-                        Row(Modifier.fillMaxWidth().background(if (down) text.copy(alpha = 0.14f) else Color.Transparent).padding(10.dp, 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val lifted = reorder.draggingKey == e.key
+                    Press(null, { ui.player.playEntry(e) }, Modifier.fillMaxWidth().zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer { if (lifted) { translationY = reorder.offsetY; alpha = 0.92f } }
+                        .onSizeChanged { if (it.height > 0) reorder.rowHeight = it.height.toFloat() }, onLong = { queueMenu(ui, e) }, chosen = on) { down ->
+                        Row(Modifier.fillMaxWidth().background(if (lifted) text.copy(alpha = 0.18f) else if (down) text.copy(alpha = 0.14f) else Color.Transparent).padding(10.dp, 4.dp, 2.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(14.dp)) { if (on) Glyph(Icons.Play, now, 9.dp) }
                             Words(e.track.displayTitle, if (on) now else text, 13.5.sp, Modifier.weight(1f), bold = on)
-                            Words(e.track.durationText, (if (on) now else text).copy(alpha = 0.75f), 12.sp, Modifier.padding(start = 10.dp))
+                            Words(e.track.durationText, (if (on) now else text).copy(alpha = 0.75f), 12.sp, Modifier.padding(start = 8.dp))
+                            DragHandle(e.key, reorder, text.copy(alpha = 0.45f))
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(10.dp, 6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Words(ui.songCount(ui.queue.size), text.copy(alpha = 0.6f), 12.sp, Modifier.weight(1f))
+                Press(null, { ui.player.clearQueue() }, Modifier.padding(end = 12.dp)) { Words(t("清空", "Clear"), text.copy(alpha = 0.78f), 12.sp) }
                 Press(null, { ui.playlistMenu(ui.queue.map { it.track }) }) { Words(t("存为播放列表", "Save as playlist"), now, 12.sp) }
             }
         }
@@ -146,17 +155,21 @@ private fun QueuePane(modifier: Modifier) {
 }
 
 fun queueMenu(ui: Ui, e: com.oldplayer.core.QueueEntry) {
+    val idx = ui.queue.indexOf(e)
     ui.menu = Menu(e.track.displayTitle, listOfNotNull(
         Action(t("播放", "Play"), Icons.Play) { ui.player.playEntry(e) },
+        if (idx > 0) Action(t("上移", "Move up"), Icons.Ahead) { ui.player.moveInQueue(idx, idx - 1) } else null,
+        if (idx in 0 until ui.queue.lastIndex) Action(t("下移", "Move down"), Icons.Down) { ui.player.moveInQueue(idx, idx + 1) } else null,
         if (e !== ui.current) Action(t("从队列中移除", "Remove from queue"), Icons.Close, danger = true) { ui.player.removeFromQueue(e) } else null,
-        Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { ui.playlistMenu(listOf(e.track)) }))
+        Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { ui.playlistMenu(listOf(e.track)) },
+        Action(t("清空队列", "Clear queue"), Icons.Close, danger = true) { ui.player.clearQueue() }))
 }
 
 // ---- library -----------------------------------------------------------------------------------
 
 private fun icon(s: Section) = when (s) {
     Section.Playlists -> Icons.List; Section.Artists -> Icons.Person; Section.Songs -> Icons.Note; Section.Albums -> Icons.Disc
-    Section.Genres -> Icons.Tag; Section.Recent -> Icons.Clock; Section.Stats -> Icons.Chart
+    Section.Genres -> Icons.Tag; Section.Recent -> Icons.Clock; Section.Added -> Icons.Plus; Section.Favorites -> Icons.Star; Section.Stats -> Icons.Chart
 }
 
 @Composable
@@ -230,6 +243,9 @@ private fun Heading() {
             Words(if (page.groups != null) t("${page.groups.size} 项", "${page.groups.size} items") else ui.songCount(page.songs.size), look.paneDim, 11.5.sp)
         }
         SearchField(ui, look.fieldText, look.paneDim, Modifier.width(124.dp).height(30.dp).background(look.field, RoundedCornerShape(3.dp)).border(1.dp, look.fieldEdge, RoundedCornerShape(3.dp)))
+        if (page.groups == null && page.stats == null) Press(t("排序", "Sort"), ui::sortMenu, Modifier.size(36.dp)) { down ->
+            Glyph(Icons.Sort, (if (ui.sort != SongSort.Default) look.accent else look.paneDim).copy(alpha = if (down) 0.5f else 1f), 18.dp)
+        }
         val songs = if (page.groups == null) page.songs else ui.tracks
         if (songs.isNotEmpty()) Press(t("随机播放", "Shuffle"), { ui.shuffleAll(songs) }, Modifier.size(40.dp)) { down -> Glyph(Icons.Shuffle, look.accent.copy(alpha = if (down) 0.5f else 1f), 19.dp) }
     }
@@ -241,20 +257,30 @@ private fun SongTable(page: Page) {
     val look = LocalLook.current
     val list = rememberLazyListState()
     LaunchedEffect(page.section, page.group?.title) { list.scrollToItem(0) }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list) {
-            itemsIndexed(page.songs) { i, s ->
-                val on = s.id == ui.track?.id
-                Press(null, { ui.play(page.songs, i) }, Modifier.fillMaxWidth(), onLong = { ui.songMenu(s, page.group) }, chosen = on) { down ->
-                    Row(Modifier.fillMaxWidth().row(down || on, i % 2 == 1).padding(10.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (page.group != null && s.trackNo > 0) Words("${s.trackNo}", look.paneDim, 12.sp, Modifier.width(26.dp))
-                        Column(Modifier.weight(1f)) { Words(s.displayTitle, look.paneText, 14.sp); Words("${s.displayArtist} · ${s.displayAlbum}", look.paneDim, 11.5.sp, Modifier.padding(top = 2.dp)) }
-                        Words(s.durationText, look.paneDim, 12.sp, Modifier.padding(start = 10.dp, end = if (page.marks.isEmpty()) 0.dp else 14.dp))
+    BackHandler(ui.picking) { ui.clearPick() }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), list) {
+                itemsIndexed(page.songs) { i, s ->
+                    val on = s.id == ui.track?.id
+                    val picked = s.id in ui.pickedIds
+                    Press(null, { if (ui.picking) ui.togglePick(s) else ui.play(page.songs, i) }, Modifier.fillMaxWidth(), onLong = { ui.songMenu(s, page.group) }, chosen = if (ui.picking) picked else on) { down ->
+                        Row(Modifier.fillMaxWidth().row(down || on || picked, i % 2 == 1).padding(10.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (ui.picking) Box(Modifier.padding(end = 10.dp).size(18.dp).background(if (picked) look.accent else Color.Transparent, RoundedCornerShape(3.dp)).border(1.dp, if (picked) look.accent else look.paneDim, RoundedCornerShape(3.dp)), Alignment.Center) {
+                                if (picked) Glyph(Icons.Check, Color.White, 12.dp)
+                            }
+                            if (page.group != null && s.trackNo > 0) Words("${s.trackNo}", look.paneDim, 12.sp, Modifier.width(26.dp))
+                            Column(Modifier.weight(1f)) { Words(s.displayTitle, look.paneText, 14.sp); Words("${s.displayArtist} · ${s.displayAlbum}", look.paneDim, 11.5.sp, Modifier.padding(top = 2.dp)) }
+                            if (s.rating > 0) Box(Modifier.padding(start = 6.dp)) { StarRow(s.rating, color(0xE8A825), look.paneDim.copy(alpha = 0.25f), 10.dp) }
+                            Words(s.durationText, look.paneDim, 12.sp, Modifier.padding(start = 8.dp, end = if (page.marks.isEmpty()) 0.dp else 14.dp))
+                        }
                     }
                 }
             }
+            if (page.marks.isNotEmpty()) IndexStrip(page.marks, list, look.accent, Modifier.align(Alignment.CenterEnd))
         }
-        if (page.marks.isNotEmpty()) IndexStrip(page.marks, list, look.accent, Modifier.align(Alignment.CenterEnd))
+        if (ui.picking) SelectionBar(ui.pickedIds.size, { ui.pickAll(page.songs) }, { ui.pickedMenu(page.songs, page.group) }, ui::clearPick,
+            if (look === WmpLook.Twelve) color(0xE8F2FB) else color(0x1C2026), look.paneText, look.accent)
     }
 }
 

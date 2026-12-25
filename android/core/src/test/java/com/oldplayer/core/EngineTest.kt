@@ -97,4 +97,82 @@ class EngineTest {
         assertEquals((1..40_000).toList(), steps())
         assertEquals(listOf<Any?>("bad"), failures)
     }
+
+    @Test fun restoreResumesFromSavedPositionAndClampsNearEnd() {
+        val db = com.oldplayer.core.library.LibraryDb(android.content.ContextWrapper(null))
+        val p = Player(db, { _, _ -> Ramp(480_000) }) { r, fill, _ -> Card(r, fill, heard) }
+        try {
+            engine = p.engine
+            val t = com.oldplayer.core.library.Track(id = 1, uri = "a", title = "A", durationMs = 10_000)
+            p.restore(listOf(t), 0, 5.0)
+            assertEquals(5.0, p.position, 0.001)
+
+            val started = java.util.concurrent.CountDownLatch(1)
+            p.onStarted = { started.countDown() }
+            p.play()
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("pos=${p.position}", p.position >= 4.5)
+
+            p.stop()
+            val end = System.nanoTime() + 5_000_000_000
+            while (p.engine.state != PlaybackState.Stopped && System.nanoTime() < end) Thread.sleep(5)
+            assertEquals(0.0, p.position, 0.001)
+
+            p.clearQueue()
+            p.restore(listOf(t), 0, 9.5)
+            assertEquals(0.0, p.position, 0.001)
+        } finally {
+            p.close()
+        }
+    }
+
+    @Test fun sleepAfterTrackStopsGaplessAdvance() {
+        val db = com.oldplayer.core.library.LibraryDb(android.content.ContextWrapper(null))
+        val p = Player(db, { _, _ -> Ramp(96_000) }) { r, fill, _ -> Card(r, fill, heard) }
+        try {
+            engine = p.engine
+            val names = CopyOnWriteArrayList<String>()
+            val done = java.util.concurrent.CountDownLatch(1)
+            p.onStarted = { names.add(it.title) }
+            val prevFinished = p.engine.onFinished
+            p.engine.onFinished = { prevFinished(); done.countDown() }
+            p.setSleepTimer(null, afterTrack = true)
+            assertTrue(p.sleep.value.afterTrack)
+            p.playAll(listOf(
+                com.oldplayer.core.library.Track(id = 1, uri = "a", title = "One", durationMs = 2000),
+                com.oldplayer.core.library.Track(id = 2, uri = "b", title = "Two", durationMs = 2000),
+            ))
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(50)
+            assertFalse(p.sleep.value.afterTrack)
+            assertEquals(listOf("One"), names)
+        } finally {
+            p.close()
+        }
+    }
+
+    @Test fun timedSleepTimerPausesAndClearQueueEmpties() {
+        val db = com.oldplayer.core.library.LibraryDb(android.content.ContextWrapper(null))
+        val p = Player(db, { _, _ -> Ramp(480_000) }) { r, fill, _ -> Card(r, fill, heard) }
+        try {
+            engine = p.engine
+            val started = java.util.concurrent.CountDownLatch(1)
+            p.onStarted = { started.countDown() }
+            p.playAll(listOf(com.oldplayer.core.library.Track(id = 1, uri = "a", title = "One", durationMs = 10_000)))
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            p.setSleepTimer(150L)
+            assertTrue(p.sleep.value.active)
+            val end = System.nanoTime() + 5_000_000_000
+            while (p.engine.state != PlaybackState.Paused && System.nanoTime() < end) Thread.sleep(10)
+            assertEquals(PlaybackState.Paused, p.engine.state)
+            assertFalse(p.sleep.value.active)
+
+            p.clearQueue()
+            assertTrue(p.queue.value.isEmpty())
+            assertNull(p.current.value)
+        } finally {
+            p.close()
+        }
+    }
 }

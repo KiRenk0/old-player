@@ -8,10 +8,15 @@ import kotlinx.coroutines.flow.*
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class RepeatMode { Off, All, One }
+
+data class SleepState(val endAtMs: Long? = null, val afterTrack: Boolean = false) {
+    val active get() = afterTrack || endAtMs != null
+}
 
 /** Identity object for one slot in the queue; the same track may appear twice. */
 class QueueEntry(@Volatile var track: Track) { val key = nextKey.incrementAndGet(); private companion object { val nextKey = java.util.concurrent.atomic.AtomicLong() } }
@@ -22,6 +27,8 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private val entries = ArrayList<QueueEntry>()
     private var order = ArrayList<QueueEntry>() // play order; equals the queue unless shuffled
     private var failures = 0
+    private var resumeFrom = 0.0
+    private var sleepFuture: ScheduledFuture<*>? = null
     private var listeningTo: Track? = null
     private var listenedMs = 0L
     private var listeningSince = 0L
@@ -32,6 +39,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private val _state = MutableStateFlow(PlaybackState.Stopped)
     private val _shuffle = MutableStateFlow(false)
     private val _repeat = MutableStateFlow(RepeatMode.Off)
+    private val _sleep = MutableStateFlow(SleepState())
     private val _playing = MutableStateFlow<Pair<Track, SourceInfo>?>(null)
     private val _output = MutableStateFlow("")
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -40,6 +48,8 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     val state = _state.asStateFlow()
     val shuffle = _shuffle.asStateFlow()
     val repeat = _repeat.asStateFlow()
+    val sleep = _sleep.asStateFlow()
+    val position: Double get() = if (engine.state != PlaybackState.Stopped) engine.position else synchronized(lock) { resumeFrom }
     /** What is really being heard, with the facts of its stream. Follows [current] with a small delay. */
     val playing = _playing.asStateFlow()
     val output = _output.asStateFlow()
@@ -56,11 +66,15 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     init {
         engine.onItemStarted = ::itemStarted
         engine.onStateChanged = { s ->
+            if (s != PlaybackState.Stopped) synchronized(lock) { resumeFrom = 0.0 }
             clock(s == PlaybackState.Playing)
             _output.value = engine.outputDescription
             _state.value = s
         }
-        engine.onFinished = { recordListening() }
+        engine.onFinished = {
+            recordListening()
+            synchronized(lock) { if (_sleep.value.afterTrack) _sleep.value = SleepState() }
+        }
         engine.onFailed = ::failed
     }
 
@@ -69,12 +83,21 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private fun publish() { _queue.value = entries.toList() }
 
     fun playAll(tracks: List<Track>, index: Int = 0) {
-        val first = synchronized(lock) { fillQueue(tracks, index); failures = 0; _current.value }
+        val first = synchronized(lock) { resumeFrom = 0.0; fillQueue(tracks, index); failures = 0; _current.value }
         if (first != null) start(first)
     }
 
     /** Restores the queue from the last session without starting it. */
-    fun restore(tracks: List<Track>, index: Int) = synchronized(lock) { if (entries.isEmpty()) fillQueue(tracks, index) }
+    fun restore(tracks: List<Track>, index: Int, positionSec: Double = 0.0) {
+        synchronized(lock) {
+            if (entries.isNotEmpty()) return
+            fillQueue(tracks, index)
+            val cur = _current.value?.track
+            val durSec = (cur?.durationMs ?: 0L) / 1000.0
+            resumeFrom = if (positionSec <= 0.0 || (durSec > 0 && positionSec >= durSec - 1.0)) 0.0 else positionSec
+        }
+        seeks.update { it + 1 }
+    }
 
     private fun fillQueue(tracks: List<Track>, index: Int) {
         entries.clear()
@@ -107,12 +130,30 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
 
     fun moveInQueue(from: Int, to: Int) {
         synchronized(lock) {
-            if (from !in entries.indices || to !in entries.indices) return
+            if (from !in entries.indices || to !in entries.indices || from == to) return
             entries.add(to, entries.removeAt(from))
             if (!_shuffle.value) reorder()
             publish()
         }
         engine.invalidateNext()
+    }
+
+    fun clearQueue() {
+        recordListening()
+        synchronized(lock) {
+            entries.clear()
+            order.clear()
+            _current.value = null
+            _playing.value = null
+            resumeFrom = 0.0
+            sleepFuture?.cancel(false)
+            sleepFuture = null
+            _sleep.value = SleepState()
+            publish()
+        }
+        engine.invalidateNext()
+        replace { engine.stop() }
+        seeks.update { it + 1 }
     }
 
     fun setShuffle(on: Boolean) {
@@ -146,6 +187,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     }
 
     private fun nextItem(after: PlayItem): PlayItem? = synchronized(lock) {
+        if (_sleep.value.afterTrack) return null
         val before = after.tag as QueueEntry
         if (_repeat.value == RepeatMode.One) return item(before)
         val from = (if (before in order) before else _current.value) ?: return null
@@ -183,33 +225,45 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         order { try { if (mine == synchronized(lock) { newest }) act() } finally { synchronized(lock) { startsWaiting-- } } }
     }
 
-    private fun start(e: QueueEntry) {
+    private fun start(e: QueueEntry, from: Double = 0.0) {
         recordListening()
         _current.value = e
         replace {
             val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit(t("正在连接“${e.track.displayTitle}”…", "Connecting to “${e.track.displayTitle}”…")) }, 1, TimeUnit.SECONDS) else null
-            try { engine.play(item(e)) } finally { slow?.cancel(false) }
+            try { engine.play(item(e), from) } finally { slow?.cancel(false) }
             seeks.update { it + 1 }
         }
     }
     private val waiting = Executors.newSingleThreadScheduledExecutor { Thread(it, "player-waiting").apply { isDaemon = true } }
 
-    fun playEntry(e: QueueEntry) = start(e)
+    fun playEntry(e: QueueEntry) { synchronized(lock) { resumeFrom = 0.0 }; start(e) }
 
     fun play() = order {
         when (engine.state) {
             PlaybackState.Paused -> engine.resume()
-            PlaybackState.Stopped -> synchronized(lock) { _current.value ?: order.firstOrNull() }?.let { start(it) }
+            PlaybackState.Stopped -> {
+                val (e, from) = synchronized(lock) { (_current.value ?: order.firstOrNull()) to resumeFrom }
+                if (e != null) start(e, from)
+            }
             else -> {}
         }
     }
     fun pause() = order { engine.pause() }
     fun toggle() { if (state.value == PlaybackState.Playing) pause() else play() }
-    fun next() { neighbour(1, true)?.let { start(it) } }
+    fun next() { neighbour(1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; start(it) } }
     /** Restarts the track first, like the iPod did, and goes back only near its beginning. */
-    fun previous() { if (engine.position > 3) seek(0.0) else neighbour(-1, true)?.let { start(it) } }
-    fun stop() { recordListening(); replace { engine.stop() } }
+    fun previous() { if (position > 3) seek(0.0) else neighbour(-1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; start(it) } }
+    fun stop() { recordListening(); synchronized(lock) { resumeFrom = 0.0 }; replace { engine.stop() } }
     fun seek(seconds: Double) {
+        if (engine.state == PlaybackState.Stopped) {
+            synchronized(lock) {
+                val cur = _current.value?.track ?: return
+                val durSec = cur.durationMs / 1000.0
+                resumeFrom = if (durSec > 0) seconds.coerceIn(0.0, durSec) else maxOf(0.0, seconds)
+            }
+            seeks.update { it + 1 }
+            return
+        }
         val mine: Int
         synchronized(lock) {
             // The engine reopens the song at the new place. A song still being opened must not be cut off, though.
@@ -219,6 +273,33 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         order { if (mine == synchronized(lock) { newestSeek }) { engine.seek(seconds); seeks.update { it + 1 } } }
     }
     fun apply(settings: EngineSettings) = order { engine.apply(settings); _output.value = engine.outputDescription }
+
+    fun setSleepTimer(durationMs: Long?, afterTrack: Boolean = false) {
+        synchronized(lock) {
+            sleepFuture?.cancel(false)
+            sleepFuture = null
+            _sleep.value = when {
+                afterTrack -> SleepState(null, true)
+                durationMs != null && durationMs > 0 -> {
+                    sleepFuture = waiting.schedule({ onSleepExpired() }, durationMs, TimeUnit.MILLISECONDS)
+                    SleepState(System.currentTimeMillis() + durationMs, false)
+                }
+                else -> SleepState()
+            }
+        }
+        engine.invalidateNext()
+    }
+
+    fun cancelSleepTimer() = setSleepTimer(null, false)
+
+    private fun onSleepExpired() {
+        synchronized(lock) {
+            if (_sleep.value.endAtMs == null) return
+            sleepFuture = null
+            _sleep.value = SleepState()
+        }
+        pause()
+    }
 
     // ---- engine events -------------------------------------------------------------------------
 
@@ -268,6 +349,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
 
     override fun close() {
         recordListening()
+        synchronized(lock) { sleepFuture?.cancel(false); sleepFuture = null }
         reading.set(true)
         orders.shutdown()
         orders.awaitTermination(3, TimeUnit.SECONDS)

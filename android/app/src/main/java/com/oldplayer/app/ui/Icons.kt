@@ -45,4 +45,8 @@ object Icons {
     val Chevron: Path by icon("M8,5 L10.2,5 L17,12 L10.2,19 L8,19 L14.6,12 Z")
     val Lock: Path by icon("M6,10 V7.5 A6,6 0 0 1 18,7.5 V10 H20 V21 H4 V10 Z M8.6,10 H15.4 V7.5 A3.4,3.4 0 0 0 8.6,7.5 Z")
     val Check: Path by icon("M3.5,12.5 L6,10 L10,14 L18.5,5 L21,7.5 L10,19 Z")
+    val Drag: Path by icon("M4,7 H20 V9 H4 Z M4,11 H20 V13 H4 Z M4,15 H20 V17 H4 Z")
+    val Moon: Path by icon("M12.5,3 A9,9 0 1 0 21,15.5 A7,7 0 1 1 12.5,3 Z")
+    val Star: Path by icon("M12,2.5 L14.9,8.6 L21.5,9.5 L16.7,14.1 L17.9,20.7 L12,17.5 L6.1,20.7 L7.3,14.1 L2.5,9.5 L9.1,8.6 Z")
+    val Sort: Path by icon("M3,6 H21 V8.2 H3 Z M3,11 H15 V13.2 H3 Z M3,16 H9 V18.2 H3 Z")
 }

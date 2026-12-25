@@ -15,7 +15,7 @@
         </Grid>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Visibility="{Binding Lyrics.Synced, Converter={StaticResource ShowIf}}">
             <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="{c:Tr '早 0.5 秒', '0.5 s earlier'}" Click="OnEarlier" FontSize="11"/>
-            <TextBlock x:Name="Offset" Foreground="#80FFFFFF" Margin="10,0" FontSize="11"/>
+            <Button Style="{StaticResource LinkButton}" Foreground="#80FFFFFF" Content="{Binding LyricOffsetText}" Command="{Binding ResetLyricOffsetCommand}" ToolTip="{c:Tr '点击归零', 'Click to reset'}" Margin="10,0" FontSize="11"/>
             <Button Style="{StaticResource LinkButton}" Foreground="#B0FFFFFF" Content="{c:Tr '晚 0.5 秒', '0.5 s later'}" Click="OnLater" FontSize="11"/>
         </StackPanel>
     </Grid>

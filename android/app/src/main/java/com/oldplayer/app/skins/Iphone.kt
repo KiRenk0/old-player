@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
@@ -161,49 +162,66 @@ private fun Table(page: Page, onNow: (() -> Unit)?) {
     val ui = LocalUi.current
     val list = rememberLazyListState(if (page.group == null) 1 else 0) // the search field hides above the first row, as it did
     val strip = if (page.marks.isEmpty()) 0.dp else 20.dp
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list) {
-            if (page.group == null) item("search") {
-                Box(Modifier.fillMaxWidth().height(44.dp).fill(glass(0xF0F2F4, 0xC6CDD6)).underline(color(0x8A97A6)).padding(7.dp, 6.dp)) {
-                    SearchField(ui, Color.Black, color(0x8A9097), Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(16.dp)).border(1.dp, color(0x7D8B9B), RoundedCornerShape(16.dp)), 14.5.sp)
-                }
-            } else item("album") {
-                Row(Modifier.fillMaxWidth().fill(glass(0xFFFFFF, 0xE6E8EB)).underline(color(0xC4C8CD)).padding(10.dp)) {
-                    Cover(page.group.cover, Covers.MIDDLE, Modifier.size(96.dp).border(1.dp, 38.dark))
-                    Column(Modifier.padding(start = 12.dp, top = 2.dp).weight(1f)) {
-                        Words(page.group.subtitle, color(0x5B6168), 13.5.sp, bold = true)
-                        Words(page.group.title, Color.Black, 17.sp, bold = true, lines = 2)
-                        Words(ui.songCount(page.songs.size), grey, 12.5.sp, Modifier.padding(top = 4.dp))
+    BackHandler(ui.picking) { ui.clearPick() }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), list) {
+                if (page.group == null) item("search") {
+                    Box(Modifier.fillMaxWidth().height(44.dp).fill(glass(0xF0F2F4, 0xC6CDD6)).underline(color(0x8A97A6)).padding(7.dp, 6.dp)) {
+                        SearchField(ui, Color.Black, color(0x8A9097), Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(16.dp)).border(1.dp, color(0x7D8B9B), RoundedCornerShape(16.dp)), 14.5.sp)
                     }
-                }
-            }
-            if (page.groups != null) items(page.groups) { g ->
-                CellRow(null, { ui.open(g) }, 57.dp, { ui.groupMenu(g) }) { down ->
-                    Cover(g.cover, Covers.SMALL, Modifier.size(56.dp))
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) { Words(g.title, if (down) Color.White else Color.Black, 16.sp, bold = true); Words(g.subtitle, if (down) Color.White else grey, 13.sp, Modifier.padding(top = 1.dp)) }
-                    Glyph(Icons.Chevron, if (down) Color.White else color(0xA4AAB2), 15.dp, Modifier.padding(start = 6.dp, end = 0.dp).padding(end = maxOf(10.dp, strip)))
-                }
-            } else {
-                if (page.songs.isNotEmpty()) item("shuffle") {
-                    CellRow(null, { ui.shuffleAll(page.songs); onNow?.invoke() }, 44.dp) { down ->
-                        Words(t("随机播放", "Shuffle"), if (down) Color.White else Color.Black, 16.sp, Modifier.weight(1f).padding(start = 12.dp), bold = true)
-                        Glyph(Icons.Shuffle, if (down) Color.White else color(0x3A62A8), 19.dp, Modifier.padding(end = maxOf(12.dp, strip)))
-                    }
-                }
-                itemsIndexed(page.songs) { i, s ->
-                    val on = s.id == ui.track?.id
-                    CellRow(null, { ui.play(page.songs, i); onNow?.invoke() }, if (page.group != null) 45.dp else 50.dp, { ui.songMenu(s, page.group) }) { down ->
-                        if (page.group != null) Words(if (s.trackNo > 0) "${s.trackNo}." else "", if (down) Color.White else grey, 14.sp, Modifier.width(38.dp), bold = true, align = TextAlign.End)
-                        Row(Modifier.weight(1f).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (on) Glyph(Icons.Volume, if (down) Color.White else color(0x2E6CC8), 17.dp, Modifier.padding(end = 6.dp))
-                            Column { Words(s.displayTitle, if (down) Color.White else Color.Black, 16.sp, bold = true); if (page.group == null) Words("${s.displayArtist} - ${s.displayAlbum}", if (down) Color.White else grey, 13.sp) }
+                } else item("album") {
+                    Row(Modifier.fillMaxWidth().fill(glass(0xFFFFFF, 0xE6E8EB)).underline(color(0xC4C8CD)).padding(10.dp)) {
+                        Cover(page.group.cover, Covers.MIDDLE, Modifier.size(96.dp).border(1.dp, 38.dark))
+                        Column(Modifier.padding(start = 12.dp, top = 2.dp).weight(1f)) {
+                            Words(page.group.subtitle, color(0x5B6168), 13.5.sp, bold = true)
+                            Words(page.group.title, Color.Black, 17.sp, bold = true, lines = 2)
+                            Words(ui.songCount(page.songs.size), grey, 12.5.sp, Modifier.padding(top = 4.dp))
                         }
-                        Words(s.durationText, if (down) Color.White else grey, 13.sp, Modifier.padding(start = 10.dp, end = maxOf(12.dp, strip)))
+                    }
+                }
+                if (page.groups != null) items(page.groups) { g ->
+                    CellRow(null, { ui.open(g) }, 57.dp, { ui.groupMenu(g) }) { down ->
+                        Cover(g.cover, Covers.SMALL, Modifier.size(56.dp))
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) { Words(g.title, if (down) Color.White else Color.Black, 16.sp, bold = true); Words(g.subtitle, if (down) Color.White else grey, 13.sp, Modifier.padding(top = 1.dp)) }
+                        Glyph(Icons.Chevron, if (down) Color.White else color(0xA4AAB2), 15.dp, Modifier.padding(start = 6.dp, end = 0.dp).padding(end = maxOf(10.dp, strip)))
+                    }
+                } else {
+                    if (page.songs.isNotEmpty()) item("shuffle") {
+                        Row(Modifier.fillMaxWidth().height(44.dp).underline(rowLine), verticalAlignment = Alignment.CenterVertically) {
+                            Press(null, { ui.shuffleAll(page.songs); onNow?.invoke() }, Modifier.weight(1f).fillMaxHeight(), align = Alignment.CenterStart) { down ->
+                                Row(Modifier.fillMaxSize().then(if (down) Modifier.fill(rowBlue) else Modifier).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Words(t("随机播放", "Shuffle"), if (down) Color.White else Color.Black, 16.sp, Modifier.weight(1f), bold = true)
+                                    Glyph(Icons.Shuffle, if (down) Color.White else color(0x3A62A8), 19.dp)
+                                }
+                            }
+                            Press(t("排序", "Sort"), ui::sortMenu, Modifier.fillMaxHeight().padding(horizontal = 10.dp).padding(end = if (strip > 0.dp) strip - 4.dp else 0.dp)) { down ->
+                                Words(ui.sortLabel, if (down) Color.Black else color(0x3A62A8), 13.sp, bold = true)
+                            }
+                        }
+                    }
+                    itemsIndexed(page.songs) { i, s ->
+                        val on = s.id == ui.track?.id
+                        val picked = s.id in ui.pickedIds
+                        CellRow(null, { if (ui.picking) ui.togglePick(s) else { ui.play(page.songs, i); onNow?.invoke() } }, if (page.group != null) 45.dp else 50.dp, { ui.songMenu(s, page.group) }) { down ->
+                            if (ui.picking) Box(Modifier.padding(start = 10.dp).size(18.dp).background(if (picked) color(0x2E6CC8) else Color.Transparent, RoundedCornerShape(9.dp)).border(1.5.dp, if (picked) color(0x2E6CC8) else grey, RoundedCornerShape(9.dp)), Alignment.Center) {
+                                if (picked) Glyph(Icons.Check, Color.White, 11.dp)
+                            }
+                            if (page.group != null) Words(if (s.trackNo > 0) "${s.trackNo}." else "", if (down) Color.White else grey, 14.sp, Modifier.width(38.dp), bold = true, align = TextAlign.End)
+                            Row(Modifier.weight(1f).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (on && !ui.picking) Glyph(Icons.Volume, if (down) Color.White else color(0x2E6CC8), 17.dp, Modifier.padding(end = 6.dp))
+                                Column { Words(s.displayTitle, if (down) Color.White else Color.Black, 16.sp, bold = true); if (page.group == null) Words("${s.displayArtist} - ${s.displayAlbum}", if (down) Color.White else grey, 13.sp) }
+                            }
+                            if (s.rating > 0) Words("★${s.rating}", if (down) Color.White else color(0xE8A825), 11.5.sp, Modifier.padding(start = 6.dp), bold = true)
+                            Words(s.durationText, if (down) Color.White else grey, 13.sp, Modifier.padding(start = 8.dp, end = maxOf(12.dp, strip)))
+                        }
                     }
                 }
             }
+            if (page.marks.isNotEmpty()) IndexStrip(page.marks, list, color(0x6B737D), Modifier.align(Alignment.CenterEnd), if (page.groups != null) 1 else 2)
         }
-        if (page.marks.isNotEmpty()) IndexStrip(page.marks, list, color(0x6B737D), Modifier.align(Alignment.CenterEnd), if (page.groups != null) 1 else 2)
+        if (ui.picking) SelectionBar(ui.pickedIds.size, { ui.pickAll(page.songs) }, { ui.pickedMenu(page.songs, page.group) }, ui::clearPick,
+            color(0xE8EEF5), Color.Black, color(0x2E6CC8))
     }
 }
 
@@ -213,8 +231,9 @@ private fun More(onFlow: () -> Unit, open: (Section) -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         items(listOf(
             Triple("Cover Flow", Icons.Flow, onFlow), Triple(Section.Genres.title, Icons.Tag) { open(Section.Genres) }, Triple(Section.Recent.title, Icons.Clock) { open(Section.Recent) },
+            Triple(Section.Added.title, Icons.Plus) { open(Section.Added) }, Triple(Section.Favorites.title, Icons.Star) { open(Section.Favorites) },
             Triple(Section.Stats.title, Icons.Chart) { open(Section.Stats) }, Triple(t("可视化效果", "Visualisation"), Icons.Full, ui::vizMenu), Triple(t("皮肤", "Skin"), Icons.Disc, ui::skinMenu),
-            Triple(t("声音与设置", "Sound and settings"), Icons.Tune, ui::openSettings), Triple(t("重新扫描音乐", "Scan for music"), Icons.Repeat) { ui.music.rescan(true) })) { (text, icon, go) ->
+            Triple(t("声音与设置", "Sound and settings"), Icons.Tune, ui::openSettings), Triple(t("睡眠定时器", "Sleep timer"), Icons.Moon, ui::sleepMenu), Triple(t("重新扫描音乐", "Scan for music"), Icons.Repeat) { ui.music.rescan(true) })) { (text, icon, go) ->
             CellRow(null, go, 47.dp) { down ->
                 Glyph(icon, if (down) Color.White else color(0x5F6871), 22.dp, Modifier.padding(start = 0.dp).padding(horizontal = 12.dp))
                 Words(text, if (down) Color.White else Color.Black, 16.sp, Modifier.weight(1f), bold = true)
@@ -334,15 +353,27 @@ private fun DrawScope.knob(share: Float, held: Boolean) {
 private fun Queue() {
     val ui = LocalUi.current
     val list = rememberLazyListState(maxOf(0, ui.queue.indexOf(ui.current) - 2))
-    LazyColumn(Modifier.fillMaxSize().background(75.dark), list) {
-        itemsIndexed(ui.queue, { _, e -> e.key }) { i, e ->
-            Press(null, { ui.player.playEntry(e) }, Modifier.fillMaxWidth(), { queueMenu(ui, e) }, chosen = e === ui.current) { down ->
-                Row(Modifier.fillMaxWidth().then(if (down) Modifier.fill(rowBlue) else Modifier.background(if (i % 2 == 0) 8.light else 2.light)).underline(12.light).padding(12.dp, 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(18.dp)) { if (e === ui.current) Glyph(Icons.Play, if (down) Color.White else color(0x4FA2FF), 11.dp) }
-                    Words(e.track.displayTitle, Color.White, 14.5.sp, Modifier.weight(1f), bold = true)
-                    Words(e.track.durationText, 70.light, 13.sp, Modifier.padding(start = 10.dp))
+    val reorder = remember(ui) { QueueReorderState(ui) }
+    Column(Modifier.fillMaxSize().background(75.dark)) {
+        LazyColumn(Modifier.weight(1f), list) {
+            itemsIndexed(ui.queue, { _, e -> e.key }) { i, e ->
+                val lifted = reorder.draggingKey == e.key
+                Press(null, { ui.player.playEntry(e) }, Modifier.fillMaxWidth().zIndex(if (lifted) 1f else 0f)
+                    .graphicsLayer { if (lifted) { translationY = reorder.offsetY; alpha = 0.92f } }
+                    .onSizeChanged { if (it.height > 0) reorder.rowHeight = it.height.toFloat() }, { queueMenu(ui, e) }, chosen = e === ui.current) { down ->
+                    Row(Modifier.fillMaxWidth().then(if (down || lifted) Modifier.fill(rowBlue) else Modifier.background(if (i % 2 == 0) 8.light else 2.light)).underline(12.light).padding(12.dp, 5.dp, 4.dp, 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(18.dp)) { if (e === ui.current) Glyph(Icons.Play, if (down) Color.White else color(0x4FA2FF), 11.dp) }
+                        Words(e.track.displayTitle, Color.White, 14.5.sp, Modifier.weight(1f), bold = true)
+                        Words(e.track.durationText, 70.light, 13.sp, Modifier.padding(start = 8.dp))
+                        DragHandle(e.key, reorder, 60.light)
+                    }
                 }
             }
+        }
+        if (ui.queue.isNotEmpty()) Row(Modifier.fillMaxWidth().background(55.dark).padding(12.dp, 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Words(ui.songCount(ui.queue.size), 70.light, 12.sp, Modifier.weight(1f))
+            Press(null, { ui.player.clearQueue() }, Modifier.padding(end = 14.dp)) { Words(t("清空", "Clear"), 85.light, 12.sp) }
+            Press(null, { ui.playlistMenu(ui.queue.map { it.track }) }) { Words(t("存为播放列表", "Save as playlist"), color(0x6FB5FF), 12.sp) }
         }
     }
 }

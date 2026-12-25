@@ -9,6 +9,7 @@ using Microsoft.Win32;
 using OldPlayer.App.Controls;
 using OldPlayer.App.Dialogs;
 using OldPlayer.App.ViewModels;
+using OldPlayer.Core.Audio;
 
 namespace OldPlayer.App.Views;
 
@@ -90,20 +91,24 @@ public class SkinWindow : Window
 
     // ---- keys and drops ------------------------------------------------------------------------
 
+    protected virtual void FocusSearch() { }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || e.OriginalSource is TextBoxBase) return;
-        var engine = Model.Player.Engine;
+        if (e.Handled) return;
         var ctrl = Keyboard.Modifiers == ModifierKeys.Control;
+        if (e.Key == Key.F && ctrl) { FocusSearch(); e.Handled = true; return; }
+        if (e.OriginalSource is TextBoxBase) return;
+        var engine = Model.Player.Engine;
         e.Handled = true;
         switch (e.Key)
         {
             case Key.Space: Model.PlayPauseCommand.Execute(null); break;
             case Key.Right when ctrl: Model.NextCommand.Execute(null); break;
             case Key.Left when ctrl: Model.PreviousCommand.Execute(null); break;
-            case Key.Right: engine.Seek(engine.Position + TimeSpan.FromSeconds(5)); break;
-            case Key.Left: engine.Seek(TimeSpan.FromSeconds(Math.Max(0, engine.Position.TotalSeconds - 5))); break;
+            case Key.Right: if (engine.State != PlaybackState.Stopped) Model.Player.Seek(engine.Position + TimeSpan.FromSeconds(5)); break;
+            case Key.Left: if (engine.State != PlaybackState.Stopped) Model.Player.Seek(TimeSpan.FromSeconds(Math.Max(0, engine.Position.TotalSeconds - 5))); break;
             case Key.OemPlus when ctrl: Model.Volume = Math.Min(1, Model.Volume + 0.05); break;
             case Key.OemMinus when ctrl: Model.Volume = Math.Max(0, Model.Volume - 0.05); break;
             case Key.O when ctrl: OpenFiles(); break;
@@ -164,13 +169,26 @@ public class SkinWindow : Window
         return menu;
     }
 
+    protected ContextMenu SleepMenu()
+    {
+        var menu = new ContextMenu();
+        var p = Model.Player;
+        menu.Items.Add(Item(Tr("关闭", "Off"), () => Model.SetSleep(null, false), !p.HasSleepTimer));
+        menu.Items.Add(Item(Tr("播完这首再停", "End of current song"), () => Model.SetSleep(null, true), p.SleepAfterTrack));
+        menu.Items.Add(new Separator());
+        foreach (var mins in new[] { 15, 30, 45, 60, 90 })
+            menu.Items.Add(Item(Tr($"{mins} 分钟", $"{mins} min"), () => Model.SetSleep(TimeSpan.FromMinutes(mins))));
+        return menu;
+    }
+
     protected ContextMenu MainMenu()
     {
         var menu = new ContextMenu();
         menu.Items.Add(Item(Tr("打开文件…", "Open files…"), OpenFiles, keys: "Ctrl+O"));
         menu.Items.Add(Item(Tr("打开文件夹…", "Open folder…"), OpenFolder));
         menu.Items.Add(new Separator());
-        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()) })
+        var sleepLabel = Model.SleepText.Length > 0 ? Tr($"睡眠定时器（{Model.SleepText}）", $"Sleep timer ({Model.SleepText})") : Tr("睡眠定时器", "Sleep timer");
+        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (sleepLabel, SleepMenu()) })
         {
             var sub = new MenuItem { Header = name };
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }
@@ -222,16 +240,24 @@ public class SkinWindow : Window
         ThumbButtonInfo Button(string key, string text, ICommand command) => new() { ImageSource = Icon(key), Description = text, Command = command };
         ImageSource play = Icon("I.Play"), pause = Icon("I.Pause");
         var middle = Button("I.Play", Tr("播放 / 暂停", "Play / Pause"), Model.PlayPauseCommand);
+        var info = new TaskbarItemInfo
+        {
+            ThumbButtonInfos = [Button("I.Previous", Tr("上一首", "Previous"), Model.PreviousCommand), middle, Button("I.Next", Tr("下一首", "Next"), Model.NextCommand)],
+        };
         void Update(object? s, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is null or nameof(MainViewModel.IsPlaying)) middle.ImageSource = Model.IsPlaying ? pause : play;
+            if (e.PropertyName is null or nameof(MainViewModel.IsPlaying) or nameof(MainViewModel.Progress) or nameof(MainViewModel.HasTrack))
+            {
+                middle.ImageSource = Model.IsPlaying ? pause : play;
+                info.ProgressValue = Model.Progress;
+                info.ProgressState = !Model.HasTrack || Model.Player.Engine.State == PlaybackState.Stopped
+                    ? TaskbarItemProgressState.None
+                    : Model.IsPlaying ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.Paused;
+            }
         }
         Update(null, new PropertyChangedEventArgs(null));
         Model.PropertyChanged += Update;
         Closed += (_, _) => Model.PropertyChanged -= Update;
-        return new TaskbarItemInfo
-        {
-            ThumbButtonInfos = [Button("I.Previous", Tr("上一首", "Previous"), Model.PreviousCommand), middle, Button("I.Next", Tr("下一首", "Next"), Model.NextCommand)],
-        };
+        return info;
     }
 }

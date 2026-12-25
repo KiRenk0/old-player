@@ -7,11 +7,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The same tables as windows/OldPlayer.Core/Library/LibraryDb.cs. Call from worker threads. */
-class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 1) {
+class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 2) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
-    override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
+        if (from < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN lyric_offset_ms INTEGER NOT NULL DEFAULT 0")
+    }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE tracks(
             id INTEGER PRIMARY KEY, uri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL,
@@ -21,6 +23,7 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
             album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
             play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
+            lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
             UNIQUE(uri, cue_start_ms))""")
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)")
         db.execSQL("""CREATE TABLE playlist_items(
@@ -52,7 +55,7 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             Track(l("id"), s("uri"), s("title"), s("artist"), s("album"), s("album_artist"), s("genre"), s("composer"), i("year"), i("track_no"),
                 i("disc_no"), l("duration_ms"), s("codec"), i("sample_rate"), i("bit_depth"), i("channels"), i("bit_rate"), l("cue_start_ms"),
                 ln("cue_end_ms"), d("track_gain"), d("track_peak"), d("album_gain"), d("album_peak"), l("size"), l("modified_at"), l("added_at"),
-                i("play_count"), ln("last_played_at"), i("rating"))
+                i("play_count"), ln("last_played_at"), i("rating"), i("lyric_offset_ms"))
         }
     }
 
@@ -96,6 +99,8 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
         transaction { db -> for (id in ids) db.execSQL("UPDATE tracks SET album_gain=?, album_peak=? WHERE id=?", arrayOf<Any>(gain, peak, id)) }
     /** A file moved; its history, rating and playlists stay with it. */
     fun rename(from: String, to: String) = writableDatabase.execSQL("UPDATE OR REPLACE tracks SET uri=? WHERE uri=?", arrayOf(to, from))
+    fun setRating(id: Long, rating: Int) = writableDatabase.execSQL("UPDATE tracks SET rating=? WHERE id=?", arrayOf<Any>(rating.coerceIn(0, 5), id))
+    fun setLyricOffset(id: Long, offsetMs: Int) = writableDatabase.execSQL("UPDATE tracks SET lyric_offset_ms=? WHERE id=?", arrayOf<Any>(offsetMs, id))
 
     // ---- history -------------------------------------------------------------------------------
 

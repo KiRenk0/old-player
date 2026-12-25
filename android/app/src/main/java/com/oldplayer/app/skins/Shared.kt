@@ -85,3 +85,75 @@ fun Empty(ink: Color) {
 private fun Button(text: String, onClick: () -> Unit) = Press(null, onClick, Modifier.padding(top = 14.dp)) { down ->
     Box(Modifier.background(glass(if (down) 0x3A5A8A else 0x8EA4C1, 0x4A6C9B), RoundedCornerShape(6.dp)).padding(18.dp, 11.dp)) { Words(text, Color.White, 14.sp, bold = true) }
 }
+
+/** Tracks vertical dragging for reordering rows in a queue LazyColumn. */
+class QueueReorderState(private val ui: Ui) {
+    var draggingKey by mutableStateOf<Long?>(null)
+    var offsetY by mutableFloatStateOf(0f)
+    var rowHeight by mutableFloatStateOf(0f)
+
+    fun start(key: Long) { draggingKey = key; offsetY = 0f }
+    fun stop() { draggingKey = null; offsetY = 0f }
+    fun dragBy(key: Long, delta: Float, haptic: () -> Unit) {
+        if (draggingKey != key) return
+        offsetY += delta
+        val h = rowHeight
+        if (h <= 1f) return
+        val idx = ui.queue.indexOfFirst { it.key == key }
+        if (idx < 0) return
+        if (offsetY > h / 2f && idx < ui.queue.lastIndex) {
+            ui.player.moveInQueue(idx, idx + 1)
+            offsetY -= h
+            haptic()
+        } else if (offsetY < -h / 2f && idx > 0) {
+            ui.player.moveInQueue(idx, idx - 1)
+            offsetY += h
+            haptic()
+        }
+    }
+}
+
+@Composable
+fun DragHandle(key: Long, state: QueueReorderState, color: Color, modifier: Modifier = Modifier) {
+    val view = LocalView.current
+    Box(modifier.size(32.dp, 36.dp).semantics { contentDescription = t("拖动排序", "Drag to reorder") }
+        .pointerInput(key) {
+            detectVerticalDragGestures(
+                onDragStart = { state.start(key); view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                onDragEnd = { state.stop() },
+                onDragCancel = { state.stop() },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    state.dragBy(key, dragAmount) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                },
+            )
+        }, Alignment.Center) {
+        Glyph(Icons.Drag, color, 16.dp)
+    }
+}
+
+@Composable
+fun StarRow(rating: Int, active: Color, dim: Color, size: Dp = 14.dp, onRate: ((Int) -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        for (k in 1..5) {
+            val fill = if (k <= rating) active else dim
+            if (onRate != null) {
+                Press(t("$k 星", "$k stars"), { onRate(if (k == rating) 0 else k) }, Modifier.size(size + 8.dp, size + 8.dp)) {
+                    Glyph(Icons.Star, fill, size)
+                }
+            } else {
+                Glyph(Icons.Star, fill, size, Modifier.padding(end = 1.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun SelectionBar(count: Int, onAll: () -> Unit, onActions: () -> Unit, onCancel: () -> Unit, back: Color, text: Color, accent: Color) {
+    Row(Modifier.fillMaxWidth().background(back).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Words(t("已选 $count 首", "$count selected"), text, 13.sp, Modifier.weight(1f), bold = true)
+        Press(null, onAll, Modifier.padding(end = 14.dp)) { Words(t("全选", "All"), accent, 13.sp) }
+        Press(null, onActions, Modifier.padding(end = 14.dp)) { Words(t("操作…", "Actions…"), accent, 13.sp, bold = true) }
+        Press(null, onCancel) { Words(t("取消", "Cancel"), text.copy(alpha = 0.75f), 13.sp) }
+    }
+}

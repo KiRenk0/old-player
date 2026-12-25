@@ -46,7 +46,10 @@ class Music private constructor(val context: Context) {
 
     val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, AndroidOutput.factory(context))
     private val focus = FocusKeeper(context, player)
+    private val restored = CompletableDeferred<Unit>()
     val plugins: PluginBook
+
+    suspend fun ensureRestored() = restored.await()
 
     init {
         Lang.choose(settings.language)
@@ -63,14 +66,33 @@ class Music private constructor(val context: Context) {
         scope.launch { player.state.collect { plugins.stateChanged(it == PlaybackState.Playing) } }
         scope.launch(Dispatchers.IO) { tags.recover(); sources.trimCache() }
         scope.launch(Dispatchers.IO) {
-            reload()
-            val byId = _tracks.value!!.associateBy { it.id }
-            val saved = settings.queueIds.split(',').mapNotNull { it.toLongOrNull()?.let(byId::get) }
-            if (saved.isNotEmpty()) player.restore(saved, settings.queueIndex.coerceIn(0, saved.size - 1))
-            combine(player.queue, player.current) { q, c -> q to c }.collectLatest { (q, c) ->
-                delay(1000)
-                settings.queueIds = q.take(5000).joinToString(",") { it.track.id.toString() }
-                settings.queueIndex = q.indexOf(c)
+            try {
+                reload()
+                val byId = _tracks.value!!.associateBy { it.id }
+                val saved = settings.queueIds.split(',').mapNotNull { it.toLongOrNull()?.let(byId::get) }
+                if (saved.isNotEmpty()) player.restore(saved, settings.queueIndex.coerceIn(0, saved.size - 1), settings.queuePositionMs / 1000.0)
+            } finally {
+                restored.complete(Unit)
+            }
+            launch {
+                combine(player.queue, player.current) { q, c -> q to c }.collectLatest { (q, c) ->
+                    delay(1000)
+                    settings.queueIds = q.take(5000).joinToString(",") { it.track.id.toString() }
+                    settings.queueIndex = q.indexOf(c)
+                }
+            }
+            launch {
+                merge(player.state, player.seeks, player.current).collect {
+                    settings.queuePositionMs = (player.position * 1000).toLong()
+                }
+            }
+            launch {
+                player.state.collectLatest { s ->
+                    if (s == PlaybackState.Playing) while (true) {
+                        delay(5000)
+                        settings.queuePositionMs = (player.position * 1000).toLong()
+                    }
+                }
             }
         }
         scope.launch { player.shuffle.drop(1).collect { settings.shuffle = it } }

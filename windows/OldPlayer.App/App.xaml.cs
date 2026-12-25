@@ -42,6 +42,7 @@ public partial class App
         foreach (var a in e.Args.Where(a => a.StartsWith("--"))) ApplyOption(a);
         Model.PropertyChanged += (_, p) => { if (p.PropertyName == nameof(MainViewModel.Skin)) ShowSkin(); };
         Controls.SpokenNames.Register();
+        FileAssociations.RefreshIfRegistered();
         ShowSkin();
         _controls = new SystemControls(Model);
         DesktopLyrics.Update(Model);
@@ -63,6 +64,7 @@ public partial class App
             case "page": model.Page = parts[1]; break;
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
             case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Seek(TimeSpan.FromSeconds(at)); break;
+            case "play" when long.TryParse(parts[1], out var id): model.PlayTrackById(id); break;
 #if DEBUG
             case "output": // kind[,part of the device name][,exact]
                 var want = parts[1].Split(',');

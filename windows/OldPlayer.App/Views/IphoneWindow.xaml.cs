@@ -31,6 +31,8 @@ public partial class IphoneWindow
             new("Cover Flow", Icon("I.Disc"), () => OnFlow(this, new RoutedEventArgs())),
             new(Tr("流派", "Genres"), Icon("I.Tag"), () => Go(Section.Genres)),
             new(Tr("最近播放", "Recently played"), Icon("I.Clock"), () => Go(Section.Recent)),
+            new(Tr("最近添加", "Recently added"), Icon("I.Plus"), () => Go(Section.Added)),
+            new(Tr("我喜欢的", "Favorites"), Icon("I.Star"), () => Go(Section.Favorites)),
             new(Tr("听歌统计", "Statistics"), Icon("I.Chart"), () => Go(Section.Stats)),
             new(Tr("效果", "Effects"), Icon("I.Tune"), () => VizMenu().IsOpen = true),
             new(Tr("皮肤", "Skin"), Icon("I.Full"), () => SkinMenu().IsOpen = true),
@@ -72,11 +74,19 @@ public partial class IphoneWindow
     private void Head()
     {
         Heading.Text = _more ? Tr("更多", "More") : Model.Title;
-        BackButton.Visibility = _more || (Model.OpenGroup is null && Model.Section is not (Section.Genres or Section.Recent or Section.Stats)) ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Visibility = _more || (Model.OpenGroup is null && Model.Section is not (Section.Genres or Section.Recent or Section.Added or Section.Favorites or Section.Stats)) ? Visibility.Collapsed : Visibility.Visible;
         BackButton.Content = Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : Tr("更多", "More");
         MoreList.Visibility = _more ? Visibility.Visible : Visibility.Collapsed;
         SearchRow.Visibility = _more || Model.ShowsStats ? Visibility.Collapsed : Visibility.Visible;
-        if (_more || Model.Section is Section.Genres or Section.Recent or Section.Stats) MoreTab.IsChecked = true;
+        if (_more || Model.Section is Section.Genres or Section.Recent or Section.Added or Section.Favorites or Section.Stats) MoreTab.IsChecked = true;
+    }
+
+    protected override void FocusSearch()
+    {
+        if (!_wide) Model.Page = "library";
+        if (_more || Model.ShowsStats) Go(Section.Songs);
+        SearchRow.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(() => { SearchBox.Focus(); SearchBox.SelectAll(); });
     }
 
     private void Slide(double from)
@@ -154,6 +164,8 @@ public partial class IphoneWindow
 
     // ---- player side ---------------------------------------------------------------------------
 
+    private bool _queueDragAttached;
+
     private void OnFace(object sender, RoutedEventArgs e)
     {
         if (QueueSheet is null) return; // raised while the XAML is loading
@@ -162,10 +174,41 @@ public partial class IphoneWindow
         VizSheet.Visibility = VizFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         QueueSheet.Visibility = QueueFace.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (VizFace.IsChecked == true) VizSheet.Content ??= new VizView();
-        if (QueueFace.IsChecked == true && Model.CurrentEntry is { } now) QueueList.ScrollIntoView(now);
+        if (QueueFace.IsChecked == true)
+        {
+            if (!_queueDragAttached) { QueueReorder.Attach(QueueList, Model); _queueDragAttached = true; }
+            if (Model.CurrentEntry is { } now) QueueList.ScrollIntoView(now);
+        }
     }
 
     private void OnQueueOpen(object sender, MouseButtonEventArgs e) { if (Hit<QueueEntry>(e.OriginalSource) is { } entry) Model.PlayQueueEntryCommand.Execute(entry); }
+    private void OnQueueMenu(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (QueueList.SelectedItem is not QueueEntry entry) return;
+        var menu = new ContextMenu();
+        MenuItem Item(string text, Action act) { var m = new MenuItem { Header = text }; m.Click += (_, _) => act(); return m; }
+        menu.Items.Add(Item(Tr("播放", "Play"), () => Model.PlayQueueEntryCommand.Execute(entry)));
+        menu.Items.Add(Item(Tr("上移", "Move up"), () => MoveQueue(entry, -1)));
+        menu.Items.Add(Item(Tr("下移", "Move down"), () => MoveQueue(entry, 1)));
+        menu.Items.Add(Item(Tr("从队列移除", "Remove from queue"), () => Model.RemoveQueueEntryCommand.Execute(entry)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Tr("清空队列", "Clear queue"), () => Model.ClearQueueCommand.Execute(null)));
+        menu.IsOpen = true;
+    }
+    private void MoveQueue(QueueEntry entry, int delta)
+    {
+        var from = Model.Queue.IndexOf(entry);
+        var to = Math.Clamp(from + delta, 0, Model.Queue.Count - 1);
+        if (from < 0 || from == to) return;
+        Model.Player.MoveInQueue(from, to);
+        QueueList.SelectedItem = entry;
+    }
+    private void OnQueueSave(object sender, RoutedEventArgs e)
+    {
+        if (Dialogs.Prompt.Ask(this, Tr("存为播放列表", "Save as playlist"), "") is not { } name) return;
+        Model.AddToPlaylist(Model.Library.CreatePlaylist(name), Model.Queue.Select(q => q.Track).Where(t => t.Id > 0));
+    }
 
     // ---- Cover Flow ----------------------------------------------------------------------------
 

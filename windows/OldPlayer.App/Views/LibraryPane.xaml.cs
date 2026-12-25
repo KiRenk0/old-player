@@ -32,12 +32,40 @@ public partial class LibraryPane
     private void OnSongKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && SongList.SelectedItem is Track t) Model.PlaySongCommand.Execute(t); }
     private void OnPlayAll(object sender, RoutedEventArgs e) { if (Model.Songs.Count > 0) Model.Player.PlayAll(Model.Songs); }
 
+    private void OnSortMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var by in Enum.GetValues<SongSort>())
+        {
+            var label = MainViewModel.SortName(by) + (by == Model.Sort && by != SongSort.Default ? (Model.SortDescending ? " ↓" : " ↑") : "");
+            var item = new MenuItem { Header = label, IsChecked = by == Model.Sort };
+            item.Click += (_, _) => Model.SetSort(by);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void OnColumnClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader { Column: { } col }) return;
+        var index = ((GridView)SongList.View).Columns.IndexOf(col);
+        SongSort? sort = index switch
+        {
+            1 => SongSort.Title,
+            3 => SongSort.Artist,
+            5 => SongSort.Year,
+            8 => SongSort.Plays,
+            _ => null,
+        };
+        if (sort is { } s) Model.SetSort(s);
+    }
+
     /// <summary>Title, artist and album share whatever width the fixed columns leave.</summary>
     private void OnSongListSize(object sender, SizeChangedEventArgs e)
     {
         var columns = ((GridView)SongList.View).Columns;
-        var free = e.NewSize.Width - 22 - columns[0].Width - columns[2].Width - columns[5].Width - columns[6].Width;
-        if (free < 200) return;
+        var free = e.NewSize.Width - 22 - columns[0].Width - columns[2].Width - columns[5].Width - columns[6].Width - columns[7].Width - columns[8].Width;
+        if (free < 180) return;
         (columns[1].Width, columns[3].Width, columns[4].Width) = (free * 0.42, free * 0.27, free * 0.31);
     }
 
@@ -48,6 +76,7 @@ public partial class LibraryPane
         foreach (var f in dialog.FolderNames)
             if (!Model.Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)) Model.Settings.Folders.Add(f);
         Model.Settings.Save();
+        Model.WatchFolders();
         await Model.RescanCommand.ExecuteAsync(null);
     }
 

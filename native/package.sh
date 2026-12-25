@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds what goes to dist/: a portable Windows zip with its own .NET, and a signed APK.
-#   package.sh [windows] [android]      both when nothing is named
+# Builds what goes to dist/: a portable Windows zip with its own .NET, a signed APK, and example plugin zips.
+#   package.sh [windows] [android] [plugins]      all when nothing is named
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
 VERSION=$(tr -d '\r\n' < "$OP_ROOT/VERSION")
-[ $# -gt 0 ] || set -- windows android
+[ $# -gt 0 ] || set -- windows android plugins
 mkdir -p "$OP_ROOT/dist"
 
 for what in "$@"; do case $what in
@@ -40,6 +40,23 @@ P
     fi
     (cd "$OP_ROOT/android" && gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -q :app:assembleRelease)
     cp "$OP_ROOT/android/app/build/outputs/apk/release/app-release.apk" "$OP_ROOT/dist/OldPlayer-$VERSION.apk"
+    ;;
+  plugins)
+    for d in "$OP_ROOT"/plugins/*/; do
+      [ -f "$d/plugin.json" ] || continue
+      id=$(basename "$d")
+      target="$OP_ROOT/dist/plugin-$id.zip"
+      rm -f "$target"
+      python - "$d" "$target" <<'P'
+import os, sys, zipfile
+src, target = sys.argv[1:]
+with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for folder, _, files in os.walk(src):
+        for f in sorted(files):
+            p = os.path.join(folder, f)
+            z.write(p, os.path.relpath(p, src))
+P
+    done
     ;;
   *) echo "unknown: $what" >&2; exit 2 ;;
 esac; done
