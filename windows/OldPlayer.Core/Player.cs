@@ -52,6 +52,10 @@ public sealed class Player : IDisposable
     public event Action? QueueChanged;
     public event Action<PlaybackState>? StateChanged;
     public event Action<string>? Error;
+    /// <summary>A song was heard for long enough to count: which, since when, and for how many milliseconds.</summary>
+    public event Action<Track, DateTimeOffset, long>? Played;
+    /// <summary>A song began to play. Unlike <see cref="TrackChanged"/> not raised for new tags or a restored queue.</summary>
+    public event Action<Track>? Started;
 
     public bool Shuffle
     {
@@ -329,6 +333,7 @@ public sealed class Player : IDisposable
     // ---- engine events -------------------------------------------------------------------------
 
     private Track? _listeningTo;
+    private DateTimeOffset _listeningSince;
 
     private void OnItemStarted(PlayItem item, SourceInfo info)
     {
@@ -339,9 +344,11 @@ public sealed class Player : IDisposable
             SetCurrent(e);
             _failures = 0;
         }
+        _listeningSince = DateTimeOffset.UtcNow;
         _listeningTo = e.Track;
         if (Engine.State == PlaybackState.Playing) _listening.Restart(); else _listening.Reset();
         TrackChanged?.Invoke(e.Track);
+        Started?.Invoke(e.Track);
     }
 
     private void OnStateChanged(PlaybackState s)
@@ -353,9 +360,11 @@ public sealed class Player : IDisposable
     private void RecordListening()
     {
         var track = Interlocked.Exchange(ref _listeningTo, null);
-        var ms = _listening.ElapsedMilliseconds;
+        var (ms, since) = (_listening.ElapsedMilliseconds, _listeningSince);
         _listening.Reset();
-        if (track is { Id: > 0 } && LibraryDb.CountsAsPlay(ms, track.DurationMs)) Library.RecordPlay(track.Id, ms);
+        if (track is null || !LibraryDb.CountsAsPlay(ms, track.DurationMs)) return;
+        if (track.Id > 0) Library.RecordPlay(track.Id, ms);
+        Played?.Invoke(track, since, ms);
     }
 
     private void OnFailed(PlayItem? item, Exception e)

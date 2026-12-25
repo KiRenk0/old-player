@@ -1,0 +1,37 @@
+{
+  "api": 1,
+  "id": "aurora",
+  "name": "极光",
+  "nameEn": "Aurora",
+  "version": "1.0",
+  "author": "Old Player",
+  "about": "三个可视化效果和两个均衡器预设。不含脚本。",
+  "aboutEn": "Three visualisations and two equaliser presets. No script.",
+  "effects": [
+    {
+      "id": "aurora", "name": "极光", "nameEn": "Aurora", "kind": "feedback",
+      "warpA": [1.004, 0, 0, 0], "warpB": [0.0011, 4, 0, 1], "fade": [0.984, 0.002, 0.1, 0.001], "place": [0, 0, 0, 0.004],
+      "look": [1.4, 0.3, 0.4, 0], "max": true, "palette": ["#00ff9d", "#18c4ff", "#7a4bff", "#3dffcf"],
+      "lines": [
+        { "a": [6, 3, 0.45, 0.24], "b": [0.006, 0, 0, 0], "ink": [0, 0.4, 0.9, 0.6] }
+      ]
+    },
+    {
+      "id": "rose", "name": "玫瑰窗", "nameEn": "Rose window", "kind": "feedback",
+      "warpA": [1.008, 0.003, 0, 0], "fade": [0.976, 0.002, 0.2, 0.001], "look": [1.4, 0.3, 0.4, 0], "max": true,
+      "palette": ["#ff2e63", "#ffb400", "#ff5fa2", "#8a2be2"],
+      "lines": [
+        { "a": [5, 2, 0.35, 0.32], "b": [0.006, 0.15, 7, 0], "ink": [0, 0.6, 0.95, 0.7] },
+        { "a": [1, 1, 0.25, 0.1], "b": [0.005, -0.3, 0, 0], "ink": [0.5, 0.5, 0.9, 0.8] }
+      ]
+    },
+    {
+      "id": "amber", "name": "琥珀灯柱", "nameEn": "Amber meter", "kind": "bars",
+      "bars": [40, 0.24, 24, 0], "palette": ["#7a3b00", "#ffa31a", "#ffe08a", "#fff3cf"]
+    }
+  ],
+  "eqPresets": [
+    { "id": "podcast", "name": "播客", "nameEn": "Podcast", "gains": [-8, -5, -1, 1, 2, 3, 3, 2, 0, -2] },
+    { "id": "small-speakers", "name": "小音箱", "nameEn": "Small speakers", "gains": [-6, -2, 4, 4, 1, 0, 0.5, 1.5, 2, 2] }
+  ]
+}

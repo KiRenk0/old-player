@@ -3,7 +3,6 @@ package com.oldplayer.app.ui
 import android.app.PendingIntent
 import android.content.*
 import android.content.pm.PackageInstaller
-import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.*
 import com.oldplayer.app.BuildConfig
@@ -28,10 +27,7 @@ class Updater(private val ui: Ui) {
             status = t("有新版本 ${found.version}", "${found.version} is out")
             ui.menu = Menu(t("有新版本 ${found.version}", "Version ${found.version} is out"), listOf(
                 Action(t("下载并安装（${found.size / 1_000_000} MB）", "Download and install (${found.size / 1_000_000} MB)")) { fetch(found) },
-                Action(t("查看更新内容", "What is new")) {
-                    try { ui.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(found.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    catch (_: ActivityNotFoundException) { ui.music.message(found.page) }
-                }))
+                Action(t("查看更新内容", "What is new")) { ui.music.openPage(found.page) }))
         }
     }
 

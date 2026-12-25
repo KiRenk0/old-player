@@ -55,6 +55,8 @@ fun Windows() {
                 Window.Equalizer -> EqualizerPage()
                 Window.AddSource -> AddSourcePage()
                 Window.Licences -> LicencesPage()
+                is Window.AboutPlugin -> PluginPage(w.id)
+                is Window.InstallPlugin -> InstallPluginPage(w)
                 is Window.Tags -> TagsPage(w.songs)
                 is Window.Rename -> RenamePage(w.songs)
                 is Window.Name -> NamePage(w)

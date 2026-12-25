@@ -41,14 +41,17 @@ class VizBook(val alchemy: AlchemyBook, val presets: List<VizPreset>) {
                 AlchemyBook(seconds.getDouble(0), seconds.getDouble(1), al.getDouble("blendSeconds"),
                     al.getJSONArray("warps").list { AlchemyWarp(it.vector("a"), it.vector("b"), it.vector("c"), it.vector("fade"), it.vector("place"), it.optDouble("sink", 0.0).toFloat()) },
                     List(casts.length()) { casts.getJSONArray(it).list(::line) }),
-                root.getJSONArray("presets").list { p ->
-                    val palette = p.optJSONArray("palette")
-                    VizPreset(p.getString("id"), p.getString("group") + "：" + p.getString("name"), p.getString("groupEn") + ": " + p.getString("nameEn"), p.getString("kind"), color(p.optString("back", "#000000")),
-                        p.optDouble("sink", 0.0).toFloat(), p.vector("look", 1.5f, 0.3f, 0.5f, 0f), p.vector("bars", 64f, 0.25f, 0f, 0f),
-                        p.vector("warpA", 1f, 0f, 0f, 0f), p.vector("warpB", 0f, 1f, 0f, 1f), p.vector("warpC", 0f, 0f, 1f, 0f),
-                        p.vector("fade", 0.95f, 0f, 0f, 0.002f), p.vector("place", 0f, 0f, 0f, 0f), p.optBoolean("max"),
-                        Array(4) { i -> color(palette?.getString(i) ?: "#ffffff") }, p.optJSONArray("lines")?.list(::line) ?: emptyList())
-                })
+                root.getJSONArray("presets").list(::preset))
+        }
+
+        /** Plugins bring entries of the same form. */
+        internal fun preset(p: JSONObject): VizPreset {
+            val palette = p.optJSONArray("palette")
+            return VizPreset(p.getString("id"), p.getString("group") + "：" + p.getString("name"), p.getString("groupEn") + ": " + p.getString("nameEn"), p.getString("kind"), color(p.optString("back", "#000000")),
+                p.optDouble("sink", 0.0).toFloat(), p.vector("look", 1.5f, 0.3f, 0.5f, 0f), p.vector("bars", 64f, 0.25f, 0f, 0f),
+                p.vector("warpA", 1f, 0f, 0f, 0f), p.vector("warpB", 0f, 1f, 0f, 1f), p.vector("warpC", 0f, 0f, 1f, 0f),
+                p.vector("fade", 0.95f, 0f, 0f, 0.002f), p.vector("place", 0f, 0f, 0f, 0f), p.optBoolean("max"),
+                Array(4) { i -> color(palette?.getString(i) ?: "#ffffff") }, p.optJSONArray("lines")?.list(::line) ?: emptyList())
         }
     }
 }

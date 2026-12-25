@@ -20,6 +20,14 @@ public sealed record SourceConfig(string Id, SourceKind Kind, string Name, strin
     public static string Protect(string password) => Convert.ToBase64String(
         ProtectedData.Protect(Encoding.UTF8.GetBytes(password), "OldPlayer"u8.ToArray(), DataProtectionScope.CurrentUser));
 
+    /// <summary>Empty when another Windows user or computer has encrypted it.</summary>
+    public static string Unprotect(string text)
+    {
+        if (text.Length == 0) return "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(text), "OldPlayer"u8.ToArray(), DataProtectionScope.CurrentUser)); }
+        catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
+    }
+
     public string Password() => ProtectedPassword.Length == 0 ? "" : Encoding.UTF8.GetString(
         ProtectedData.Unprotect(Convert.FromBase64String(ProtectedPassword), "OldPlayer"u8.ToArray(), DataProtectionScope.CurrentUser));
 }

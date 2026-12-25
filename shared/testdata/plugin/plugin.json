@@ -1,0 +1,22 @@
+{
+  "api": 1,
+  "id": "test-plugin",
+  "name": "测试插件",
+  "nameEn": "Test plugin",
+  "version": "1.2",
+  "author": "Old Player",
+  "about": "两端的单元测试都运行它。",
+  "aboutEn": "Run by the unit tests of both players.",
+  "hosts": ["*"],
+  "settings": [
+    { "id": "server", "name": "服务器", "nameEn": "Server", "default": "none" },
+    { "id": "token", "name": "令牌", "nameEn": "Token", "kind": "secret" },
+    { "id": "loud", "name": "多说话", "nameEn": "Talk more", "kind": "switch", "default": true }
+  ],
+  "eqPresets": [
+    { "id": "test", "name": "测试", "nameEn": "Test", "gains": [1, 2, 3, 4, 5, 6, 7, 8, 9, -12] }
+  ],
+  "effects": [
+    { "id": "bars", "name": "测试条形", "nameEn": "Test bars", "kind": "bars", "bars": [16, 0.2, 0, 0], "palette": ["#010203", "#ffffff", "#ffffff", "#ffffff"] }
+  ]
+}

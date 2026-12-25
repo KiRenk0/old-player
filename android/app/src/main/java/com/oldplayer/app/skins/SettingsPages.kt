@@ -68,6 +68,11 @@ fun SettingsPage() {
             GoRow(t("添加…", "Add…")) { ui.windows.add(Window.AddSource) }
             PickRow(t("缓存上限", "Cache limit"), s.cacheLimitMb, listOf(256, 512, 1024, 2048, 4096, 8192).map { it to if (it < 1024) "$it MB" else "${it / 1024} GB" }) { changed { s.cacheLimitMb = it; ui.forever.launch(Dispatchers.IO) { ui.music.sources.trimCache() } } }
         }
+        Block(t("插件", "Plugins"), t("插件可以增加可视化效果、均衡器预设、歌词来源和歌曲菜单里的命令。只安装你信任的插件。", "Plugins add visualisations, equaliser presets, sources of lyrics and commands in the song menu. Install only those you trust.")) {
+            for (p in ui.plugins.all) GoRow(p.manifest.name.toString(), when { !p.enabled -> t("关", "Off"); p.trouble.isNotEmpty() -> t("出错", "Failed"); else -> t("开", "On") }) { ui.windows.add(Window.AboutPlugin(p.manifest.id)) }
+            GoRow(t("安装插件…", "Install a plugin…")) { ui.wish(Wish.PickPlugin) }
+            GoRow(t("怎样编写插件", "How to write one")) { ui.music.openPage(com.oldplayer.core.Updates.PLUGIN_GUIDE) }
+        }
         Block(t("外观", "Appearance")) {
             GoRow(t("皮肤", "Skin"), ui.skin.title, onClick = ui::skinMenu)
             GoRow(t("可视化效果", "Visualisation"), ui.viz.fullName, onClick = ui::vizMenu)
@@ -92,9 +97,9 @@ fun EqualizerPage() {
     val d = LocalDress.current
     var on by remember { mutableStateOf(s.eqOn) }
     var levels by remember { mutableStateOf(listOf(s.eqPreamp.toDouble()) + s.eqGains.toList()) } // preamp first, then the ten bands
-    val presets = remember(ui.english) {
+    val presets = remember(ui.english, ui.plugins) {
         val all = JSONArray(ui.context.assets.open("eq-presets.json").use { it.readBytes().decodeToString() })
-        (0 until all.length()).map { all.getJSONObject(it) }.map { o -> EqPreset(t(o.getString("zh"), o.getString("en")), o.getJSONArray("gains").let { g -> DoubleArray(g.length()) { g.getDouble(it) } }) }
+        (0 until all.length()).map { all.getJSONObject(it) }.map { o -> EqPreset(t(o.getString("zh"), o.getString("en")), o.getJSONArray("gains").let { g -> DoubleArray(g.length()) { g.getDouble(it) } }) } + ui.music.plugins.eqPresets.map { EqPreset(it.name.toString(), it.gains) }
     }
     fun apply(keep: Boolean) {
         ui.player.engine.setEqualizer(on, levels[0], levels.drop(1).toDoubleArray())

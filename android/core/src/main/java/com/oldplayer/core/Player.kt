@@ -25,6 +25,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private var listeningTo: Track? = null
     private var listenedMs = 0L
     private var listeningSince = 0L
+    private var startedAt = 0L // by the clock on the wall
 
     private val _current = MutableStateFlow<QueueEntry?>(null)
     private val _queue = MutableStateFlow<List<QueueEntry>>(emptyList())
@@ -45,7 +46,10 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     val messages = _messages.asSharedFlow()
     /** Raised after a seek, for whoever shows a position without asking all the time. */
     val seeks = MutableStateFlow(0)
-    var onPlayRecorded: () -> Unit = {}
+    /** A song has begun, on whatever thread that happened. */
+    var onStarted: (Track) -> Unit = {}
+    /** A song was heard for long enough to count: when it began and for how many milliseconds it was heard. */
+    var onPlayed: (Track, startedAt: Long, listenedMs: Long) -> Unit = { _, _, _ -> }
 
     val engine = PlaybackEngine(::nextItem, output)
 
@@ -226,11 +230,13 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
             failures = 0
             listeningTo = e.track
             listenedMs = 0
+            startedAt = System.currentTimeMillis()
             listeningSince = if (engine.state == PlaybackState.Playing) SystemClock.elapsedRealtime() else 0
         }
         _playing.value = e.track to info
         _output.value = engine.outputDescription
         seeks.update { it + 1 }
+        onStarted(e.track)
     }
 
     private fun clock(run: Boolean) = synchronized(lock) {
@@ -240,14 +246,14 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     }
 
     private fun recordListening() {
-        val (track, ms) = synchronized(lock) {
+        val (track, began, ms) = synchronized(lock) {
             clock(false)
             val t = listeningTo
             listeningTo = null
-            (t to listenedMs).also { listenedMs = 0 }
+            Triple(t, startedAt, listenedMs).also { listenedMs = 0 }
         }
         if (track == null || track.id <= 0 || !LibraryDb.countsAsPlay(ms, track.durationMs)) return
-        waiting.execute { library.recordPlay(track.id, ms); onPlayRecorded() }
+        waiting.execute { library.recordPlay(track.id, ms); onPlayed(track, began, ms) }
     }
 
     private fun failed(item: PlayItem?, e: Exception) {

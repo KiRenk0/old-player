@@ -35,6 +35,11 @@ public static class SongMenu
                 model.Library.SetPlaylist(list.PlaylistId, list.Tracks.Select(t => t.Id).Where(id => !gone.Contains(id)));
                 model.ReopenPlaylist(list.PlaylistId);
             }));
+        if (model.Plugins.Commands is { Count: > 0 } commands)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var c in commands) menu.Items.Add(Item(c.Name.Replace("_", "__"), () => _ = model.Plugins.RunAsync(c, tracks)));
+        }
         menu.Items.Add(new Separator());
         // Network songs and CUE parts have no file of their own to write to.
         menu.Items.Add(Item(Tr("编辑标签…", "Edit tags…"), () => new TagDialog(model, files) { Owner = owner }.ShowDialog(), files.Count > 0));

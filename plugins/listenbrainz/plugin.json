@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "listenbrainz",
+  "name": "ListenBrainz 听歌记录",
+  "nameEn": "ListenBrainz scrobbler",
+  "version": "1.0",
+  "author": "Old Player",
+  "about": "把听过的歌记到你的 ListenBrainz 账号。没有网络时先存着，下次一起发送。令牌在 listenbrainz.org/settings 里。",
+  "aboutEn": "Adds what you listen to to your ListenBrainz account. Keeps it while offline and sends it later. Find your token at listenbrainz.org/settings.",
+  "hosts": ["api.listenbrainz.org"],
+  "settings": [
+    { "id": "token", "name": "用户令牌", "nameEn": "User token", "kind": "secret" },
+    { "id": "now", "name": "同时显示“正在听”", "nameEn": "Also show what is playing now", "kind": "switch", "default": true }
+  ]
+}

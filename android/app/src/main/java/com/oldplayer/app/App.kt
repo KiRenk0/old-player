@@ -56,6 +56,8 @@ class MainActivity : ComponentActivity() {
         if (uri != null) lifecycleScope.launch { ui.picked = withContext(Dispatchers.IO) { try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: java.io.IOException) { null } } }
     }
 
+    private val plugin = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) ui.offerPlugin { contentResolver.openInputStream(uri) } }
+
     private var asking: WriteAsk? = null
     private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
     private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
@@ -77,6 +79,7 @@ class MainActivity : ComponentActivity() {
                 when (it) {
                     Wish.PickFolder -> pick.launch(null)
                     Wish.PickImage -> image.launch("image/*")
+                    Wish.PickPlugin -> plugin.launch(arrayOf("*/*")) // file managers disagree about the type of a zip
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     Wish.ReadMusic -> askToRead()
                 }

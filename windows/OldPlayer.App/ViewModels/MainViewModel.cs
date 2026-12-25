@@ -12,6 +12,7 @@ using OldPlayer.Core;
 using OldPlayer.Core.Audio;
 using OldPlayer.Core.Library;
 using OldPlayer.Core.Lyrics;
+using OldPlayer.Core.Plugins;
 using OldPlayer.Core.Sources;
 using OldPlayer.Core.Visuals;
 
@@ -47,7 +48,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Player Player { get; }
     public VizBook Viz { get; }
     public IReadOnlyList<SkinInfo> AllSkins => Skins;
-    public IReadOnlyList<VizPreset> AllViz => Viz.Presets;
+    public PluginBook Plugins { get; }
+    /// <summary>The player's own effects, then those of plugins.</summary>
+    public IReadOnlyList<VizPreset> AllViz { get; private set; }
 
     public MainViewModel(Settings settings)
     {
@@ -69,8 +72,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Player.QueueChanged += () => _ui.BeginInvoke(RefreshQueue);
         Player.Error += m => _ui.BeginInvoke(() => ShowMessage(m));
 
+        Plugins = new PluginBook(Path.Combine(Settings.DataFolder, "plugins"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "plugin-api.js")),
+            Updates.Show(Updater.Current), new PluginHost(this));
+        Plugins.Changed += () => _ui.BeginInvoke(OnPlugins);
+        Player.Started += Plugins.TrackStarted;
+        Player.StateChanged += s => Plugins.StateChanged(s == PlaybackState.Playing);
+        Player.Played += Plugins.Played;
+        AllViz = [.. Viz.Presets, .. Plugins.Effects];
+
         _skin = Skins.Any(s => s.Id == settings.Skin) ? settings.Skin : "wmp11";
-        _currentViz = Viz.Presets.FirstOrDefault(p => p.Id == settings.Viz) ?? Viz.Presets[0];
+        _currentViz = AllViz.FirstOrDefault(p => p.Id == settings.Viz) ?? AllViz[0];
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         Reload();
@@ -211,6 +222,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Cover = cover;
             Backdrop = await Task.Run(() => Blur(cover as BitmapSource), cancel);
             var lyrics = await Player.LyricsAsync(t, cancel);
+            if (lyrics.Lines.Count == 0 && await Plugins.LyricsAsync(t, cancel) is { } text) lyrics = LyricParser.Parse(text);
             if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, cancel);
             if (!cancel.IsCancellationRequested) Lyrics = lyrics;
         }
@@ -590,8 +602,42 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void StepViz(int by)
     {
         var i = 0;
-        while (Viz.Presets[i] != CurrentViz) i++;
-        CurrentViz = Viz.Presets[(i + by + Viz.Presets.Length) % Viz.Presets.Length];
+        while (i < AllViz.Count - 1 && AllViz[i] != CurrentViz) i++;
+        CurrentViz = AllViz[(i + by + AllViz.Count) % AllViz.Count];
+    }
+
+    // ---- plugins -------------------------------------------------------------------------------
+
+    private void OnPlugins()
+    {
+        AllViz = [.. Viz.Presets, .. Plugins.Effects];
+        OnPropertyChanged(nameof(AllViz));
+        if (!AllViz.Contains(CurrentViz)) CurrentViz = AllViz.FirstOrDefault(p => p.Id == CurrentViz.Id) ?? AllViz[0];
+    }
+
+    private sealed class PluginHost(MainViewModel model) : IPluginHost
+    {
+        private Player Player => model.Player;
+        public Track? Current => Player.Current;
+        public bool Playing => Player.Engine.State == PlaybackState.Playing;
+        public long PositionMs => Player.Engine.State == PlaybackState.Stopped ? 0 : (long)Player.Engine.Position.TotalMilliseconds;
+
+        public void Control(string action, long ms)
+        {
+            switch (action)
+            {
+                case "play" when !Playing: case "pause" when Playing: case "toggle": Player.TogglePlay(); break;
+                case "stop": Player.Stop(); break;
+                case "next": Player.Next(); break;
+                case "previous": Player.Previous(); break;
+                case "seek" when Player.Engine.State != PlaybackState.Stopped: Player.Seek(TimeSpan.FromMilliseconds(ms)); break;
+            }
+        }
+
+        public void Message(string text) => model._ui.BeginInvoke(() => model.ShowMessage(text));
+        public void Open(Uri page) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        public string Hide(string secret) => secret.Length == 0 ? "" : SourceConfig.Protect(secret);
+        public string Reveal(string hidden) => SourceConfig.Unprotect(hidden);
     }
 
     public void SaveState()
@@ -607,7 +653,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _scan?.Cancel();
         _clock.Stop();
         SaveState();
-        Player.Dispose();
+        Player.Dispose(); // may still report the last song to the plugins
+        Plugins.Dispose();
         HttpRangeStream.Trim(CacheFolder, Settings.CacheLimitMb << 20);
         Library.Dispose();
     }

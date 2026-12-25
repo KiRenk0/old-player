@@ -111,6 +111,9 @@ class PhoneShots : SkinShots() {
 @org.robolectric.annotation.Config(qualifiers = PHONE)
 class PageShots : SkinShots() {
     private fun page(name: String, skin: Skin, w: () -> Window) = shot(name, skin) { rule.runOnUiThread { ui.windows.add(w()) } }
+    private fun zip(id: String) = java.io.ByteArrayOutputStream().also { out ->
+        java.util.zip.ZipOutputStream(out).use { z -> for (f in File("../../plugins/$id").listFiles()!!) { z.putNextEntry(java.util.zip.ZipEntry(f.name)); z.write(f.readBytes()) } }
+    }.toByteArray()
     @Test fun all() {
         page("set-ip", Skin.Iphone) { Window.Settings }
         page("set-w11", Skin.Wmp11) { Window.Settings }
@@ -122,6 +125,18 @@ class PageShots : SkinShots() {
         page("tags-w12", Skin.Wmp12) { Window.Tags(ui.tracks.take(5)) }
         page("name-w11", Skin.Wmp11) { Window.Rename(ui.tracks.take(5)) }
         shot("group-ip", Skin.Iphone) { rule.runOnUiThread { ui.groupMenu(ui.albums[0]) } }
+        val book = ui.music.plugins
+        val zip = zip("listenbrainz")
+        page("plug-ask", Skin.Iphone) { com.oldplayer.core.plugins.PluginManifest.run { Window.InstallPlugin(zip, parse(unzip(zip.inputStream()).first), true) } }
+        for (id in listOf("aurora", "listenbrainz", "web-search")) book.install(zip(id))
+        Thread.sleep(1500) // the scripts start
+        page("plug-ip", Skin.Iphone) { Window.AboutPlugin("listenbrainz") }
+        page("plug-w11", Skin.Wmp11) { Window.AboutPlugin("listenbrainz") }
+        page("plug-w12", Skin.Wmp12) { Window.AboutPlugin("aurora") }
+        shot("plug-list", Skin.Iphone) { rule.runOnUiThread { ui.openSettings() }; settle(); rule.onRoot().performTouchInput { swipeUp(durationMillis = 100) }; settle(); rule.onRoot().performTouchInput { swipeUp(durationMillis = 100) } }
+        shot("plug-menu", Skin.Iphone) { rule.runOnUiThread { ui.songMenu(ui.tracks[0], null) } }
+        shot("plug-viz", Skin.Iphone) { rule.runOnUiThread { ui.vizMenu() } }
+        Assert.assertEquals(listOf("", "", ""), book.all.map { it.trouble })
     }
 }
 

@@ -38,6 +38,7 @@ PARTS = [
     ("smbj 0.15.0, asn-one 0.6.0", "Android", "Apache 2.0", "the SMBJ contributors", "https://github.com/hierynomus/smbj, https://github.com/hierynomus/asn-one"),
     ("Bouncy Castle", "Android", "Bouncy Castle Licence (MIT)", "The Legion of the Bouncy Castle Inc.", "https://www.bouncycastle.org"),
     ("MBassador 1.3.2", "Android", "MIT", "Benjamin Diedrichsen", "https://github.com/bennidi/mbassador"),
+    ("QuickJS, with the Kotlin wrapper io.github.dokar3:quickjs-kt 1.1.4 and c-vector", "Android", "QuickJS and c-vector: MIT; wrapper: Apache 2.0", "Fabrice Bellard, Charlie Gordon; Evan Teran; Dokar", "https://bellard.org/quickjs, https://github.com/eteran/c-vector, https://github.com/dokar3/quickjs-kt"),
     ("SLF4J", "Android", "MIT", "QOS.ch", "https://www.slf4j.org"),
     (".NET 10 with WPF, Microsoft.Data.Sqlite", "Windows", "MIT", ".NET Foundation and Contributors, Microsoft Corporation", "https://github.com/dotnet"),
     ("CommunityToolkit.Mvvm 8.4.0", "Windows", "MIT", ".NET Foundation and Contributors", "https://github.com/CommunityToolkit/dotnet"),
@@ -47,6 +48,8 @@ PARTS = [
     ("GLFW 3.4", "Windows", "zlib/libpng", "Marcus Geelnard, Camilla Löwy", "https://www.glfw.org"),
     ("SQLitePCLRaw 3.0.5", "Windows", "Apache 2.0", "SourceGear, LLC", "https://github.com/ericsink/SQLitePCL.raw"),
     ("SQLite", "Windows", "public domain", "D. Richard Hipp and others", "https://sqlite.org"),
+    ("Jint 4.18.2", "Windows", "BSD 2-Clause", "2013 Sebastien Ros", "https://github.com/sebastienros/jint"),
+    ("Acornima 1.9.1", "Windows", "BSD 3-Clause", "Adam Simon", "https://github.com/adams85/acornima"),
     ("TagLibSharp 2.3.0", "Windows", "LGPL 2.1", "Brian Nickel and other contributors", "https://github.com/mono/taglib-sharp"),
 ]
 
@@ -56,11 +59,21 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
 
+BSD_START = """Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution."""
+
+BSD_END = """THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
+
 LLVM = """As an exception, if, as a result of your compiling your source code, portions of this Software are embedded into an Object form of such source code, you may redistribute such embedded portions in such Object form without complying with the conditions of Sections 4(a), 4(b) and 4(d) of the License."""
 
 TEXTS = [
     ("MIT License (for the parts marked MIT, with the copyright holders named in the list)", MIT),
     ("libopenmpt: BSD 3-Clause", read('openmpt/src/LICENSE')),
+    ("Jint: BSD 2-Clause", f"Copyright (c) 2013, Sebastien Ros. All rights reserved.\n\n{BSD_START}\n\n{BSD_END}"),
+    ("Acornima: BSD 3-Clause", f"Copyright (c) Adam Simon. All rights reserved.\n\n{BSD_START}\n\n3. Neither the name of Acornima nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\n{BSD_END}"),
     ("GLFW: zlib/libpng", read('nuget/opentk.redist.glfw/3.4.0.44/COPYING.md')),
     ("Bouncy Castle", from_jar('org.bouncycastle/bcprov-jdk18on/*/*/*.jar', 'META-INF/LICENSE.md')),
     ("Apache License 2.0", from_jar('com.google.guava/guava/33.4.0-jre/*/*.jar', 'META-INF/LICENSE')),

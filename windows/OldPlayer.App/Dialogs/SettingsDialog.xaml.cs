@@ -36,7 +36,9 @@ public partial class SettingsDialog
         LoadSound();
         LoadEq();
         LoadRest();
+        ShowPlugins();
         _loading = false;
+        _model.Plugins.Changed += OnPluginsChanged;
     }
 
     public int StartPage { set => Pages.SelectedIndex = value; }
@@ -115,8 +117,19 @@ public partial class SettingsDialog
         }
         var file = Path.Combine(AppContext.BaseDirectory, "shared", "eq-presets.json");
         var presets = JsonSerializer.Deserialize<EqPresetFile[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        EqPreset.ItemsSource = presets.Select(p => new Choice(Tr(p.Zh, p.En), p.Gains)).ToList();
+        _ownPresets = [.. presets.Select(p => new Choice(Tr(p.Zh, p.En), p.Gains))];
+        ShowEqPresets();
+    }
+
+    private List<Choice> _ownPresets = [];
+
+    private void ShowEqPresets()
+    {
+        var before = _loading;
+        _loading = true; // showing the name of what is set must not set it again
+        EqPreset.ItemsSource = _ownPresets.Concat(_model.Plugins.EqPresets.Select(p => new Choice(p.Name, p.Gains))).ToList();
         EqPreset.SelectedItem = EqPreset.Items.Cast<Choice>().FirstOrDefault(c => ((double[])c.Value!).SequenceEqual(Settings.EqGains));
+        _loading = before;
     }
 
     private void AddFader(string name, double db)
@@ -315,18 +328,32 @@ public partial class SettingsDialog
     private void OnUpdatePage(object sender, RoutedEventArgs e) =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_update?.Page ?? Updates.Page) { UseShellExecute = true })?.Dispose();
 
-    protected override void OnClosed(EventArgs e) { _download?.Cancel(); base.OnClosed(e); }
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        KeepFields();
+        base.OnClosing(e);
+    }
 
-    private void OnLicences(object sender, RoutedEventArgs e)
+    protected override void OnClosed(EventArgs e)
+    {
+        _download?.Cancel();
+        _model.Plugins.Changed -= OnPluginsChanged;
+        base.OnClosed(e);
+    }
+
+    private void OnLicences(object sender, RoutedEventArgs e) =>
+        ShowText(Tr("第三方软件许可", "Third-party licences"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "licences.txt")));
+
+    private void ShowText(string title, string content)
     {
         var text = new TextBox
         {
-            Text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "licences.txt")), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            Text = content, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
             BorderThickness = new Thickness(0), Padding = new Thickness(14), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         text.SetResourceReference(BackgroundProperty, "Pane.Back");
         text.SetResourceReference(ForegroundProperty, "Pane.Text");
-        new DialogWindow { Title = Tr("第三方软件许可", "Third-party licences"), Owner = this, Width = 680, Height = 560, Content = text }.ShowDialog();
+        new DialogWindow { Title = title, Owner = this, Width = 680, Height = 560, Content = text }.ShowDialog();
     }
 
     private void OnOther(object sender, RoutedEventArgs e)

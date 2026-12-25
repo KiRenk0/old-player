@@ -9,7 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="OldPlayer.Core.Lang" Static="true" />
+    <InternalsVisibleTo Include="OldPlayer.Tests" />
     <PackageReference Include="FFmpeg.AutoGen" Version="8.1.0" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.16" />

@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "web-search",
+  "name": "在网上查找",
+  "nameEn": "Look up on the web",
+  "version": "1.0",
+  "author": "Old Player",
+  "about": "在歌曲菜单里加上“在 MusicBrainz 查找”和“搜索歌词”，用浏览器打开。",
+  "aboutEn": "Adds “Find on MusicBrainz” and “Search for lyrics” to the song menu. Opens your browser.",
+  "settings": [
+    { "id": "engine", "name": "搜索地址", "nameEn": "Search address", "default": "https://www.bing.com/search?q=" }
+  ]
+}

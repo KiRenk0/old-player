@@ -15,6 +15,7 @@ data class Release(val version: String, val page: String, val url: String, val s
 /** Looks for a newer version among the releases on GitHub. Nothing is sent before the user asks for it. A port of Updates.cs. */
 object Updates {
     private const val REPOSITORY = "KiRenk0/old-player"
+    const val PLUGIN_GUIDE = "https://github.com/$REPOSITORY/blob/main/docs/plugins.md"
     private const val LATEST = "https://api.github.com/repos/$REPOSITORY/releases/latest"
     private const val FILES = "https://github.com/$REPOSITORY/releases/download/"
     private val http by lazy { OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build() }

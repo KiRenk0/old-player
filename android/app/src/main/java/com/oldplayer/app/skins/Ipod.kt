@@ -59,7 +59,7 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry("Cover Flow", true) { show(Layer.Flow) },
         Entry(t("音乐", "Music"), true) { music() },
         Entry(t("随机播放歌曲", "Shuffle Songs")) { ui.shuffleAll(); show(Layer.Now) },
-        Entry(t("效果", "Effects"), true) { screen({ t("效果", "Effects") }, true, ui.book.presets.map { p -> Entry(p.fullName) { ui.show(p); show(Layer.Viz) } }) },
+        Entry(t("效果", "Effects"), true) { screen({ t("效果", "Effects") }, true, ui.effects.map { p -> Entry(p.fullName) { ui.show(p); show(Layer.Viz) } }) },
         Entry(t("歌词", "Lyrics"), true) { show(Layer.Words) },
         Entry(t("设置", "Settings"), true) { settings() },
         Entry(t("正在播放", "Now Playing"), true) { show(Layer.Now) }))

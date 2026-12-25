@@ -25,7 +25,12 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("io.github.kyant0:taglib:1.0.6")
+    implementation("io.github.dokar3:quickjs-kt-android:1.1.4")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
+    testImplementation("io.github.dokar3:quickjs-kt-jvm:1.1.4") // the same engine with a library for the PC
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+// On the PC the engine comes from quickjs-kt-jvm; both hold classes of the same names.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach { exclude(group = "io.github.dokar3", module = "quickjs-kt-android") }

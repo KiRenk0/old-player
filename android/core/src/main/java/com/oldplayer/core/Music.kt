@@ -1,16 +1,24 @@
 package com.oldplayer.core
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import com.oldplayer.core.audio.AndroidOutput
 import com.oldplayer.core.audio.LoudnessMeter
+import com.oldplayer.core.audio.PlaybackState
 import com.oldplayer.core.library.*
+import com.oldplayer.core.plugins.PluginBook
+import com.oldplayer.core.plugins.PluginHost
+import com.oldplayer.core.sources.Secrets
 import com.oldplayer.core.sources.SourceBook
 import com.oldplayer.core.sources.SourceKind
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,6 +46,7 @@ class Music private constructor(val context: Context) {
 
     val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, AndroidOutput.factory(context))
     private val focus = FocusKeeper(context, player)
+    val plugins: PluginBook
 
     init {
         Lang.choose(settings.language)
@@ -46,7 +55,12 @@ class Music private constructor(val context: Context) {
         player.apply(settings.engine)
         player.setShuffle(settings.shuffle)
         player.setRepeat(RepeatMode.entries.firstOrNull { it.name == settings.repeat } ?: RepeatMode.Off)
-        player.onPlayRecorded = { scope.launch { reload() } }
+        // Last of what scripts can ask for, because they start running here.
+        plugins = PluginBook(File(context.filesDir, "plugins"), context.assets.open("plugin-api.js").use { it.readBytes().decodeToString() },
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Host())
+        player.onStarted = plugins::trackStarted
+        player.onPlayed = { t, startedAt, ms -> plugins.played(t, startedAt, ms); scope.launch { reload() } }
+        scope.launch { player.state.collect { plugins.stateChanged(it == PlaybackState.Playing) } }
         scope.launch(Dispatchers.IO) { tags.recover(); sources.trimCache() }
         scope.launch(Dispatchers.IO) {
             reload()
@@ -64,6 +78,32 @@ class Music private constructor(val context: Context) {
     }
 
     fun message(text: String) { _messages.tryEmit(text) }
+
+    fun openPage(address: String) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: ActivityNotFoundException) { message(address) } // no browser
+    }
+
+    private inner class Host : PluginHost {
+        private val stopped get() = player.state.value == PlaybackState.Stopped
+        override val current get() = player.current.value?.track
+        override val playing get() = player.state.value == PlaybackState.Playing
+        override val positionMs get() = if (stopped) 0 else (player.engine.position * 1000).toLong()
+        override fun control(action: String, ms: Long) = when (action) {
+            "play" -> player.play()
+            "pause" -> player.pause()
+            "toggle" -> player.toggle()
+            "stop" -> player.stop()
+            "next" -> player.next()
+            "previous" -> player.previous()
+            "seek" -> if (stopped) Unit else player.seek(ms / 1000.0)
+            else -> {}
+        }
+        override fun message(text: String) = this@Music.message(text)
+        override fun open(page: String) = openPage(page)
+        override fun hide(secret: String) = Secrets.hide(secret)
+        override fun reveal(hidden: String) = Secrets.show(hidden)
+    }
 
     suspend fun reload() = withContext(Dispatchers.IO) {
         val all = db.allTracks()

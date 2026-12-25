@@ -35,7 +35,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
@@ -116,6 +116,20 @@
                     <TextBlock x:Name="SourceStatus" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="330"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Bottom" Text="{c:Tr '密码用 Windows 账户加密后保存在本机。', 'Passwords are stored on this computer, encrypted with your Windows account.'}"/>
+            </DockPanel>
+
+            <DockPanel Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Top" Text="{c:Tr '插件', 'Plugins'}" Style="{StaticResource Head}"/>
+                <ListBox x:Name="PluginList" DockPanel.Dock="Top" Height="118" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}" DisplayMemberPath="Label" SelectionChanged="OnPluginPicked"/>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,8,0,8">
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '安装…', 'Install…'}" Click="OnInstallPlugin" Margin="0,0,4,0"/>
+                    <Button x:Name="RemovePlugin" Style="{StaticResource GlossButton}" Content="{c:Tr '移除', 'Remove'}" Click="OnRemovePlugin" Margin="0,0,4,0"/>
+                    <Button x:Name="PluginLog" Style="{StaticResource GlossButton}" Content="{c:Tr '日志', 'Log'}" Click="OnPluginLog" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '重新载入', 'Reload'}" Click="OnReloadPlugins" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '打开文件夹', 'Open folder'}" Click="OnPluginFolder" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '说明', 'Guide'}" Click="OnPluginGuide"/>
+                </WrapPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PluginAbout" Margin="0,0,8,0"/></ScrollViewer>
             </DockPanel>
 
             <StackPanel Visibility="Collapsed">

@@ -19,19 +19,26 @@
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
 - **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词，逐字高亮；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
 - **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、听歌统计。
+- **插件**：用一个 JSON 文件加上可选的 JavaScript，增加可视化效果、均衡器预设、歌词来源、歌曲菜单命令和听歌记录。同一个插件两端通用，见[编写插件](docs/plugins.md)。
 - **中文和英文界面**。
 
 不支持音乐平台的加密缓存格式、OptimFROG 和 MIDI。
 
 ## 尚未在真实硬件上验证
 
-ASIO 声卡、USB 解码器的比特完美与 DoP，以及真实手机上的蓝牙、锁屏、振动和耗电。
+ASIO 声卡、USB 解码器的比特完美与 DoP，以及真实手机上的插件、蓝牙、锁屏、振动和耗电。
+
+## 接下来
+
+还缺什么、打算先做什么，见[路线图](docs/roadmap.md)。
 
 ## 目录
 
 | | |
 |---|---|
-| `shared/` | 两端共用的着色器、动效预设、均衡器预设、测试数据、第三方许可 |
+| `shared/` | 两端共用的着色器、动效预设、均衡器预设、插件接口、测试数据、第三方许可 |
+| `plugins/` | 插件的例子 |
+| `docs/` | [编写插件](docs/plugins.md)、[路线图](docs/roadmap.md) |
 | `windows/` | `OldPlayer.Core`（内核）、`OldPlayer.App`（界面）、`OldPlayer.Tests` |
 | `android/` | `core`（内核，含 C++ 解码器）、`app`（界面） |
 | `native/` | 工具下载、FFmpeg 编译、许可清单、打包脚本 |

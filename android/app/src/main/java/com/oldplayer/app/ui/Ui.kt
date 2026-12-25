@@ -16,9 +16,13 @@ import com.oldplayer.core.library.*
 import com.oldplayer.core.lyrics.LyricDocument
 import com.oldplayer.core.lyrics.LrcLib
 import com.oldplayer.core.lyrics.LyricParser
+import com.oldplayer.core.plugins.Plugin
+import com.oldplayer.core.plugins.PluginBook
+import com.oldplayer.core.plugins.PluginManifest
 import com.oldplayer.core.visuals.VizBook
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.io.IOException
 import java.util.Locale
 
 enum class Skin(val id: String, private val zh: String, private val en: String) {
@@ -39,10 +43,13 @@ class Stats(val week: String, val total: String, val tables: List<Pair<String, L
 class Mark(val label: String, val at: Int)
 class Page(val section: Section, val group: Group?, val groups: List<Group>?, val songs: List<Track>, val stats: Stats?, val marks: List<Mark>)
 
+/** A new one for every change, because the plugins in it change without being replaced. */
+class Plugins(val all: List<Plugin>)
+
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -52,6 +59,9 @@ sealed interface Window {
     data object Equalizer : Window
     data object AddSource : Window
     data object Licences : Window
+    class AboutPlugin(val id: String) : Window
+    /** Asks before anything of the plugin is kept. */
+    class InstallPlugin(val zip: ByteArray, val manifest: PluginManifest, val hasScript: Boolean) : Window
     class Tags(val songs: List<Track>) : Window
     class Rename(val songs: List<Track>) : Window
     class Name(val title: String, val text: String, val done: (String) -> Unit) : Window
@@ -68,13 +78,17 @@ class Ui private constructor(val context: Context) {
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
     private val scope = forever
+    private val inTurn = Dispatchers.IO.limitedParallelism(1)
     val floating = FloatingLyrics(this)
     val updater = Updater(this)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
 
     var skin by mutableStateOf(Skin.entries.firstOrNull { it.id == settings.skin } ?: Skin.Iphone); private set
-    var viz by mutableStateOf(book.presets.firstOrNull { it.id == settings.viz } ?: book.presets.first()); private set
+    var plugins by mutableStateOf(Plugins(music.plugins.all)); private set
+    /** The player's own effects, then those of plugins. */
+    var effects by mutableStateOf(book.presets + music.plugins.effects); private set
+    var viz by mutableStateOf(effects.firstOrNull { it.id == settings.viz } ?: effects.first()); private set
     var section by mutableStateOf(Section.Albums); private set
     var group by mutableStateOf<Group?>(null); private set
     var search by mutableStateOf("")
@@ -137,6 +151,11 @@ class Ui private constructor(val context: Context) {
         player.repeat.into { repeat = it }
         player.seeks.into { refreshPosition() }
         music.scanning.into { scanning = it }
+        music.plugins.changes.into {
+            plugins = Plugins(music.plugins.all)
+            effects = book.presets + music.plugins.effects
+            if (viz !in effects) show(effects.firstOrNull { it.id == viz.id } ?: effects.first())
+        }
         scope.launch { music.messages.collectLatest { toast = it; delay(3500); toast = null } }
         scope.launch {
             music.tracks.filterNotNull().collectLatest { all ->
@@ -221,7 +240,7 @@ class Ui private constructor(val context: Context) {
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
         if (track == null) return
-        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
     }
     fun lyricsAgain() = scope.launch { loadLyrics(track) }
 
@@ -258,10 +277,39 @@ class Ui private constructor(val context: Context) {
 
     fun wear(s: Skin) { skin = s; settings.skin = s.id }
     fun show(p: com.oldplayer.core.visuals.VizPreset) { viz = p; settings.viz = p.id }
-    fun nextViz(step: Int) { val all = book.presets; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
+    fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
     fun skinMenu() { menu = Menu(t("皮肤", "Skin"), Skin.entries.map { s -> Action(s.title, on = s == skin) { wear(s) } }) }
-    fun vizMenu() { menu = Menu(t("可视化效果", "Visualisation"), book.presets.map { p -> Action(p.fullName, on = p === viz) { show(p) } }) }
+    fun vizMenu() { menu = Menu(t("可视化效果", "Visualisation"), effects.map { p -> Action(p.fullName, on = p === viz) { show(p) } }) }
+
+    // ---- plugins -------------------------------------------------------------------------------
+
+    /** What plugins add to the menu of these songs. */
+    private fun commands(songs: List<Track>) = music.plugins.commands.map { c -> Action(c.name.toString(), Icons.Tune) { scope.launch { music.plugins.run(c, songs) } } }
+
+    /** Changes to plugins touch files, so they happen away from the screen, one after the other. The answer is whether it worked. */
+    fun change(act: PluginBook.() -> Unit) = scope.async(inTurn) {
+        try { music.plugins.act(); true } catch (e: IOException) { music.message(e.message ?: "$e"); false }
+    }
+
+    /** Looks at the file the user has picked and asks whether to install it. */
+    fun offerPlugin(read: () -> java.io.InputStream?) = scope.launch {
+        try {
+            windows.add(withContext(Dispatchers.IO) {
+                val zip = PluginManifest.run { (read() ?: throw IOException(t("无法打开这个文件", "Cannot open this file"))).use { it.upTo(20_000_000) } } ?: throw IOException(t("这个文件太大", "This file is too large"))
+                val (json, code) = PluginManifest.unzip(zip.inputStream())
+                Window.InstallPlugin(zip, PluginManifest.parse(json), code != null)
+            })
+        } catch (e: IOException) { music.message(e.message ?: "$e") } catch (_: SecurityException) { music.message(t("无法打开这个文件", "Cannot open this file")) }
+    }
+    fun install(w: Window.InstallPlugin) = scope.launch {
+        if (!change { install(w.zip) }.await()) return@launch
+        windows.remove(w)
+        if (windows.none { it is Window.AboutPlugin && it.id == w.manifest.id }) windows.add(Window.AboutPlugin(w.manifest.id))
+        if (lyrics === NO_LYRICS) lyricsAgain()
+    }
+
+    // ---- menus ---------------------------------------------------------------------------------
 
     fun songMenu(track: Track, list: Group?) {
         menu = Menu(track.displayTitle, listOfNotNull(
@@ -270,7 +318,7 @@ class Ui private constructor(val context: Context) {
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
             list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },
-        ))
+        ) + commands(listOf(track)))
     }
 
     private fun editable(t: Track) = !t.isNetwork && !t.isCue
@@ -288,7 +336,7 @@ class Ui private constructor(val context: Context) {
             Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(g.tracks) },
             g.playlist?.let { id -> Action(t("列表改名…", "Rename playlist…"), Icons.List) { windows.add(Window.Name(t("列表改名", "Rename playlist"), g.title) { n -> edit { music.db.renamePlaylist(id, n) } }) } },
             g.playlist?.let { id -> Action(t("删除播放列表", "Delete playlist"), Icons.Close, danger = true) { edit { music.db.deletePlaylist(id) } } },
-        ))
+        ) + commands(g.tracks))
     }
 
     private fun busy(started: Boolean) { if (!started) music.message(t("请等当前的工作结束", "Please wait for the current job to finish")) }
