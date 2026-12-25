@@ -13,6 +13,8 @@ public sealed class PluginException(string message) : Exception(message);
 /// <param name="Kind">text, secret or switch.</param>
 public sealed record PluginSetting(string Id, string Name, string Kind, JsonNode Default);
 public sealed record EqPreset(string Id, string Name, double[] Gains);
+public sealed record SkinTheme(string Id, string Name, string Base, string Accent, string Frame, string PaneBack, string PaneText, string PaneDim, string BarBack);
+public sealed record PluginLibraryQuery(string Artist = "", string Album = "", string Genre = "", string Title = "", int MinRating = 0, int MinYear = 0, int MaxYear = 0, int Limit = 200);
 
 /// <summary>A checked plugin.json. docs/plugins.md describes the format; PluginManifest.kt reads the same.</summary>
 public sealed partial record PluginManifest
@@ -29,9 +31,11 @@ public sealed partial record PluginManifest
     public string Author { get; init; } = "";
     public string About { get; init; } = "";
     public IReadOnlyList<string> Hosts { get; init; } = [];
+    public IReadOnlyList<string> Permissions { get; init; } = [];
     public IReadOnlyList<PluginSetting> Settings { get; init; } = [];
     public IReadOnlyList<EqPreset> EqPresets { get; init; } = [];
     public IReadOnlyList<VizPreset> Effects { get; init; } = [];
+    public IReadOnlyList<SkinTheme> Themes { get; init; } = [];
 
     [GeneratedRegex("^[a-z][a-z0-9-]{1,39}$")] private static partial Regex IdShape();
     [GeneratedRegex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")] private static partial Regex HostShape();
@@ -54,9 +58,11 @@ public sealed partial record PluginManifest
                 Id = id, Name = name, Version = Text(root, "version", 40) is { Length: > 0 } v ? v : throw Bad(Tr("缺少 version", "version is missing")),
                 Author = Text(root, "author", 100), About = Tr(Text(root, "about", 1000), Text(root, "aboutEn", 1000) is { Length: > 0 } en ? en : Text(root, "about", 1000)),
                 Hosts = [.. Items(root, "hosts", 20).Select(h => Host(h))],
+                Permissions = [.. Items(root, "permissions", 10).Select(Permission).Distinct()],
                 Settings = Distinct(Items(root, "settings", 30).Select(s => Setting(Object(s, "settings"))), s => s.Id, "settings"),
                 EqPresets = Distinct(Items(root, "eqPresets", 100).Select(p => Preset(Object(p, "eqPresets"), id)), p => p.Id, "eqPresets"),
                 Effects = Distinct(Items(root, "effects", 100).Select(p => Effect(Object(p, "effects"), id, name)), p => p.Id, "effects"),
+                Themes = Distinct(Items(root, "themes", 20).Select(t => Theme(Object(t, "themes"), id)), t => t.Id, "themes"),
             };
         }
         // A value of another kind than expected, or the same key twice.
@@ -124,6 +130,28 @@ public sealed partial record PluginManifest
         return new EqPreset($"{plugin}/{Id_(o, "eqPresets")}", Name_(o, "eqPresets"), gains);
     }
 
+    private static string Permission(JsonNode? n)
+    {
+        var perm = n?.GetValue<string>().Trim().ToLower(CultureInfo.InvariantCulture) ?? "";
+        return perm == "library" ? perm : throw Bad(Tr($"不认识的权限 {perm}", $"unknown permission {perm}"));
+    }
+
+    private static SkinTheme Theme(JsonObject o, string plugin)
+    {
+        var id = Id_(o, "themes");
+        var name = Name_(o, "themes");
+        var baseSkin = Text(o, "base", 20).ToLowerInvariant() is { Length: > 0 } b ? b : "wmp11";
+        if (baseSkin is not ("wmp10" or "wmp11" or "wmp12" or "winamp" or "zune"))
+            throw Bad($"themes/{id}: " + Tr("base 只能是 wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp10, wmp11, wmp12, winamp or zune"));
+        string Colour(string key, string fallback)
+        {
+            var c = Text(o, key, 10) is { Length: > 0 } raw ? raw : fallback;
+            return ColourShape().IsMatch(c) ? c : throw Bad($"themes/{id}: " + Tr($"{key} 要是 #rrggbb 颜色", $"{key} must be a #rrggbb colour"));
+        }
+        return new SkinTheme($"{plugin}/{id}", name, baseSkin, Colour("accent", "#1583a8"), Colour("frame", "#0b0c0e"),
+            Colour("paneBack", "#121417"), Colour("paneText", "#e9eef2"), Colour("paneDim", "#8e99a4"), Colour("barBack", "#16181d"));
+    }
+
     /// <summary>The shaders trust their numbers, so everything they get is checked here.</summary>
     private static VizPreset Effect(JsonObject o, string plugin, string pluginName)
     {
@@ -134,7 +162,13 @@ public sealed partial record PluginManifest
         {
             ["id"] = $"{plugin}/{id}", ["name"] = name, ["group"] = pluginName,
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        if (effect.Kind is not ("feedback" or "bars" or "mist")) throw Wrong(Tr("kind 只能是 feedback、bars 或 mist", "kind must be feedback, bars or mist"));
+        if (effect.Kind == "shader")
+        {
+            if (string.IsNullOrWhiteSpace(effect.Shader) || effect.Shader.Length > CustomShader.MaxLength)
+                throw Wrong(Tr("shader 效果需要非空的 shader 代码（不超过 32768 字符）", "a shader effect needs non-empty shader code (up to 32768 characters)"));
+            return effect;
+        }
+        if (effect.Kind is not ("feedback" or "bars" or "mist")) throw Wrong(Tr("kind 只能是 feedback、bars、mist 或 shader", "kind must be feedback, bars, mist or shader"));
         foreach (var (key, v) in new[] { ("warpA", effect.WarpA), ("warpB", effect.WarpB), ("warpC", effect.WarpC), ("fade", effect.Fade), ("place", effect.Place), ("look", effect.Look), ("bars", effect.Bars) })
             if (!Four(v)) throw Wrong(Tr($"{key} 要有 4 个数", $"{key} needs 4 numbers"));
         if (effect.Bars[0] is < 8 or > 256) throw Wrong(Tr("条数要在 8 到 256 之间", "the number of bars must be from 8 to 256"));

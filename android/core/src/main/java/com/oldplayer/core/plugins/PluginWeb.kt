@@ -50,4 +50,25 @@ internal object PluginWeb {
         } catch (e: PluginException) { throw e } catch (e: IOException) { throw PluginException("${address.host}: ${e.message}") }
         catch (e: IllegalArgumentException) { throw PluginException(e.message ?: "$e") } finally { watch(null) } // a header that may not be sent
     }
+
+    fun fetchBytes(url: String, hosts: List<String>, watch: (Call?) -> Unit = {}): ByteArray {
+        var address = url.toHttpUrlOrNull() ?: throw PluginException("Not an address: $url")
+        try {
+            for (hop in 0..5) {
+                if (!allowed(address, hosts)) throw PluginException("${address.scheme}://${address.host} is not allowed: \"hosts\" in plugin.json must name the host, and the address must start with https://")
+                val call = http.newCall(Request.Builder().url(address).header("User-Agent", "music-player/1.0").build())
+                watch(call)
+                call.execute().use { r ->
+                    val next = if (r.code in intArrayOf(301, 302, 303, 307, 308)) r.header("Location")?.let { address.resolve(it) ?: throw PluginException("Not an address: $it") } else null
+                    if (next == null) {
+                        if (!r.isSuccessful) throw PluginException("${address.host}: HTTP ${r.code}")
+                        return r.body.byteStream().upTo(LARGEST) ?: throw PluginException("The answer is larger than 2 MB")
+                    }
+                    address = next
+                }
+            }
+            throw PluginException("Too many redirects")
+        } catch (e: PluginException) { throw e } catch (e: IOException) { throw PluginException("${address.host}: ${e.message}") }
+        finally { watch(null) }
+    }
 }

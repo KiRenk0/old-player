@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build Windows app
+        run: dotnet build windows/OldPlayer.App -m:1 -nodeReuse:false
+      - name: Run portable Windows unit tests
+        run: dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false --filter "FullyQualifiedName~TextTests|FullyQualifiedName~SharedDataTests|FullyQualifiedName~PluginTests|FullyQualifiedName~Step2Tests|FullyQualifiedName~Step3Tests|FullyQualifiedName~Step4Tests"
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.1"
+      - name: Run Android core unit tests
+        working-directory: android
+        run: gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :core:testDebugUnitTest

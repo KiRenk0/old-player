@@ -18,6 +18,8 @@ public interface IPluginHost
     /// <summary>For settings of the kind "secret", which are not written to disk as they are.</summary>
     string Hide(string secret);
     string Reveal(string hidden);
+    IReadOnlyList<Track> FindTracks(PluginLibraryQuery query) => [];
+    long CreatePlaylist(string name, IReadOnlyList<long> trackIds) => throw new PluginException("Library write is not supported here");
 }
 
 public sealed record PluginCommand(Plugin Plugin, string Name, int Index);
@@ -38,6 +40,9 @@ public sealed class Plugin
     /// <summary>Why the script is not running although the plugin is on; empty when all is well.</summary>
     public string Trouble { get; internal set; } = "";
     public bool GivesLyrics { get; internal set; }
+    public bool GivesCovers { get; internal set; }
+    public IReadOnlyList<double> TimerMinutes { get; internal set; } = [];
+    internal CancellationTokenSource? TimerStop { get; set; }
     public IReadOnlyList<PluginCommand> Commands { get; internal set; } = [];
     public string Log { get { lock (_log) return string.Join('\n', _log); } }
 
@@ -78,6 +83,7 @@ public sealed class PluginBook : IDisposable
     private IEnumerable<Plugin> Active => All.Where(p => p.Enabled);
     public IReadOnlyList<VizPreset> Effects => [.. Active.SelectMany(p => p.Manifest.Effects)];
     public IReadOnlyList<EqPreset> EqPresets => [.. Active.SelectMany(p => p.Manifest.EqPresets)];
+    public IReadOnlyList<SkinTheme> Themes => [.. Active.SelectMany(p => p.Manifest.Themes)];
     public IReadOnlyList<PluginCommand> Commands => [.. Active.SelectMany(p => p.Commands)];
 
     // ---- installing ----------------------------------------------------------------------------
@@ -204,22 +210,51 @@ public sealed class PluginBook : IDisposable
             about =>
             {
                 p.GivesLyrics = about["lyrics"]!.GetValue<bool>();
+                p.GivesCovers = about["covers"]?.GetValue<bool>() ?? false;
                 p.Commands = [.. about["commands"]!.AsArray().Select((c, i) => new PluginCommand(p, Tr(c!["name"]!.GetValue<string>(), c["nameEn"]!.GetValue<string>()), i))];
+                p.TimerMinutes = about["timers"] is JsonArray ta ? [.. ta.Select(x => Math.Max(1.0, x!.GetValue<double>()))] : [];
+                StartTimers(p);
                 Changed?.Invoke();
             },
             (why, ended) =>
             {
                 p.Write(why);
                 if (!ended) return;
-                (p.Trouble, p.GivesLyrics, p.Commands) = (why, false, []);
+                p.TimerStop?.Cancel();
+                (p.Trouble, p.GivesLyrics, p.GivesCovers, p.Commands, p.TimerMinutes) = (why, false, false, [], []);
                 Changed?.Invoke();
             });
     }
 
+    private static void StartTimers(Plugin p)
+    {
+        p.TimerStop?.Cancel();
+        if (p.TimerMinutes.Count == 0 || p.Script is null) return;
+        var cts = new CancellationTokenSource();
+        p.TimerStop = cts;
+        for (var i = 0; i < p.TimerMinutes.Count; i++)
+        {
+            var idx = i;
+            var interval = TimeSpan.FromMinutes(p.TimerMinutes[i]);
+            _ = Task.Run(async () =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    try { await Task.Delay(interval, cts.Token); }
+                    catch (OperationCanceledException) { return; }
+                    p.Script?.Tell("timer", new JsonObject { ["index"] = idx });
+                }
+            }, cts.Token);
+        }
+    }
+
     private static void Stop(Plugin p)
     {
+        p.TimerStop?.Cancel();
+        p.TimerStop?.Dispose();
+        p.TimerStop = null;
         p.Script?.Dispose();
-        (p.Script, p.Trouble, p.GivesLyrics, p.Commands) = (null, "", false, []);
+        (p.Script, p.Trouble, p.GivesLyrics, p.GivesCovers, p.Commands, p.TimerMinutes) = (null, "", false, false, [], []);
     }
 
     private JsonNode? Serve(Plugin p, string name, JsonNode? data, CancellationToken closing)
@@ -241,6 +276,26 @@ public sealed class PluginBook : IDisposable
                 _host.Open(page);
                 return null;
             case "http": return PluginWeb.Send(data!, p.Manifest.Hosts, closing);
+            case "library.find":
+                if (!p.Manifest.Permissions.Contains("library")) throw new PluginException("Plugin needs \"library\" permission in plugin.json");
+                var q = data as JsonObject ?? [];
+                var query = new PluginLibraryQuery(
+                    Artist: q["artist"]?.GetValue<string>() ?? "",
+                    Album: q["album"]?.GetValue<string>() ?? "",
+                    Genre: q["genre"]?.GetValue<string>() ?? "",
+                    Title: q["title"]?.GetValue<string>() ?? "",
+                    MinRating: q["minRating"]?.GetValue<int>() ?? 0,
+                    MinYear: q["minYear"]?.GetValue<int>() ?? 0,
+                    MaxYear: q["maxYear"]?.GetValue<int>() ?? 0,
+                    Limit: Math.Clamp(q["limit"]?.GetValue<int>() ?? 200, 1, 1000));
+                return new JsonArray([.. _host.FindTracks(query).Select(Describe)]);
+            case "library.createPlaylist":
+                if (!p.Manifest.Permissions.Contains("library")) throw new PluginException("Plugin needs \"library\" permission in plugin.json");
+                var pl = data as JsonObject ?? throw new PluginException("Invalid playlist request");
+                var plName = pl["name"]?.GetValue<string>()?.Trim() ?? "";
+                if (plName.Length == 0) throw new PluginException("Playlist name is required");
+                var ids = pl["trackIds"] is JsonArray arr ? [.. arr.Select(x => x!.GetValue<long>())] : Array.Empty<long>();
+                return _host.CreatePlaylist(plName, ids);
             case "settings":
                 return new JsonObject(p.Manifest.Settings.Select(s => KeyValuePair.Create<string, JsonNode?>(s.Id, Setting(p, s))));
             case "load": lock (p) return Part(p, "storage")[data!.GetValue<string>()]?.DeepClone();
@@ -296,6 +351,50 @@ public sealed class PluginBook : IDisposable
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { p.Write(Tr("查找歌词超时", "Looking for lyrics took too long")); }
         }
         return null;
+    }
+
+    /// <summary>Asks cover-source plugins for a track cover (data:image/...;base64,... or allowed https:// URL).</summary>
+    public async Task<byte[]?> CoverAsync(Track t, CancellationToken cancel)
+    {
+        foreach (var p in Active.Where(p => p.GivesCovers || p.Script is { Ready: false }))
+        {
+            if (p.Script is not { } script) continue;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(LongestLyrics);
+            try
+            {
+                if (await script.AskAsync("cover", Describe(t), limit.Token) is not { } ans) continue;
+                var value = ans.GetValue<string>().Trim();
+                if (DecodeCoverAnswer(value, p.Manifest.Hosts, limit.Token) is { Length: > 0 } bytes) return bytes;
+            }
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { p.Write(Tr("查找封面超时", "Looking for cover took too long")); }
+            catch (PluginException e) { p.Write(e.Message); }
+        }
+        return null;
+    }
+
+    internal static byte[]? DecodeCoverAnswer(string value, IReadOnlyList<string> hosts, CancellationToken cancel)
+    {
+        if (value.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+        {
+            var comma = value.IndexOf(";base64,", StringComparison.OrdinalIgnoreCase);
+            if (comma < 0) return null;
+            try
+            {
+                var bytes = Convert.FromBase64String(value[(comma + ";base64,".Length)..]);
+                return bytes.Length is > 0 and <= 2_000_000 ? bytes : null;
+            }
+            catch (FormatException) { return null; }
+        }
+        if (value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return PluginWeb.FetchBytes(value, hosts, cancel);
+        return null;
+    }
+
+    public async Task TriggerTimerAsync(Plugin p, int index, CancellationToken cancel = default)
+    {
+        if (p.Script is not { } script) return;
+        await script.AskAsync("timer", new JsonObject { ["index"] = index }, cancel);
     }
 
     public async Task RunAsync(PluginCommand command, IReadOnlyList<Track> tracks)

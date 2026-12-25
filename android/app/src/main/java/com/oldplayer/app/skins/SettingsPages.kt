@@ -76,6 +76,7 @@ fun SettingsPage() {
         Block(t("插件", "Plugins"), t("插件可以增加可视化效果、均衡器预设、歌词来源和歌曲菜单里的命令。只安装你信任的插件。", "Plugins add visualisations, equaliser presets, sources of lyrics and commands in the song menu. Install only those you trust.")) {
             for (p in ui.plugins.all) GoRow(p.manifest.name.toString(), when { !p.enabled -> t("关", "Off"); p.trouble.isNotEmpty() -> t("出错", "Failed"); else -> t("开", "On") }) { ui.windows.add(Window.AboutPlugin(p.manifest.id)) }
             GoRow(t("安装插件…", "Install a plugin…")) { ui.wish(Wish.PickPlugin) }
+            GoRow(t("浏览插件列表…", "Browse plugin catalog…")) { ui.windows.add(Window.PluginCatalog) }
             GoRow(t("怎样编写插件", "How to write one")) { ui.music.openPage(com.oldplayer.core.Updates.PLUGIN_GUIDE) }
         }
         Block(t("外观", "Appearance")) {

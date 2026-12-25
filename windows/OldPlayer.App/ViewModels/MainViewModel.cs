@@ -52,7 +52,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public LibraryDb Library { get; }
     public Player Player { get; }
     public VizBook Viz { get; }
-    public IReadOnlyList<SkinInfo> AllSkins => Skins;
+    public IReadOnlyList<SkinInfo> AllSkins => [.. Skins, .. Plugins.Themes.Select(t => new SkinInfo(t.Id, t.Name))];
     public PluginBook Plugins { get; }
     /// <summary>The player's own effects, then those of plugins.</summary>
     public IReadOnlyList<VizPreset> AllViz { get; private set; }
@@ -319,6 +319,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return _covers.GetOrAdd((key, pixels), _ => Task.Run(async () =>
         {
             var bytes = await Player.CoverAsync(t);
+            if (bytes is null || bytes.Length == 0)
+                bytes = await Plugins.CoverAsync(t, CancellationToken.None);
             if ((bytes is null || bytes.Length == 0) && Settings.OnlineCovers && t.Album.Length > 0)
                 bytes = await OnlineCovers.FindAsync(t, Path.Combine(CacheFolder, "online-covers"), CancellationToken.None);
             if (bytes is null || bytes.Length == 0) return null;
@@ -947,6 +949,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         AllViz = [.. Viz.Presets, .. Plugins.Effects];
         OnPropertyChanged(nameof(AllViz));
+        OnPropertyChanged(nameof(AllSkins));
         if (!AllViz.Contains(CurrentViz)) CurrentViz = AllViz.FirstOrDefault(p => p.Id == CurrentViz.Id) ?? AllViz[0];
     }
 
@@ -973,6 +976,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         public void Open(Uri page) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
         public string Hide(string secret) => secret.Length == 0 ? "" : SourceConfig.Protect(secret);
         public string Reveal(string hidden) => SourceConfig.Unprotect(hidden);
+
+        public IReadOnlyList<Track> FindTracks(PluginLibraryQuery q)
+        {
+            IEnumerable<Track> list = model._all;
+            if (q.Artist.Length > 0) list = list.Where(t => t.DisplayArtist.Contains(q.Artist, StringComparison.CurrentCultureIgnoreCase));
+            if (q.Album.Length > 0) list = list.Where(t => t.Album.Contains(q.Album, StringComparison.CurrentCultureIgnoreCase));
+            if (q.Genre.Length > 0) list = list.Where(t => t.Genre.Contains(q.Genre, StringComparison.CurrentCultureIgnoreCase));
+            if (q.Title.Length > 0) list = list.Where(t => t.DisplayTitle.Contains(q.Title, StringComparison.CurrentCultureIgnoreCase));
+            if (q.MinRating > 0) list = list.Where(t => t.Rating >= q.MinRating);
+            if (q.MinYear > 0) list = list.Where(t => t.Year >= q.MinYear);
+            if (q.MaxYear > 0) list = list.Where(t => t.Year > 0 && t.Year <= q.MaxYear);
+            return [.. list.Take(q.Limit)];
+        }
+
+        public long CreatePlaylist(string name, IReadOnlyList<long> trackIds)
+        {
+            var id = model.Library.CreatePlaylist(name);
+            if (trackIds.Count > 0) model.Library.SetPlaylist(id, trackIds);
+            model._ui.BeginInvoke(model.Reload);
+            return id;
+        }
     }
 
     public void SaveState()

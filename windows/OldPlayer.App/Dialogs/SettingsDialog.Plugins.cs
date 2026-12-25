@@ -28,9 +28,10 @@ public partial class SettingsDialog
 
     private void OnPluginPicked(object sender, SelectionChangedEventArgs e) => ShowPlugin();
 
-    private static string HostsText(PluginManifest m) => m.Hosts.Count == 0 ? Tr("不访问网络", "Does not use the network")
+    private static string HostsText(PluginManifest m) => (m.Hosts.Count == 0 ? Tr("不访问网络", "Does not use the network")
         : m.Hosts.Contains(PluginManifest.Anywhere) ? Tr("可以访问任何网络地址，包括局域网", "May reach any network address, your local network included")
-        : Tr("可以访问：", "May reach: ") + string.Join(Tr("、", ", "), m.Hosts);
+        : Tr("可以访问：", "May reach: ") + string.Join(Tr("、", ", "), m.Hosts))
+        + (m.Permissions.Contains("library") ? Tr("\n权限：可以读取曲库信息并创建播放列表", "\nPermission: may read your library metadata and create playlists") : "");
 
     /// <summary>Text typed into the fields of a plugin and not kept yet.</summary>
     private readonly Dictionary<Control, Action> _typed = [];
@@ -114,19 +115,30 @@ public partial class SettingsDialog
     {
         var dialog = new OpenFileDialog { Title = Tr("选择插件", "Choose a plugin"), Filter = Tr("插件 (*.zip)|*.zip", "Plugins (*.zip)|*.zip") };
         if (dialog.ShowDialog(this) != true) return;
-        Try(() =>
-        {
-            var (m, script) = PluginBook.Inspect(dialog.FileName);
-            var before = _model.Plugins.All.FirstOrDefault(p => p.Manifest.Id == m.Id)?.Manifest.Version;
-            var question = Tr($"安装“{m.Name}” {m.Version}？", $"Install “{m.Name}” {m.Version}?") + (before is null ? "" : Tr($"\n会替换现有的 {before}，设置保留。", $"\nIt replaces version {before}; its settings stay."))
-                + (m.Author.Length > 0 ? Tr($"\n作者：{m.Author}", $"\nBy {m.Author}") : "") + (m.About.Length > 0 ? $"\n\n{m.About}" : "")
-                + "\n\n" + (script ? Tr("它含有脚本，能看到你播放的歌曲信息，但读不到你的文件。", "It contains a script, which learns what you play but cannot read your files.") : Tr("它不含脚本。", "It contains no script."))
-                + "\n" + HostsText(m);
-            if (MessageBox.Show(this, question, Tr("安装插件", "Install a plugin"), MessageBoxButton.OKCancel, m.Hosts.Contains(PluginManifest.Anywhere) ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            _model.Plugins.Install(dialog.FileName);
-            ShowPlugins(m.Id);
-        });
+        InstallZipWithConsent(dialog.FileName);
     }
+
+    private void OnBrowsePlugins(object sender, RoutedEventArgs e)
+    {
+        var dialog = new PluginCatalogDialog(_model) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.DownloadedZipPath is not { } zip) return;
+        try { InstallZipWithConsent(zip); }
+        finally { try { File.Delete(zip); } catch (IOException) { } }
+    }
+
+    private void InstallZipWithConsent(string zipPath) => Try(() =>
+    {
+        var (m, script) = PluginBook.Inspect(zipPath);
+        var before = _model.Plugins.All.FirstOrDefault(p => p.Manifest.Id == m.Id)?.Manifest.Version;
+        var question = Tr($"安装“{m.Name}” {m.Version}？", $"Install “{m.Name}” {m.Version}?") + (before is null ? "" : Tr($"\n会替换现有的 {before}，设置保留。", $"\nIt replaces version {before}; its settings stay."))
+            + (m.Author.Length > 0 ? Tr($"\n作者：{m.Author}", $"\nBy {m.Author}") : "") + (m.About.Length > 0 ? $"\n\n{m.About}" : "")
+            + "\n\n" + (script ? Tr("它含有脚本，能看到你播放的歌曲信息，但读不到你的文件。", "It contains a script, which learns what you play but cannot read your files.") : Tr("它不含脚本。", "It contains no script."))
+            + "\n" + HostsText(m);
+        var warn = m.Hosts.Contains(PluginManifest.Anywhere) || m.Permissions.Contains("library");
+        if (MessageBox.Show(this, question, Tr("安装插件", "Install a plugin"), MessageBoxButton.OKCancel, warn ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        _model.Plugins.Install(zipPath);
+        ShowPlugins(m.Id);
+    });
 
     private void OnRemovePlugin(object sender, RoutedEventArgs e)
     {

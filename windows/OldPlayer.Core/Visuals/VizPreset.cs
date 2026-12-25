@@ -28,6 +28,7 @@ public sealed record VizPreset
     public bool Max { get; init; }
     public string[] Palette { get; init; } = ["#ffffff", "#ffffff", "#ffffff", "#ffffff"];
     public VizLine[] Lines { get; init; } = [];
+    public string? Shader { get; init; }
 
     [JsonIgnore] public string FullName => $"{Group}{Tr("：", ": ")}{Name}";
     [JsonIgnore] public int BarCount => (int)Bars[0];

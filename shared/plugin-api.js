@@ -22,7 +22,9 @@
 
   const events = { track: [], state: [], played: [] };
   const lyrics = [];
+  const covers = [];
   const commands = [];
+  const timers = [];
 
   function needFunction(f, where) { if (typeof f !== "function") throw new TypeError(where + " needs a function"); }
   const control = action => () => { call("control", { action, ms: 0 }); };
@@ -34,6 +36,17 @@
       events[event].push(act);
     },
     lyrics(find) { needFunction(find, "player.lyrics"); lyrics.push(find); },
+    cover(find) { needFunction(find, "player.cover"); covers.push(find); },
+    every(minutes, fn) {
+      needFunction(fn, "player.every");
+      if (timers.length >= 5) throw new Error("At most 5 timers per plugin");
+      const m = Math.max(1, Number(minutes) || 1);
+      timers.push({ minutes: m, fn });
+    },
+    library: Object.freeze({
+      find(filter) { return call("library.find", filter || {}); },
+      createPlaylist(name, trackIds) { return call("library.createPlaylist", { name: String(name || ""), trackIds: Array.isArray(trackIds) ? trackIds : [] }); },
+    }),
     command(entry) {
       needFunction(entry && entry.run, "player.command: run");
       if (typeof entry.name !== "string" || entry.name === "") throw new TypeError("player.command needs a name");
@@ -82,7 +95,7 @@
   Object.assign(global, { player, http, storage, console });
 
   const work = {
-    describe() { return { lyrics: lyrics.length > 0, events: Object.keys(events).filter(e => events[e].length > 0), commands: commands.map(c => ({ name: c.name, nameEn: c.nameEn })) }; },
+    describe() { return { lyrics: lyrics.length > 0, covers: covers.length > 0, events: Object.keys(events).filter(e => events[e].length > 0), commands: commands.map(c => ({ name: c.name, nameEn: c.nameEn })), timers: timers.map(t => t.minutes) }; },
     async event({ name, data }) {
       for (const act of events[name]) try { await act(data); } catch (e) { console.error(e); }
     },
@@ -92,6 +105,16 @@
         if (typeof text === "string" && text.trim() !== "") return text;
       } catch (e) { console.error(e); }
       return null;
+    },
+    async cover(track) {
+      for (const find of covers) try {
+        const result = await find(track);
+        if (typeof result === "string" && result.trim() !== "") return result.trim();
+      } catch (e) { console.error(e); }
+      return null;
+    },
+    async timer({ index }) {
+      try { await timers[index].fn(); } catch (e) { console.error(e); }
     },
     async command({ index, tracks }) { await commands[index].run(tracks); },
   };

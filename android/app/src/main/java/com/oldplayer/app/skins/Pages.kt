@@ -72,6 +72,7 @@ fun Windows() {
                 Window.YearReport -> YearReportPage()
                 Window.Cast -> CastPage()
                 Window.WebDavSync -> WebDavSyncPage()
+                Window.PluginCatalog -> PluginCatalogPage()
             }
         }
     }

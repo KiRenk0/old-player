@@ -9,12 +9,13 @@ import com.oldplayer.app.ui.Window
 import com.oldplayer.core.plugins.*
 import com.oldplayer.core.t
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private fun hosts(m: PluginManifest) = when {
+private fun hosts(m: PluginManifest) = (when {
     m.hosts.isEmpty() -> t("不访问网络。", "It does not use the network.")
     PluginManifest.ANYWHERE in m.hosts -> t("可以访问任何网络地址，包括局域网。", "It may reach any network address, your local network included.")
     else -> t("可以访问：", "It may reach: ") + m.hosts.joinToString(t("、", ", "))
-}
+}) + if ("library" in m.permissions) t("\n权限：可以读取曲库信息并创建播放列表。", "\nPermission: may read your library metadata and create playlists.") else ""
 
 @Composable
 private fun About(m: PluginManifest) {
@@ -77,5 +78,57 @@ fun InstallPluginPage(w: Window.InstallPlugin) {
             if (before == null) "" else t("\n会替换现有的 $before，设置保留。", "\nIt replaces version $before; its settings stay.")) { About(m) }
         BigButton(if (before == null) t("安装", "Install") else t("更新", "Update"), !busy) { busy = true; ui.install(w).invokeOnCompletion { busy = false } }
         BigButton(t("取消", "Cancel"), onClick = ui::back)
+    }
+}
+
+@Composable
+fun PluginCatalogPage() {
+    val ui = LocalUi.current
+    val d = LocalDress.current
+    var entries by remember { mutableStateOf<List<PluginCatalogEntry>>(emptyList()) }
+    var status by remember { mutableStateOf(t("正在获取插件列表…", "Fetching plugin catalog…")) }
+    var busy by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        busy = true
+        status = t("正在获取插件列表…", "Fetching plugin catalog…")
+        scope.launch {
+            try {
+                val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PluginCatalog.fetch() }
+                entries = list
+                status = t("共 ${list.size} 个插件", "${list.size} plugin(s) listed")
+            } catch (e: Exception) {
+                status = t("获取失败：${e.message}", "Fetch failed: ${e.message}")
+            } finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    PageFrame(t("浏览插件列表", "Browse plugins")) {
+        Words(status, d.note, 12.5.sp, Modifier.padding(8.dp, 4.dp), lines = 3)
+        if (entries.isNotEmpty()) Block {
+            for (e in entries) {
+                val st = PluginCatalog.statusOf(e, ui.plugins.all)
+                val badge = when (st) {
+                    CatalogStatus.Installed -> t("已安装", "Installed")
+                    CatalogStatus.UpdateAvailable -> t("可更新", "Update")
+                    CatalogStatus.NotInstalled -> t("安装", "Install")
+                }
+                GoRow("${e.displayName} ${e.version}", badge) {
+                    status = t("正在下载 ${e.displayName}…", "Downloading ${e.displayName}…")
+                    scope.launch {
+                        try {
+                            val zip = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PluginCatalog.downloadZip(e.downloadUrl) }
+                            ui.offerPlugin { zip.inputStream() }
+                        } catch (x: Exception) {
+                            status = t("下载失败：${x.message}", "Download failed: ${x.message}")
+                        }
+                    }
+                }
+            }
+        }
+        BigButton(if (busy) t("正在加载…", "Loading…") else t("刷新", "Refresh"), !busy) { refresh() }
     }
 }

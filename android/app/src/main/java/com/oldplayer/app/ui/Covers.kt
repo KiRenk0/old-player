@@ -17,7 +17,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Cover pictures in three sizes. The middle one is kept on disk, because digging it out of a song is slow. */
-class Covers(context: Context, private val files: SongFiles, private val onlineEnabled: () -> Boolean = { false }) {
+class Covers(context: Context, private val files: SongFiles, private val onlineEnabled: () -> Boolean = { false }, private val pluginCover: suspend (Track) -> ByteArray? = { null }) {
     private val folder = File(context.cacheDir, "covers").apply { mkdirs() }
     private val onlineFolder = File(context.cacheDir, "online-covers")
     private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 6 / 1024).toInt()) {
@@ -36,6 +36,7 @@ class Covers(context: Context, private val files: SongFiles, private val onlineE
             val image = if (saved.exists() && (size <= MIDDLE || saved.length() == 0L)) saved.readBytes().let { if (it.isEmpty()) null else decode(it, size) }
             else {
                 var data = try { files.cover(t.uri) } catch (_: java.io.IOException) { return@withContext null } // the server is away; ask again another time
+                if (data == null) data = pluginCover(t)
                 if (data == null && onlineEnabled() && t.album.isNotEmpty()) data = OnlineCovers.find(t, onlineFolder)
                 val whole = data?.let { decode(it, maxOf(size, MIDDLE)) }
                 if (whole != null || !onlineEnabled()) {

@@ -16,6 +16,9 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
 
     private val alchemy = AlchemyDirector(book.alchemy, seed)
     private val programs: Map<String, Program>
+    private val customPrograms = HashMap<String, Program>()
+    private val failedShaders = HashSet<String>()
+    private val quadVert: String
     private var preset: VizPreset? = null
     private var frame: VizFrame? = null
     private val vao = IntArray(1)
@@ -33,6 +36,7 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         fun text(name: String) = assets.open("shaders/$name").use { it.readBytes().decodeToString() }
         val common = text("common.glsl")
         fun source(name: String) = "$HEADER\n$common\n${text(name)}"
+        quadVert = source("quad.vert")
         programs = listOf("warp" to "quad", "ribbon" to "ribbon", "bars" to "quad", "mist" to "quad", "present" to "quad")
             .associate { (name, vertex) -> name to link(name, source("$vertex.vert"), source("$name.frag")) }
         glGenVertexArrays(1, vao, 0)
@@ -105,6 +109,24 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         upload.put(audio.texture).flip()
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, AudioAnalyzer.POINTS, 2, GL_RGBA, GL_FLOAT, upload)
 
+        if (preset.kind == "shader" && !preset.shader.isNullOrEmpty()) {
+            val custom = customProgram(preset.id, preset.shader!!)
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            if (custom != null) {
+                glUseProgram(custom.id)
+                glUniform1i(custom["uAudio"], 0)
+                glUniform2f(custom["uRes"], width.toFloat(), height.toFloat())
+                glUniform1f(custom["uTime"], (time % 3600).toFloat())
+                glUniform4f(custom["uBand"], audio.bass, audio.mid, audio.treble, audio.level)
+                glUniform1f(custom["uBeat"], audio.beat)
+                glDrawArrays(GL_TRIANGLES, 0, 3)
+                return
+            }
+            use("bars", audio, dt, frame).set("uBars", preset.bars)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            return
+        }
+
         if (preset.kind == "bars") {
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
             use("bars", audio, dt, frame).set("uBars", preset.bars)
@@ -156,6 +178,18 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         glBindTexture(GL_TEXTURE_2D, textures[back])
         use("present", audio, dt, frame).set("uLook", preset.look)
         glDrawArrays(GL_TRIANGLES, 0, 3)
+    }
+
+    private fun customProgram(id: String, body: String): Program? {
+        customPrograms[id]?.let { return it }
+        if (id in failedShaders) return null
+        return try {
+            link(id, quadVert, CustomShader.wrapEs(body)).also { customPrograms[id] = it }
+        } catch (e: Exception) {
+            failedShaders.add(id)
+            com.oldplayer.core.ErrorLog.write("shader", "Custom shader '$id' failed: ${e.message}")
+            null
+        }
     }
 
     private fun use(name: String, audio: AudioAnalyzer, dt: Double, frame: VizFrame): Program {

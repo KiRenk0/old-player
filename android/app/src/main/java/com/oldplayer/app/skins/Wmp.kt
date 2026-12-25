@@ -31,7 +31,8 @@ private val LocalLook = staticCompositionLocalOf { WmpLook.Eleven }
 @Composable
 fun WmpSkin(skin: Skin) {
     val ui = LocalUi.current
-    val look = when (skin) { Skin.Wmp10 -> WmpLook.Ten; Skin.Wmp12 -> WmpLook.Twelve; Skin.Winamp -> WmpLook.Winamp; Skin.Zune -> WmpLook.Zune; else -> WmpLook.Eleven }
+    val baseLook = when (skin) { Skin.Wmp10 -> WmpLook.Ten; Skin.Wmp12 -> WmpLook.Twelve; Skin.Winamp -> WmpLook.Winamp; Skin.Zune -> WmpLook.Zune; else -> WmpLook.Eleven }
+    val look = ui.customTheme?.let { baseLook.withTheme(it) } ?: baseLook
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     BackHandler(tab == Tab.Library && ui.group != null) { ui.open(null) }
     BackHandler(tab != Tab.Now && !(tab == Tab.Library && ui.group != null)) { tab = Tab.Now }

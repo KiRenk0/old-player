@@ -38,7 +38,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-            it.systemProperty("shots", "F:/oldplayer-tools/shots/android")
+            it.systemProperty("shots", System.getenv("OP_TOOLS_WIN")?.let { t -> "$t/shots/android" } ?: layout.buildDirectory.dir("shots/android").get().asFile.absolutePath)
             it.maxHeapSize = "768m"
             it.setForkEvery(1)
             it.maxParallelForks = 1

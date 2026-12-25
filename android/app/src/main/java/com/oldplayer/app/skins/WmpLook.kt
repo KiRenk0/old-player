@@ -14,6 +14,19 @@ class WmpLook(
     val rowOn: Brush, val rowEdge: Color, val accent: Color, val track: Brush, val trackEdge: Color, val fill: Brush, val thumb: Brush,
     val field: Color, val fieldText: Color, val fieldEdge: Color, val rim: Brush, val bezel: Brush, val body: Brush, val glow: List<Color>, val now: Color, val darkBars: Boolean,
 ) {
+    fun withTheme(t: com.oldplayer.core.plugins.SkinTheme): WmpLook {
+        fun hex(s: String) = Color(android.graphics.Color.parseColor(s))
+        val acc = hex(t.accent)
+        return WmpLook(
+            frame = SolidColor(hex(t.frame)), tabs = tabs, tabOn = SolidColor(acc.copy(alpha = 0.25f)), tabOnText = acc, tabLine = acc,
+            bar = SolidColor(hex(t.barBack)), pill = pill, pillEdge = pillEdge, pillShine = pillShine,
+            text = hex(t.paneText), dim = hex(t.paneDim), back = hex(t.paneBack), alt = alt, paneText = hex(t.paneText), paneDim = hex(t.paneDim), line = line,
+            header = header, nav = nav, rowOn = SolidColor(acc.copy(alpha = 0.22f)), rowEdge = acc, accent = acc,
+            track = track, trackEdge = trackEdge, fill = SolidColor(acc), thumb = thumb,
+            field = field, fieldText = fieldText, fieldEdge = acc, rim = rim, bezel = bezel, body = SolidColor(acc), glow = glow, now = acc, darkBars = darkBars,
+        )
+    }
+
     companion object {
         val Ten = WmpLook(
             frame = glass(0.0 to 0x8FAEDC, 0.04 to 0x5C83C4, 0.5 to 0x3E64AC, 1.0 to 0x2C4C8E), tabs = glass(0x6E94D4, 0x33569C),

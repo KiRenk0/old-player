@@ -1,5 +1,7 @@
 # Old Player
 
+[English](README.en.md) | **中文**
+
 怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写。
 
 ## 下载

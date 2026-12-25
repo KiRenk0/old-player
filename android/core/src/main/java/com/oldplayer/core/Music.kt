@@ -158,6 +158,23 @@ class Music private constructor(val context: Context) {
         override fun open(page: String) = openPage(page)
         override fun hide(secret: String) = Secrets.hide(secret)
         override fun reveal(hidden: String) = Secrets.show(hidden)
+        override fun findTracks(query: com.oldplayer.core.plugins.PluginLibraryQuery): List<Track> {
+            var list = tracks.value ?: db.allTracks()
+            if (query.artist.isNotEmpty()) list = list.filter { it.displayArtist.contains(query.artist, true) }
+            if (query.album.isNotEmpty()) list = list.filter { it.album.contains(query.album, true) }
+            if (query.genre.isNotEmpty()) list = list.filter { it.genre.contains(query.genre, true) }
+            if (query.title.isNotEmpty()) list = list.filter { it.displayTitle.contains(query.title, true) }
+            if (query.minRating > 0) list = list.filter { it.rating >= query.minRating }
+            if (query.minYear > 0) list = list.filter { it.year >= query.minYear }
+            if (query.maxYear > 0) list = list.filter { it.year in 1..query.maxYear }
+            return list.take(query.limit)
+        }
+        override fun createPlaylist(name: String, trackIds: List<Long>): Long {
+            val id = db.createPlaylist(name)
+            if (trackIds.isNotEmpty()) db.setPlaylist(id, trackIds)
+            changes.update { it + 1 }
+            return id
+        }
     }
 
     suspend fun reload() = withContext(Dispatchers.IO) {

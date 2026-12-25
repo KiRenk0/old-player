@@ -55,6 +55,41 @@ internal static class PluginWeb
         catch (Exception e) when (e is FormatException or UriFormatException) { throw new PluginException(e.Message); }
     }
 
+    public static byte[] FetchBytes(string url, IReadOnlyList<string> hosts, CancellationToken closing)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address)) throw new PluginException("Not an address: " + url);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(closing);
+        limit.CancelAfter(Longest);
+        try
+        {
+            for (var hop = 0; ; hop++)
+            {
+                if (!Allowed(address, hosts)) throw new PluginException($"{address.GetLeftPart(UriPartial.Authority)} is not allowed: \"hosts\" in plugin.json must name the host, and the address must start with https://");
+                using var message = new HttpRequestMessage(HttpMethod.Get, address);
+                message.Headers.TryAddWithoutValidation("User-Agent", "music-player/1.0");
+                using var answer = Http.Send(message, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+                if ((int)answer.StatusCode is 301 or 302 or 303 or 307 or 308 && answer.Headers.Location is { } to)
+                {
+                    if (hop == 5) throw new PluginException("Too many redirects");
+                    address = new Uri(address, to);
+                    continue;
+                }
+                if (!answer.IsSuccessStatusCode) throw new PluginException($"{address.Host}: HTTP {(int)answer.StatusCode}");
+                using var from = answer.Content.ReadAsStream(limit.Token);
+                using var data = new MemoryStream();
+                var buffer = new byte[16384];
+                for (int n; (n = from.ReadAsync(buffer, limit.Token).AsTask().GetAwaiter().GetResult()) > 0;)
+                {
+                    data.Write(buffer, 0, n);
+                    if (data.Length > Largest) throw new PluginException("The answer is larger than 2 MB");
+                }
+                return data.ToArray();
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException) { throw new PluginException($"{address.Host}: {e.Message}"); }
+        catch (OperationCanceledException) when (!closing.IsCancellationRequested) { throw new PluginException($"{address.Host}: no answer in time"); }
+    }
+
     private static string Read(HttpResponseMessage answer, CancellationToken cancel)
     {
         using var from = answer.Content.ReadAsStream(cancel);

@@ -77,6 +77,7 @@ sealed interface Window {
     data object YearReport : Window
     data object Cast : Window
     data object WebDavSync : Window
+    data object PluginCatalog : Window
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -85,7 +86,7 @@ class Ui private constructor(val context: Context) {
     val music = Music.of(context)
     val player = music.player
     val settings = music.settings
-    val covers = Covers(context, music.files) { settings.onlineCovers }
+    val covers = Covers(context, music.files, { settings.onlineCovers }, { music.plugins.cover(it) })
     var pendingExportName = ""
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
@@ -101,6 +102,7 @@ class Ui private constructor(val context: Context) {
     private val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
 
     var skin by mutableStateOf(Skin.entries.firstOrNull { it.id == settings.skin } ?: Skin.Iphone); private set
+    var customTheme by mutableStateOf<com.oldplayer.core.plugins.SkinTheme?>(null); private set
     var plugins by mutableStateOf(Plugins(music.plugins.all)); private set
     /** The player's own effects, then those of plugins. */
     var effects by mutableStateOf(book.presets + music.plugins.effects); private set
@@ -571,11 +573,20 @@ class Ui private constructor(val context: Context) {
 
     // ---- looks ---------------------------------------------------------------------------------
 
-    fun wear(s: Skin) { skin = s; settings.skin = s.id }
+    fun wear(s: Skin) { customTheme = null; skin = s; settings.skin = s.id }
+    fun wearTheme(th: com.oldplayer.core.plugins.SkinTheme) {
+        customTheme = th
+        skin = Skin.entries.firstOrNull { it.id == th.base } ?: Skin.Wmp11
+        settings.skin = th.id
+    }
     fun show(p: com.oldplayer.core.visuals.VizPreset) { viz = p; settings.viz = p.id }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
-    fun skinMenu() { menu = Menu(t("皮肤", "Skin"), Skin.entries.map { s -> Action(s.title, on = s == skin) { wear(s) } }) }
+    fun skinMenu() {
+        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin) { wear(s) } }
+        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id) { wearTheme(th) } }
+        menu = Menu(t("皮肤", "Skin"), base + extra)
+    }
     fun vizMenu() { menu = Menu(t("可视化效果", "Visualisation"), effects.map { p -> Action(p.fullName, on = p === viz) { show(p) } }) }
 
     // ---- plugins -------------------------------------------------------------------------------

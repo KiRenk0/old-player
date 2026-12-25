@@ -157,6 +157,7 @@
                 <ListBox x:Name="PluginList" DockPanel.Dock="Top" Height="118" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}" DisplayMemberPath="Label" SelectionChanged="OnPluginPicked"/>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,8,0,8">
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '安装…', 'Install…'}" Click="OnInstallPlugin" Margin="0,0,4,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '浏览…', 'Browse…'}" Click="OnBrowsePlugins" Margin="0,0,4,0"/>
                     <Button x:Name="RemovePlugin" Style="{StaticResource GlossButton}" Content="{c:Tr '移除', 'Remove'}" Click="OnRemovePlugin" Margin="0,0,4,0"/>
                     <Button x:Name="PluginLog" Style="{StaticResource GlossButton}" Content="{c:Tr '日志', 'Log'}" Click="OnPluginLog" Margin="0,0,4,0"/>
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '重新载入', 'Reload'}" Click="OnReloadPlugins" Margin="0,0,4,0"/>

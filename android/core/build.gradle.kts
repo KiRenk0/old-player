@@ -6,14 +6,18 @@ android {
     namespace = "com.oldplayer.core"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "37.0.0"
-    ndkPath = "$tools/ndk"
+    if (file("$tools/ndk").exists()) ndkPath = "$tools/ndk"
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
-        externalNativeBuild { cmake { arguments += listOf("-DFFMPEG_ROOT=$tools/ffmpeg-android", "-DANDROID_STL=c++_static") } }
+        if (file("$tools/ffmpeg-android").exists()) {
+            externalNativeBuild { cmake { arguments += listOf("-DFFMPEG_ROOT=$tools/ffmpeg-android", "-DANDROID_STL=c++_static") } }
+        }
     }
-    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6"; buildStagingDirectory = file("$tools/android-cxx") } }
+    if (file("$tools/ndk").exists() && file("$tools/ffmpeg-android").exists()) {
+        externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6"; buildStagingDirectory = file("$tools/android-cxx") } }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     testOptions { unitTests.isReturnDefaultValues = true }
 }

@@ -1,0 +1,60 @@
+# Old Player
+
+**English** | [中文](README.md)
+
+A local music player with nostalgic skins and a modern audio engine. The Windows app is written in C#/.NET 10 + WPF; the Android app is written in Kotlin + Jetpack Compose.
+
+## Download
+
+Grab the latest build from [Releases](https://github.com/KiRenk0/old-player/releases/latest):
+
+- **Windows 10/11 (64-bit)**: `OldPlayer-<version>-win-x64.zip` — unzip and run `OldPlayer.exe` (self-contained, no separate .NET install required).
+- **Android 8+**: `OldPlayer-<version>.apk`.
+
+In-app updates: on Windows open **Settings → Other → Check for updates**; on Android open **Settings → About → Check for updates**. GitHub is only contacted when you click the button.
+
+## Features
+
+- **Seven retro skins** (all code-drawn with zero Microsoft/Apple assets), switchable live: WMP 9/10 XP Blue, WMP 11 Black Glass, WMP 12 Pale Blue, Classic Green LCD, Minimal Dark, Classic Phone Music, and Click Wheel.
+- **Visualisations**: Alchemy, Oscilloscope, Spectrum Bars, Sea Mist, Firestorm, Ambience, Battery (14 built-in presets sharing the same GLSL shaders across platforms), plus plugin presets and sandboxed custom GLSL shaders.
+- **Audio & DSP**: Gapless playback, crossfade, 10-band graphic EQ, **parametric EQ with AutoEq `.txt` import**, ReplayGain & loudness scanning, **pitch-preserving playback speed (0.5x–2.0x)**, WASAPI shared/exclusive & ASIO (Windows), USB bit-perfect (Android 14+).
+- **Formats**: Decoded via FFmpeg (MP3, AAC, ALAC, FLAC, WAV, AIFF, Vorbis, Opus, WMA, APE, WavPack, TTA, TAK, Musepack, DSD, DTS, AC3, TrueHD, AMR, RealAudio, CUE sheets, and MOD/XM/IT/S3M tracker modules).
+- **Lyrics & Covers**: LRC, Enhanced LRC, SPL, TTML, SRT and embedded lyrics with word-by-word highlight; desktop/floating lyrics; optional online lyrics (LRCLIB) and online cover lookup (MusicBrainz / Cover Art Archive), **both off by default**.
+- **Library & Tools**: Local folders (with Windows live watching), WebDAV, Subsonic/Navidrome, SMB (Windows browser + Android smbj), tag editing & undoable batch rename, star ratings/favorites, smart playlists, M3U import/export, duplicate finder, backup/restore, listening stats & **1080×1920 year-in-review PNG generator**, and local error log viewer.
+- **Extras**: Windows mini floating player (`Ctrl+M`), global hotkeys, taskbar progress & Jump List; Android PiP mode, home screen widget, Android Auto library browsing; **DLNA & Chromecast casting**; **WebDAV cross-device sync**.
+- **Plugins**: Cross-platform zip (`plugin.json` + optional `main.js`) supporting visualisation presets, sandboxed custom shaders, JSON skin theme overrides, EQ presets, lyrics sources, cover sources, song menu commands, playback events, periodic timers, opt-in library read/playlist creation, and an on-demand plugin catalog browser. See [Writing Plugins](docs/plugins.en.md).
+- **Bilingual UI**: Chinese and English.
+
+Encrypted streaming-service caches, OptimFROG, and MIDI are not supported.
+
+## Not Yet Verified on Real Hardware
+
+ASIO sound cards, USB DAC bit-perfect/DoP output, real-device Android plugins, Bluetooth/car cold-start resumption, lock screen controls, haptics, battery draw, widget, PiP, Android Auto, real DLNA/Chromecast hardware casting, ListenBrainz submission with a real account, and Windows Explorer "Open with" double-click after registration.
+
+## Roadmap
+
+See [docs/roadmap.md](docs/roadmap.md).
+
+## Repository Layout
+
+| Directory | Contents |
+|---|---|
+| `shared/` | Shared GLSL shaders, viz/EQ presets, `plugin-api.js`, parity test data, third-party licences |
+| `plugins/` | Example plugins (`aurora`, `web-search`, `listenbrainz`) and `catalog.json` |
+| `docs/` | [Wiki](docs/wiki/README.md), [Plugin guide (ZH)](docs/plugins.md), [Plugin guide (EN)](docs/plugins.en.md), [Roadmap](docs/roadmap.md), [Agent cards](docs/cards/README.md) |
+| `windows/` | `OldPlayer.Core`, `OldPlayer.App`, `OldPlayer.Tests`, `VizShots` |
+| `android/` | `core` (engine + C++ decoder), `app` (Jetpack Compose UI) |
+| `native/` | Toolchain setup, FFmpeg builds, packaging, and release scripts |
+
+## Building
+
+Run from Git Bash after `source env.sh`:
+
+```bash
+source env.sh
+dotnet build windows/OldPlayer.App -m:1 -nodeReuse:false
+dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false
+cd android && gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :core:testDebugUnitTest
+```
+
+Third-party licences: [shared/licences.txt](shared/licences.txt).

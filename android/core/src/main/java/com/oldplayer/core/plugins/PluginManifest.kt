@@ -21,11 +21,14 @@ class Named(private val zh: String, private val en: String) { override fun toStr
 /** [kind] is text, secret or switch; [default] a String, or a Boolean for a switch. */
 class PluginSetting(val id: String, val name: Named, val kind: String, val default: Any)
 class EqPreset(val id: String, val name: Named, val gains: DoubleArray)
+class SkinTheme(val id: String, val name: Named, val base: String, val accent: String, val frame: String, val paneBack: String, val paneText: String, val paneDim: String, val barBack: String)
+data class PluginLibraryQuery(val artist: String = "", val album: String = "", val genre: String = "", val title: String = "", val minRating: Int = 0, val minYear: Int = 0, val maxYear: Int = 0, val limit: Int = 200)
 
 /** A checked plugin.json. docs/plugins.md describes the format; PluginManifest.cs reads the same. */
 class PluginManifest private constructor(
     val id: String, val name: Named, val version: String, val author: String, val about: Named, val hosts: List<String>,
     val settings: List<PluginSetting>, val eqPresets: List<EqPreset>, val effects: List<VizPreset>,
+    val permissions: List<String> = emptyList(), val themes: List<SkinTheme> = emptyList(),
 ) {
     companion object {
         /** The version of the interface, raised only when old plugins would stop working. */
@@ -49,7 +52,9 @@ class PluginManifest private constructor(
                     items(root, "hosts", 20).map(::host),
                     distinct(items(root, "settings", 30).map { setting(obj(it, "settings")) }, "settings") { it.id },
                     distinct(items(root, "eqPresets", 100).map { preset(obj(it, "eqPresets"), id) }, "eqPresets") { it.id },
-                    distinct(items(root, "effects", 100).map { effect(obj(it, "effects"), root, id) }, "effects") { it.id })
+                    distinct(items(root, "effects", 100).map { effect(obj(it, "effects"), root, id) }, "effects") { it.id },
+                    items(root, "permissions", 10).map(::permission).distinct(),
+                    distinct(items(root, "themes", 20).map { theme(obj(it, "themes"), id) }, "themes") { it.id })
             } catch (e: JSONException) { throw bad(e.message ?: "JSON") }
         }
 
@@ -109,6 +114,27 @@ class PluginManifest private constructor(
         private fun preset(o: JSONObject, plugin: String) = EqPreset("$plugin/${id(o, "eqPresets")}", name(o, "eqPresets"),
             numbers(o, "gains", 10, 12.0) ?: throw bad(t("gains 要有 10 个数，每个在 -12 到 12 之间", "gains needs 10 numbers from -12 to 12")))
 
+        private fun permission(a: Any): String {
+            val p = (a as? String)?.trim()?.lowercase(java.util.Locale.ROOT) ?: ""
+            if (p != "library") throw bad(t("不认识的权限 $p", "unknown permission $p"))
+            return p
+        }
+
+        private fun theme(o: JSONObject, plugin: String): SkinTheme {
+            val id = id(o, "themes")
+            val name = name(o, "themes")
+            val base = text(o, "base", 20).lowercase(java.util.Locale.ROOT).ifEmpty { "wmp11" }
+            if (base !in listOf("wmp10", "wmp11", "wmp12", "winamp", "zune"))
+                throw bad("themes/$id: " + t("base 只能是 wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp10, wmp11, wmp12, winamp or zune"))
+            fun colour(key: String, fallback: String): String {
+                val c = text(o, key, 10).ifEmpty { fallback }
+                if (!colourShape.matches(c)) throw bad("themes/$id: " + t("$key 要是 #rrggbb 颜色", "$key must be a #rrggbb colour"))
+                return c
+            }
+            return SkinTheme("$plugin/$id", name, base, colour("accent", "#1583a8"), colour("frame", "#0b0c0e"),
+                colour("paneBack", "#121417"), colour("paneText", "#e9eef2"), colour("paneDim", "#8e99a4"), colour("barBack", "#16181d"))
+        }
+
         /** The shaders trust their numbers, so everything they get is checked here. */
         private fun effect(o: JSONObject, root: JSONObject, plugin: String): VizPreset {
             val id = id(o, "effects")
@@ -116,7 +142,14 @@ class PluginManifest private constructor(
             fun wrong(what: String) = bad("effects/$id: $what")
             fun four(from: JSONObject, key: String) = numbers(from, key, 4, 10_000.0)
             val kind = text(o, "kind", 20)
-            if (kind !in listOf("feedback", "bars", "mist")) throw wrong(t("kind 只能是 feedback、bars 或 mist", "kind must be feedback, bars or mist"))
+            if (kind == "shader") {
+                val src = text(o, "shader", com.oldplayer.core.visuals.CustomShader.MAX_LENGTH)
+                if (src.isEmpty()) throw wrong(t("shader 效果需要非空的 shader 代码（不超过 32768 字符）", "a shader effect needs non-empty shader code (up to 32768 characters)"))
+                val named = JSONObject(o.toString()).put("id", "$plugin/$id").put("group", root.getString("name")).put("groupEn", text(root, "nameEn", 80).ifEmpty { root.getString("name") })
+                if (text(o, "nameEn", 80).isEmpty()) named.put("nameEn", o.getString("name"))
+                return VizBook.preset(named)
+            }
+            if (kind !in listOf("feedback", "bars", "mist")) throw wrong(t("kind 只能是 feedback、bars、mist 或 shader", "kind must be feedback, bars, mist or shader"))
             for (key in listOf("warpA", "warpB", "warpC", "fade", "place", "look", "bars")) if (o.has(key) && four(o, key) == null) throw wrong(t("$key 要有 4 个数", "$key needs 4 numbers"))
             four(o, "bars")?.let { if (it[0] !in 8.0..256.0) throw wrong(t("条数要在 8 到 256 之间", "the number of bars must be from 8 to 256")) }
             val palette = o.value("palette")?.let { p -> (p as? JSONArray)?.let { a -> List(a.length()) { a.get(it) as? String ?: "" } } ?: emptyList() }

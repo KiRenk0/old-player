@@ -22,6 +22,9 @@ public sealed class VizRenderer : IDisposable
     }
 
     private readonly Dictionary<string, Program> _programs = [];
+    private readonly Dictionary<string, Program> _customPrograms = [];
+    private readonly HashSet<string> _failedShaders = [];
+    private readonly string _quadVert;
     private readonly AlchemyDirector _alchemy;
     private VizPreset? _preset;
     private VizFrame _frame = new();
@@ -35,6 +38,7 @@ public sealed class VizRenderer : IDisposable
         _alchemy = new AlchemyDirector(book.Alchemy, seed);
         var common = File.ReadAllText(Path.Combine(shaderFolder, "common.glsl"));
         string Read(string name) => $"#version 330 core\n{common}\n{File.ReadAllText(Path.Combine(shaderFolder, name))}";
+        _quadVert = Read("quad.vert");
         foreach (var (name, vert, frag) in new[]
                  {
                      ("warp", "quad.vert", "warp.frag"), ("ribbon", "ribbon.vert", "ribbon.frag"), ("bars", "quad.vert", "bars.frag"),
@@ -120,6 +124,29 @@ public sealed class VizRenderer : IDisposable
         GL.ActiveTexture(TextureUnit.Texture0);
         GL.BindTexture(TextureTarget.Texture2D, _audio);
         GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, AudioAnalyzer.Points, 2, PixelFormat.Rgba, PixelType.Float, audio.Texture);
+
+        if (preset.Kind == "shader" && preset.Shader is { Length: > 0 } shaderBody)
+        {
+            if (TryGetCustomProgram(preset.Id, shaderBody) is { } custom)
+            {
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+                GL.UseProgram(custom.Id);
+                GL.Uniform1(custom["uAudio"], 0);
+                GL.Uniform2(custom["uRes"], (float)_width, (float)_height);
+                GL.Uniform1(custom["uTime"], (float)(_time % 3600));
+                GL.Uniform4(custom["uBand"], audio.Bass, audio.Mid, audio.Treble, audio.Level);
+                GL.Uniform1(custom["uBeat"], audio.Beat);
+                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+                Finish();
+                return;
+            }
+            // Broken shader safely falls back to built-in bars so the player never crashes.
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+            Use("bars", audio, dt).Set("uBars", preset.Bars);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            Finish();
+            return;
+        }
 
         if (preset.Kind == "bars")
         {
@@ -211,9 +238,28 @@ public sealed class VizRenderer : IDisposable
         GL.ActiveTexture(TextureUnit.Texture0);
     }
 
+    private Program? TryGetCustomProgram(string id, string body)
+    {
+        if (_customPrograms.TryGetValue(id, out var existing)) return existing;
+        if (_failedShaders.Contains(id)) return null;
+        try
+        {
+            var prog = Link(id, _quadVert, CustomShader.WrapDesktop(body));
+            _customPrograms[id] = prog;
+            return prog;
+        }
+        catch (Exception e)
+        {
+            _failedShaders.Add(id);
+            ErrorLog.Write("shader", $"Custom shader '{id}' failed to compile: {e.Message}");
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         foreach (var p in _programs.Values) GL.DeleteProgram(p.Id);
+        foreach (var p in _customPrograms.Values) GL.DeleteProgram(p.Id);
         GL.DeleteVertexArray(_vao);
         GL.DeleteTexture(_audio);
         GL.DeleteFramebuffers(2, _fbo);

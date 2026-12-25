@@ -5,9 +5,12 @@ import com.oldplayer.core.library.Track
 import com.oldplayer.core.t
 import com.oldplayer.core.visuals.VizPreset
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONException
@@ -32,6 +35,8 @@ interface PluginHost {
     /** For settings of the kind "secret", which are not written to disk as they are. */
     fun hide(secret: String): String
     fun reveal(hidden: String): String
+    fun findTracks(query: PluginLibraryQuery): List<Track> = emptyList()
+    fun createPlaylist(name: String, trackIds: List<Long>): Long = throw PluginException("Library write is not supported here")
 }
 
 class PluginCommand(val plugin: Plugin, val name: Named, val index: Int)
@@ -47,6 +52,9 @@ class Plugin internal constructor(val manifest: PluginManifest, internal val cod
     /** Why the script is not running although the plugin is on; empty when all is well. */
     @Volatile var trouble = ""; internal set
     @Volatile var givesLyrics = false; internal set
+    @Volatile var givesCovers = false; internal set
+    @Volatile var timerMinutes: List<Double> = emptyList(); internal set
+    internal var timerScope: kotlinx.coroutines.CoroutineScope? = null
     @Volatile var commands = emptyList<PluginCommand>(); internal set
     val log get() = synchronized(lines) { lines.joinToString("\n") }
 
@@ -70,6 +78,7 @@ class PluginBook(private val folder: File, private val prelude: String, private 
     private val active get() = all.filter { it.enabled }
     val effects: List<VizPreset> get() = active.flatMap { it.manifest.effects }
     val eqPresets: List<EqPreset> get() = active.flatMap { it.manifest.eqPresets }
+    val themes: List<SkinTheme> get() = active.flatMap { it.manifest.themes }
     val commands: List<PluginCommand> get() = active.flatMap { it.commands }
 
     init {
@@ -164,22 +173,50 @@ class PluginBook(private val folder: File, private val prelude: String, private 
         script = PluginScript(p.manifest.id, prelude, code, { name, data -> serve(p, script, name, data) },
             { about ->
                 p.givesLyrics = about.getBoolean("lyrics")
+                p.givesCovers = about.optBoolean("covers")
                 p.commands = about.getJSONArray("commands").let { a -> List(a.length()) { i -> a.getJSONObject(i).let { PluginCommand(p, Named(it.getString("name"), it.getString("nameEn")), i) } } }
+                p.timerMinutes = about.optJSONArray("timers")?.let { a -> List(a.length()) { i -> maxOf(1.0, a.optDouble(i, 1.0)) } } ?: emptyList()
+                startTimers(p)
                 changed()
             },
             { why, ended ->
                 p.write(why)
-                if (ended) { p.givesLyrics = false; p.commands = emptyList(); p.trouble = why; changed() }
+                if (ended) { stopTimers(p); p.givesLyrics = false; p.givesCovers = false; p.commands = emptyList(); p.timerMinutes = emptyList(); p.trouble = why; changed() }
             })
         p.script = script
         script.begin()
     }
 
+    private fun startTimers(p: Plugin) {
+        stopTimers(p)
+        val s = p.script ?: return
+        if (p.timerMinutes.isEmpty()) return
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        p.timerScope = scope
+        p.timerMinutes.forEachIndexed { idx, minutes ->
+            val ms = (minutes * 60_000.0).toLong().coerceAtLeast(60_000L)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(ms)
+                    s.tell("timer", JSONObject().put("index", idx))
+                }
+            }
+        }
+    }
+
+    private fun stopTimers(p: Plugin) {
+        p.timerScope?.cancel()
+        p.timerScope = null
+    }
+
     private fun stop(p: Plugin) {
+        stopTimers(p)
         p.script?.close()
         p.script = null
         p.trouble = ""
         p.givesLyrics = false
+        p.givesCovers = false
+        p.timerMinutes = emptyList()
         p.commands = emptyList()
     }
 
@@ -198,6 +235,25 @@ class PluginBook(private val folder: File, private val prelude: String, private 
                 host.open(page)
             }
             "http" -> return PluginWeb.send(data as JSONObject, p.manifest.hosts) { call -> script.waitingFor = call?.let { it::cancel }; if (script.closed) call?.cancel() }
+            "library.find" -> {
+                if ("library" !in p.manifest.permissions) throw PluginException("Plugin needs \"library\" permission in plugin.json")
+                val q = data as? JSONObject ?: JSONObject()
+                val query = PluginLibraryQuery(
+                    artist = q.optString("artist"), album = q.optString("album"), genre = q.optString("genre"), title = q.optString("title"),
+                    minRating = q.optInt("minRating"), minYear = q.optInt("minYear"), maxYear = q.optInt("maxYear"),
+                    limit = q.optInt("limit", 200).coerceIn(1, 1000),
+                )
+                return JSONArray(host.findTracks(query).map(::describe))
+            }
+            "library.createPlaylist" -> {
+                if ("library" !in p.manifest.permissions) throw PluginException("Plugin needs \"library\" permission in plugin.json")
+                val o = data as? JSONObject ?: throw PluginException("Invalid playlist request")
+                val plName = o.optString("name").trim()
+                if (plName.isEmpty()) throw PluginException("Playlist name is required")
+                val arr = o.optJSONArray("trackIds") ?: JSONArray()
+                val ids = (0 until arr.length()).map { arr.getLong(it) }
+                return host.createPlaylist(plName, ids)
+            }
             "settings" -> return JSONObject().also { o -> for (s in p.manifest.settings) o.put(s.id, setting(p, s)) }
             "load" -> return synchronized(p) { part(p, "storage").opt(data as String) }
             "save" -> synchronized(p) {
@@ -236,6 +292,38 @@ class PluginBook(private val folder: File, private val prelude: String, private 
         }
         return null
     }
+
+    suspend fun cover(track: Track): ByteArray? {
+        for (p in active) {
+            val script = p.script ?: continue
+            if (!p.givesCovers && script.ready) continue
+            try {
+                val value = (withTimeout(LONGEST_LYRICS) { script.ask("cover", describe(track)) } as? String)?.trim() ?: continue
+                decodeCoverAnswer(value, p.manifest.hosts)?.let { return it }
+            } catch (_: TimeoutCancellationException) {
+                p.write(t("查找封面超时", "Looking for cover took too long"))
+            } catch (e: PluginException) {
+                p.write(e.message ?: "$e")
+            }
+        }
+        return null
+    }
+
+    internal fun decodeCoverAnswer(value: String, hosts: List<String>): ByteArray? {
+        if (value.startsWith("data:image/", ignoreCase = true)) {
+            val marker = ";base64,"
+            val i = value.indexOf(marker, ignoreCase = true)
+            if (i < 0) return null
+            return try {
+                val b = java.util.Base64.getDecoder().decode(value.substring(i + marker.length))
+                if (b.size in 1..2_000_000) b else null
+            } catch (_: IllegalArgumentException) { null }
+        }
+        if (value.startsWith("https://", ignoreCase = true)) return PluginWeb.fetchBytes(value, hosts)
+        return null
+    }
+
+    suspend fun triggerTimer(p: Plugin, index: Int) { p.script?.ask("timer", JSONObject().put("index", index)) }
 
     suspend fun run(command: PluginCommand, tracks: List<Track>) { command.plugin.script?.ask("command", JSONObject().put("index", command.index).put("tracks", JSONArray(tracks.map(::describe)))) }
 

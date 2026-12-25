@@ -22,12 +22,12 @@ verified: e85faa1
 
 - 样本 `tracker.mod` 和 `lyr/song.flac`、`lyr/song.lrc` 没有仓库内的来源，缺了它们 `DecoderTests` 的一项和 `NetworkTests` 会失败。
 - `native/make-samples.sh`、`DecoderTests.cs` 写死了 `F:\ffmpeg-2026-07-27-git-a757b708ae-full_build`。
-- `android/app/build.gradle.kts` 里截图输出目录写死为 `F:/oldplayer-tools/shots/android`。
+- `android/app/build.gradle.kts` 里截图输出目录在未设置 `OP_TOOLS_WIN` 时自动回退到 `build/shots/android`。
 - 签名密钥。
 
 ## 已知的缺陷
 
-- 没有许可证，没有 CI。
+- 尚未选择开源许可证（CI 已通过 `.github/workflows/ci.yml` 接入）。
 
 ## 过时的注释
 

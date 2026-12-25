@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "aurora",
+      "name": "极光",
+      "nameEn": "Aurora",
+      "version": "1.0",
+      "author": "Old Player",
+      "about": "极光主题可视化效果与均衡器预设（无脚本）。",
+      "aboutEn": "Aurora visualisation effect and equaliser presets (no script).",
+      "hosts": [],
+      "permissions": [],
+      "downloadUrl": "https://github.com/KiRenk0/old-player/releases/latest/download/plugin-aurora.zip"
+    },
+    {
+      "id": "web-search",
+      "name": "在网上查找",
+      "nameEn": "Search the web",
+      "version": "1.0",
+      "author": "Old Player",
+      "about": "在歌曲菜单中添加“在网上查找”命令。",
+      "aboutEn": "Adds a Search the web command to the song menu.",
+      "hosts": [],
+      "permissions": [],
+      "downloadUrl": "https://github.com/KiRenk0/old-player/releases/latest/download/plugin-web-search.zip"
+    },
+    {
+      "id": "listenbrainz",
+      "name": "ListenBrainz 听歌记录",
+      "nameEn": "ListenBrainz Scrobbler",
+      "version": "1.0",
+      "author": "Old Player",
+      "about": "把听完的歌曲记录提交到 ListenBrainz，支持离线补发。",
+      "aboutEn": "Submits finished listens to ListenBrainz with offline queueing.",
+      "hosts": ["api.listenbrainz.org"],
+      "permissions": [],
+      "downloadUrl": "https://github.com/KiRenk0/old-player/releases/latest/download/plugin-listenbrainz.zip"
+    }
+  ]
+}

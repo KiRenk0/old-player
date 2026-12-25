@@ -100,7 +100,7 @@ public partial class App
         if (parts.Length < 2 || Model is not { } model) return;
         switch (parts[0])
         {
-            case "skin" when MainViewModel.Skins.Any(s => s.Id == parts[1]): model.Skin = parts[1]; break;
+            case "skin" when model.AllSkins.Any(s => s.Id == parts[1]): model.Skin = parts[1]; break;
             case "viz" when model.AllViz.FirstOrDefault(v => v.Id == parts[1]) is { } viz: model.CurrentViz = viz; break;
             case "page": model.Page = parts[1]; break;
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
@@ -146,7 +146,9 @@ public partial class App
     private void ShowSkin()
     {
         var skin = Model!.Skin;
-        var theme = skin switch
+        var pluginTheme = Model.Plugins.Themes.FirstOrDefault(t => t.Id == skin);
+        var effective = pluginTheme?.Base ?? skin;
+        var theme = effective switch
         {
             "wmp10" => "Wmp10",
             "wmp11" => "Wmp11",
@@ -154,8 +156,19 @@ public partial class App
             "zune" => "Zune",
             _ => "Wmp12",
         };
-        Resources.MergedDictionaries[0] = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/{theme}.xaml", UriKind.Relative) };
-        SkinWindow next = skin switch
+        var dict = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/{theme}.xaml", UriKind.Relative) };
+        if (pluginTheme != null)
+        {
+            static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
+            dict["Accent"] = Brush(pluginTheme.Accent);
+            dict["Frame"] = Brush(pluginTheme.Frame);
+            dict["Pane.Back"] = Brush(pluginTheme.PaneBack);
+            dict["Pane.Text"] = Brush(pluginTheme.PaneText);
+            dict["Pane.Dim"] = Brush(pluginTheme.PaneDim);
+            dict["Bar.Back"] = Brush(pluginTheme.BarBack);
+        }
+        Resources.MergedDictionaries[0] = dict;
+        SkinWindow next = effective switch
         {
             "wmp10" => new Wmp10Window(),
             "wmp12" => new Wmp12Window(),
