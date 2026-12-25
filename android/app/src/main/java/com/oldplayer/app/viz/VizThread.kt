@@ -5,6 +5,7 @@ import android.graphics.SurfaceTexture
 import android.opengl.*
 import android.os.PowerManager
 import com.oldplayer.core.audio.PlaybackEngine
+import com.oldplayer.core.audio.PlaybackState
 import com.oldplayer.core.visuals.*
 import kotlin.concurrent.thread
 
@@ -49,6 +50,8 @@ class VizThread(private val context: Context, private val surface: SurfaceTextur
         var last = System.nanoTime()
         var shown: VizPreset? = null
         var shownLowRes = false
+        var shownWidth = 0
+        var shownHeight = 0
         var saving = false
         var frames = 0
         while (running) {
@@ -59,14 +62,24 @@ class VizThread(private val context: Context, private val surface: SurfaceTextur
             val now = System.nanoTime()
             val dt = (now - last) / 1e9
             last = now
+            val (w, h) = size
+            if (w < 2 || h < 2) { Thread.sleep(40); continue }
             val wanted = preset()
             val wantLow = lowRes()
-            audio.update(engine::snapshot, engine.tap.sampleRate, wanted.barCount, dt)
-            if (audio.idle && shown === wanted && shownLowRes == wantLow) { Thread.sleep(80); continue } // the last picture stays up at no cost
-            val (w, h) = size
-            renderer.render(wanted, audio, w, h, dt, wantLow)
+            val paused = engine.state == PlaybackState.Paused
+            val changed = shown !== wanted || shownLowRes != wantLow || shownWidth != w || shownHeight != h
+            if (paused) {
+                // Freeze the current frame and analyser state while paused; redraw only if preset, quality, or size changes.
+                if (!changed) { Thread.sleep(80); continue }
+            } else {
+                audio.update(engine::snapshot, engine.tap.sampleRate, wanted.barCount, dt)
+                if (audio.idle && !changed) { Thread.sleep(80); continue } // the last picture stays up at no cost
+            }
+            renderer.render(wanted, audio, w, h, if (paused) 0.0 else dt, wantLow)
             shown = wanted
             shownLowRes = wantLow
+            shownWidth = w
+            shownHeight = h
             if (!EGL14.eglSwapBuffers(display, target)) return
         }
     }

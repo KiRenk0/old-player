@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using OldPlayer.App.ViewModels;
 using OldPlayer.App.Visuals;
+using OldPlayer.Core.Audio;
 using OldPlayer.Core.Visuals;
 using OpenTK.Wpf;
 
@@ -18,6 +19,7 @@ public sealed class VizView : Border
     private VizRenderer? _renderer;
     private VizPreset? _shown;
     private bool _shownLowRes;
+    private int _shownWidth, _shownHeight;
     private bool _failed;
 
     public static readonly DependencyProperty ClickChangesProperty =
@@ -51,17 +53,30 @@ public sealed class VizView : Border
     private void Draw(TimeSpan elapsed)
     {
         if (Model is not { } model || _gl is null || _failed) return;
+        int w = _gl.FrameBufferWidth, h = _gl.FrameBufferHeight;
+        if (w < 2 || h < 2) return;
         var engine = model.Player.Engine;
         var preset = model.CurrentViz;
         var lowRes = model.VizLowRes;
-        _audio.Update(engine.SnapshotAudible, engine.Tap.SampleRate, preset.BarCount, elapsed.TotalSeconds);
-        if (_audio.Idle && ReferenceEquals(_shown, preset) && _shownLowRes == lowRes) return; // the last picture stays up at no cost
+        var paused = engine.State == PlaybackState.Paused;
+        var changed = !ReferenceEquals(_shown, preset) || _shownLowRes != lowRes || _shownWidth != w || _shownHeight != h;
+        if (paused)
+        {
+            // Freeze the current frame and analyser state while paused; redraw only if preset, quality, or size changes.
+            if (!changed) return;
+        }
+        else
+        {
+            _audio.Update(engine.SnapshotAudible, engine.Tap.SampleRate, preset.BarCount, elapsed.TotalSeconds);
+            if (_audio.Idle && !changed) return; // the last picture stays up at no cost
+        }
         try
         {
             _renderer ??= new VizRenderer(Path.Combine(AppContext.BaseDirectory, "shared", "shaders"), model.Viz, Environment.TickCount);
-            _renderer.Render(preset, _audio, _gl.Framebuffer, _gl.FrameBufferWidth, _gl.FrameBufferHeight, elapsed.TotalSeconds, lowRes);
+            _renderer.Render(preset, _audio, _gl.Framebuffer, w, h, paused ? 0 : elapsed.TotalSeconds, lowRes);
             _shown = preset;
             _shownLowRes = lowRes;
+            (_shownWidth, _shownHeight) = (w, h);
         }
         catch (InvalidOperationException e) { Fail(e); }
     }
@@ -91,6 +106,7 @@ public sealed class VizView : Border
         _gl.Dispose();
         _gl = null;
         _shown = null;
+        _shownWidth = _shownHeight = 0;
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
