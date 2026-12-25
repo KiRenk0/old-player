@@ -391,3 +391,88 @@ fun WebDavSyncPage() {
         Words(status, d.note, 12.5.sp, Modifier.padding(8.dp, 6.dp), lines = 4)
     }
 }
+
+@Composable
+fun LastFmPage() {
+    val ui = LocalUi.current
+    val d = LocalDress.current
+    val s = ui.settings
+    var enabled by remember { mutableStateOf(s.lastFmEnabled) }
+    var nowPlaying by remember { mutableStateOf(s.lastFmNowPlaying) }
+    var apiKey by remember { mutableStateOf(s.lastFmApiKey) }
+    var apiSecret by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf(s.lastFmUsername) }
+    var password by remember { mutableStateOf("") }
+    var sessionKey by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    val pendingCount = remember(ui.music.changes.collectAsState().value) { ui.music.lastFm.pendingCount }
+    val scope = rememberCoroutineScope()
+
+    PageFrame("Last.fm") {
+        Block(note = t(
+            "开启后，歌曲标题、艺术家、专辑与播放时间会发送到 ws.audioscrobbler.com。可在 last.fm/api/account/create 申请 API Key。密码仅用于登录获取 Session Key，不会保存；API Secret 和 Session Key 使用手机密钥库加密保存。",
+            "When enabled, song title, artist, album and timestamp are sent to ws.audioscrobbler.com. Create an API key at last.fm/api/account/create. Your password is only sent once to obtain a session key and is never stored; API Secret and Session Key are encrypted with the phone's key store.",
+        )) {
+            SwitchRow(t("启用 Last.fm 听歌记录", "Enable Last.fm scrobbling"), enabled) { enabled = it }
+            SwitchRow(t("同时同步“正在播放”状态", "Also send “Now playing”"), nowPlaying) { nowPlaying = it }
+            FieldRow("API Key", apiKey, "", keys = KeyboardType.Ascii) { apiKey = it }
+            FieldRow("API Secret", apiSecret, if (s.lastFmApiSecret.isNotEmpty()) t("已保存（留空保留）", "Saved (blank keeps)") else "", secret = true) { apiSecret = it }
+            FieldRow(t("用户名", "Username"), username) { username = it }
+            FieldRow(t("密码（登录用）", "Password (sign-in)"), password, secret = true) { password = it }
+            FieldRow("Session Key", sessionKey, if (s.lastFmSessionKey.isNotEmpty()) t("已保存（留空保留）", "Saved (blank keeps)") else "", secret = true) { sessionKey = it }
+        }
+        BigButton(t("保存设置", "Save settings"), !busy) {
+            ui.music.saveLastFm(enabled, nowPlaying, apiKey, apiSecret, username, sessionKey)
+            apiSecret = ""
+            sessionKey = ""
+            status = t("Last.fm 设置已保存。", "Last.fm settings saved.")
+        }
+        BigButton(if (busy) t("正在登录…", "Signing in…") else t("登录获取会话", "Sign in"), !busy) {
+            busy = true
+            status = t("正在登录 Last.fm…", "Signing in to Last.fm…")
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val (_, resolved) = ui.music.signInLastFm(apiKey, apiSecret, username, password)
+                    withContext(Dispatchers.Main) {
+                        username = resolved
+                        apiSecret = ""
+                        password = ""
+                        sessionKey = ""
+                        status = t("已登录 Last.fm：$resolved", "Signed in to Last.fm: $resolved")
+                    }
+                } catch (e: Exception) {
+                    com.oldplayer.core.ErrorLog.write("lastfm", e.message ?: "$e", e)
+                    withContext(Dispatchers.Main) { status = t("登录失败：${e.message}", "Sign-in failed: ${e.message}") }
+                } finally {
+                    withContext(Dispatchers.Main) { busy = false }
+                }
+            }
+        }
+        Block(t("队列与账号", "Queue & account")) {
+            GoRow(t("待补发记录", "Queued scrobbles"), "$pendingCount") {
+                if (busy) return@GoRow
+                busy = true
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val r = ui.music.flushLastFm()
+                        withContext(Dispatchers.Main) {
+                            status = if (!r.error.isNullOrEmpty()) t("补发失败：${r.error}", "Flush failed: ${r.error}")
+                            else t("已补发 ${r.submitted} 条，待发 ${r.remaining} 条", "Submitted ${r.submitted}, ${r.remaining} pending")
+                        }
+                    } finally { withContext(Dispatchers.Main) { busy = false } }
+                }
+            }
+            GoRow(t("退出登录并清除密钥", "Sign out & clear credentials"), danger = true) {
+                ui.music.signOutLastFm()
+                enabled = false
+                apiSecret = ""
+                username = ""
+                password = ""
+                sessionKey = ""
+                status = t("已退出 Last.fm 登录", "Signed out of Last.fm")
+            }
+        }
+        if (status.isNotEmpty()) Words(status, d.note, 12.5.sp, Modifier.padding(8.dp, 6.dp), lines = 4)
+    }
+}

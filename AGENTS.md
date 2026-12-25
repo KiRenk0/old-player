@@ -12,17 +12,17 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-25，版本 1.5）
+## 当前状态（2026-12-25，版本 1.6）
 
-- 已完成路线图中除真机/硬件验证与开源许可证选择外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改），以及英文 README 与 GitHub Actions CI。
+- 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
+- 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
 - 数据库 `library.db` 版本 3（`lyric_offset_ms` + `smart_playlists` 表）。
-- 自动测试：Windows 153 项全部通过；Android `:core`（含 `Step2Test`、`Step3Test`、`Step4Test`）与 `:app`（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与截图测试）全部通过。
-- **没有验证过 / 需人工决策**：开源许可证选择（`LICENSE` 尚未添加）；ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件、画中画与 Android Auto 实机；真实 DLNA/Chromecast 投送设备；ListenBrainz 真实账号；Windows 资源管理器真实注册“打开方式”后的双击效果。
+- 自动测试：Windows 156 项全部通过（含 `Step2Tests`–`Step5Tests`）；Android `:core`（含 `Step2Test`–`Step5Test`）与 `:app`（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与截图测试）全部通过。
+- **没有验证过 / 需人工验证**：Last.fm 真实账号登录/记录/统计拉取；ListenBrainz 真实账号；ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件、画中画与 Android Auto 实机；真实 DLNA/Chromecast 投送设备；Windows 资源管理器真实注册“打开方式”后的双击效果。
 
 ## 接下来做什么
 
-1. 由维护者确定项目开源许可证并添加 `LICENSE`。
-2. 在真实硬件、手机和账号上完成路线图剩余验证项（ASIO、USB 比特完美/DoP、蓝牙/耗电、ListenBrainz、DLNA/Chromecast）。
+1. 在真实硬件、手机和账号上完成路线图剩余验证项（Last.fm、ListenBrainz、ASIO、USB 比特完美/DoP、蓝牙/耗电、DLNA/Chromecast）。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

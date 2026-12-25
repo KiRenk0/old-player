@@ -288,20 +288,91 @@ private fun SongTable(page: Page) {
 
 @Composable
 private fun StatsPane(s: Stats) {
+    val ui = LocalUi.current
     val look = LocalLook.current
+    val lfm = ui.lastFmStats
+    val ranges = listOf(
+        com.oldplayer.core.library.StatsRange.Days7 to t("7 天", "7d"),
+        com.oldplayer.core.library.StatsRange.Days30 to t("30 天", "30d"),
+        com.oldplayer.core.library.StatsRange.Days90 to t("90 天", "90d"),
+        com.oldplayer.core.library.StatsRange.ThisYear to t("今年", "Year"),
+        com.oldplayer.core.library.StatsRange.All to t("全部", "All"),
+    )
+    val periods = listOf("7day" to t("7 天", "7d"), "1month" to t("1 月", "1m"), "3month" to t("3 月", "3m"), "6month" to t("6 月", "6m"), "12month" to t("12 月", "12m"), "overall" to t("全部", "All"))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp)) {
-        item { Words(t("最近 7 天：", "Last 7 days: ") + s.week, look.paneText, 14.sp); Words(t("总计：", "In total: ") + s.total, look.paneText, 14.sp, Modifier.padding(top = 4.dp)) }
-        for ((title, rows) in s.tables) {
-            item { Words(title, look.accent, 15.sp, Modifier.padding(top = 18.dp, bottom = 6.dp), bold = true) }
-            val most = rows.maxOf { it.plays }
-            items(rows) { r ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Words(r.label, look.paneText, 13.5.sp, Modifier.weight(1f))
-                    Canvas(Modifier.width(110.dp).height(10.dp)) { drawRoundRect(look.track, cornerRadius = CornerRadius(5.dp.toPx())); drawRoundRect(look.fill, size = Size(size.width * r.plays / most, size.height), cornerRadius = CornerRadius(5.dp.toPx())) }
-                    Words("${r.plays}", look.paneDim, 12.sp, Modifier.width(34.dp), align = TextAlign.End)
+        item {
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatChip(t("本地统计", "Local"), ui.statsMode == "local", look) { ui.selectStatsMode("local") }
+                StatChip("Last.fm", ui.statsMode == "lastfm", look) { ui.selectStatsMode("lastfm") }
+                Spacer(Modifier.weight(1f))
+                StatChip(t("年报", "Year"), false, look) { ui.windows.add(com.oldplayer.app.ui.Window.YearReport) }
+                StatChip(t("设置", "Settings"), false, look) { ui.windows.add(com.oldplayer.app.ui.Window.LastFm) }
+            }
+        }
+        if (ui.statsMode == "local") {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((r, label) in ranges) StatChip(label, s.range == r, look) { ui.selectLocalStatsRange(r) }
+                }
+                Words("${s.periodLabel}：${s.periodSummary}", look.paneText, 14.sp, bold = true)
+                Words(s.detailSummary, look.paneDim, 12.sp, Modifier.padding(top = 3.dp))
+                Words(t("总计：", "All time: ") + s.total, look.paneText, 13.5.sp, Modifier.padding(top = 4.dp))
+            }
+            for ((title, rows) in s.tables) {
+                item { Words(title, look.accent, 15.sp, Modifier.padding(top = 18.dp, bottom = 6.dp), bold = true) }
+                val most = rows.maxOf { it.plays }.coerceAtLeast(1)
+                items(rows) { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Words(r.label, look.paneText, 13.5.sp, Modifier.weight(1f))
+                        Canvas(Modifier.width(110.dp).height(10.dp)) { drawRoundRect(look.track, cornerRadius = CornerRadius(5.dp.toPx())); drawRoundRect(look.fill, size = Size(size.width * r.plays / most, size.height), cornerRadius = CornerRadius(5.dp.toPx())) }
+                        Words("${r.plays}", look.paneDim, 12.sp, Modifier.width(34.dp), align = TextAlign.End)
+                    }
+                }
+            }
+        } else {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((p, label) in periods) StatChip(label, ui.lastFmPeriod == p, look) { ui.selectLastFmPeriod(p) }
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatChip(t("刷新", "Refresh"), false, look) { ui.refreshLastFmStats() }
+                    StatChip(t("补发队列 (${ui.music.lastFm.pendingCount})", "Flush (${ui.music.lastFm.pendingCount})"), false, look) { ui.flushLastFmQueue() }
+                }
+                if (ui.lastFmStatus.isNotEmpty()) Words(ui.lastFmStatus, look.paneDim, 12.5.sp, Modifier.padding(bottom = 8.dp), lines = 3)
+            }
+            if (lfm != null) {
+                item { Words("${lfm.user} · ${lfm.totalScrobbles} " + t("次记录", "scrobbles"), look.paneText, 14.sp, bold = true) }
+                if (lfm.recentTracks.isNotEmpty()) {
+                    item { Words(t("最近听过", "Recent tracks"), look.accent, 15.sp, Modifier.padding(top = 16.dp, bottom = 6.dp), bold = true) }
+                    items(lfm.recentTracks) { r ->
+                        val label = if (r.artist.isNotEmpty()) "${r.artist} - ${r.track}" else r.track
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Words(label, look.paneText, 13.5.sp, Modifier.weight(1f))
+                            Words(if (r.nowPlaying) t("正在播放", "Now") else "", look.paneDim, 11.5.sp, Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                val tables = listOf(t("艺术家", "Artists") to lfm.topArtists, t("歌曲", "Tracks") to lfm.topTracks, t("专辑", "Albums") to lfm.topAlbums).filter { it.second.isNotEmpty() }
+                for ((title, rows) in tables) {
+                    item { Words(title, look.accent, 15.sp, Modifier.padding(top = 16.dp, bottom = 6.dp), bold = true) }
+                    val most = rows.maxOf { it.plays }.coerceAtLeast(1)
+                    items(rows) { r ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Words(r.label, look.paneText, 13.5.sp, Modifier.weight(1f))
+                            Canvas(Modifier.width(110.dp).height(10.dp)) { drawRoundRect(look.track, cornerRadius = CornerRadius(5.dp.toPx())); drawRoundRect(look.fill, size = Size(size.width * r.plays / most, size.height), cornerRadius = CornerRadius(5.dp.toPx())) }
+                            Words("${r.plays}", look.paneDim, 12.sp, Modifier.width(34.dp), align = TextAlign.End)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StatChip(label: String, active: Boolean, look: WmpLook, onClick: () -> Unit) {
+    Press(null, onClick, Modifier.clip(RoundedCornerShape(4.dp)).then(if (active) Modifier.fill(look.rowOn) else Modifier.background(look.alt)).border(1.dp, if (active) look.accent else look.line, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Words(label, if (active) look.accent else look.paneText, 12.sp, bold = active)
     }
 }
 

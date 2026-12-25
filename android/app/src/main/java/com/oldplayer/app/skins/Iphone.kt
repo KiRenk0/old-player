@@ -249,9 +249,50 @@ private fun More(onFlow: () -> Unit, open: (Section) -> Unit) {
 
 /** Grouped white cards on linen. */
 @Composable
-private fun StatsSheet(s: Stats) = LazyColumn(Modifier.fillMaxSize().drawBehind { drawRect(Textures.linen) }, contentPadding = PaddingValues(12.dp)) {
-    item { Card(t("听歌时间", "Listening time"), listOf(t("最近 7 天", "Last 7 days") to s.week, t("总计", "In total") to s.total)) }
-    items(s.tables) { (title, rows) -> Card(title, rows.map { it.label to "${it.plays}" }) }
+private fun StatsSheet(s: Stats) {
+    val ui = LocalUi.current
+    val lfm = ui.lastFmStats
+    val ranges = listOf(
+        com.oldplayer.core.library.StatsRange.Days7 to t("7天", "7d"),
+        com.oldplayer.core.library.StatsRange.Days30 to t("30天", "30d"),
+        com.oldplayer.core.library.StatsRange.Days90 to t("90天", "90d"),
+        com.oldplayer.core.library.StatsRange.ThisYear to t("今年", "Year"),
+        com.oldplayer.core.library.StatsRange.All to t("全部", "All"),
+    )
+    LazyColumn(Modifier.fillMaxSize().drawBehind { drawRect(Textures.linen) }, contentPadding = PaddingValues(12.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BarButton(t("本地", "Local"), onClick = { ui.selectStatsMode("local") })
+                BarButton("Last.fm", onClick = { ui.selectStatsMode("lastfm") })
+                BarButton(t("年报", "Year"), onClick = { ui.windows.add(Window.YearReport) })
+                BarButton(t("设置", "Settings"), onClick = { ui.windows.add(Window.LastFm) })
+            }
+        }
+        if (ui.statsMode == "local") {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((r, label) in ranges) BarButton(label, onClick = { ui.selectLocalStatsRange(r) })
+                }
+                Card(t("听歌时间", "Listening time"), listOf(s.periodLabel to s.periodSummary, t("概览", "Summary") to s.detailSummary, t("总计", "In total") to s.total))
+            }
+            items(s.tables) { (title, rows) -> Card(title, rows.map { it.label to "${it.plays}" }) }
+        } else {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BarButton(t("刷新", "Refresh"), onClick = { ui.refreshLastFmStats() })
+                    BarButton(t("补发", "Flush"), onClick = { ui.flushLastFmQueue() })
+                }
+                if (ui.lastFmStatus.isNotEmpty()) Card("Last.fm", listOf(t("状态", "Status") to ui.lastFmStatus))
+            }
+            if (lfm != null) {
+                item { Card(lfm.user, listOf(t("总记录", "Total") to "${lfm.totalScrobbles}")) }
+                if (lfm.recentTracks.isNotEmpty()) item { Card(t("最近听过", "Recent"), lfm.recentTracks.map { (if (it.artist.isNotEmpty()) "${it.artist} - ${it.track}" else it.track) to if (it.nowPlaying) t("正在播放", "Now") else "" }) }
+                if (lfm.topArtists.isNotEmpty()) item { Card(t("艺术家", "Artists"), lfm.topArtists.map { it.label to "${it.plays}" }) }
+                if (lfm.topTracks.isNotEmpty()) item { Card(t("歌曲", "Tracks"), lfm.topTracks.map { it.label to "${it.plays}" }) }
+                if (lfm.topAlbums.isNotEmpty()) item { Card(t("专辑", "Albums"), lfm.topAlbums.map { it.label to "${it.plays}" }) }
+            }
+        }
+    }
 }
 
 @Composable

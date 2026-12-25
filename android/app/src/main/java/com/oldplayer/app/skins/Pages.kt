@@ -73,6 +73,7 @@ fun Windows() {
                 Window.Cast -> CastPage()
                 Window.WebDavSync -> WebDavSyncPage()
                 Window.PluginCatalog -> PluginCatalogPage()
+                Window.LastFm -> LastFmPage()
             }
         }
     }

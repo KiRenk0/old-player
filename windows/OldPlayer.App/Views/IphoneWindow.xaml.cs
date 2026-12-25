@@ -240,6 +240,16 @@ public partial class IphoneWindow
         Model.Player.PlayAll(songs, songs.ToList().IndexOf(t));
     }
 
+    private void OnStatsLocal(object sender, RoutedEventArgs e) => Model.SetStatsMode("local");
+    private void OnStatsLastFm(object sender, RoutedEventArgs e) => Model.SetStatsMode("lastfm");
+    private void OnYearReport(object sender, RoutedEventArgs e) => new Dialogs.YearReportDialog(Model) { Owner = this }.ShowDialog();
+    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new Dialogs.SettingsDialog { Owner = this, StartPage = 8 }.ShowDialog();
+    private void OnLocalRange(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<Core.Library.StatsRange>(tag, out var range))
+            Model.SetLocalStatsRange(range);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.Escape && FlowSheet.IsVisible)

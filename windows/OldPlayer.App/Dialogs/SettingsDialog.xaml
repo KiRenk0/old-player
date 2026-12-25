@@ -35,7 +35,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/><ListBoxItem Content="Last.fm"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
@@ -203,6 +203,32 @@
                         <Button Style="{StaticResource GlossButton}" Content="{c:Tr '恢复默认', 'Reset defaults'}" Click="OnResetHotkeys"/>
                     </StackPanel>
                     <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="Last.fm" Style="{StaticResource Head}"/>
+                    <CheckBox x:Name="LastFmOn" Content="{c:Tr '启用 Last.fm 听歌记录（默认关闭）', 'Enable Last.fm scrobbling (off by default)'}"/>
+                    <CheckBox x:Name="LastFmNow" Content="{c:Tr '同时同步“正在播放”状态', 'Also send “Now playing” updates'}" Margin="0,6,0,0"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，歌曲标题、艺术家、专辑与播放时间会发送到 ws.audioscrobbler.com。你可以在 last.fm/api/account/create 申请 API Key。密码仅用于登录获取 Session Key，不会保存在本机。API Secret 和 Session Key 使用 Windows 账户加密保存。', 'When enabled, song title, artist, album and timestamp are sent to ws.audioscrobbler.com. Create an API key at last.fm/api/account/create. Your password is only sent once to obtain a session key and is never stored. API Secret and Session Key are encrypted with your Windows account.'}"/>
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="API Key" VerticalAlignment="Center"/><TextBox x:Name="LastFmKeyBox" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                        <TextBlock Grid.Row="1" Text="API Secret" VerticalAlignment="Center"/><PasswordBox x:Name="LastFmSecretBox" Grid.Row="1" Grid.Column="1" Margin="0,3" Padding="4,3"/>
+                        <TextBlock Grid.Row="2" Text="{c:Tr '用户名', 'Username'}" VerticalAlignment="Center"/><TextBox x:Name="LastFmUserBox" Grid.Row="2" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                        <TextBlock Grid.Row="3" Text="{c:Tr '密码（登录用）', 'Password (sign-in)'}" VerticalAlignment="Center"/><PasswordBox x:Name="LastFmPassBox" Grid.Row="3" Grid.Column="1" Margin="0,3" Padding="4,3"/>
+                        <TextBlock Grid.Row="4" Text="Session Key" VerticalAlignment="Center"/><PasswordBox x:Name="LastFmSessionBox" Grid.Row="4" Grid.Column="1" Margin="0,3" Padding="4,3"/>
+                    </Grid>
+                    <WrapPanel Margin="110,10,0,0">
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '保存设置', 'Save'}" Click="OnLastFmSave" Margin="0,0,6,6"/>
+                        <Button x:Name="LastFmSignInBtn" Style="{StaticResource GlossButton}" Content="{c:Tr '登录获取会话', 'Sign in'}" Click="OnLastFmSignIn" Margin="0,0,6,6"/>
+                        <Button x:Name="LastFmFlushBtn" Style="{StaticResource GlossButton}" Content="{c:Tr '补发队列', 'Flush queue'}" Click="OnLastFmFlush" Margin="0,0,6,6"/>
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '退出登录', 'Sign out'}" Click="OnLastFmSignOut" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="LastFmPendingText" Style="{StaticResource Hint}" Margin="0,6,0,2"/>
+                    <TextBlock x:Name="LastFmSettingsStatus" Style="{StaticResource Hint}" Margin="0,0,0,0"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

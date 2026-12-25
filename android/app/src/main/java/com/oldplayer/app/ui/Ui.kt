@@ -44,7 +44,7 @@ enum class SongSort(private val zh: String, private val en: String) {
 }
 
 class Group(val title: String, val subtitle: String, val tracks: List<Track>, val playlist: Long? = null, val smartPlaylist: Long? = null) { val cover get() = tracks.firstOrNull() }
-class Stats(val week: String, val total: String, val tables: List<Pair<String, List<PlayStat>>>)
+class Stats(val range: StatsRange, val periodLabel: String, val periodSummary: String, val detailSummary: String, val total: String, val tables: List<Pair<String, List<PlayStat>>>)
 /** A letter for the index at the side and where its rows begin. */
 class Mark(val label: String, val at: Int)
 class Page(val section: Section, val group: Group?, val groups: List<Group>?, val songs: List<Track>, val stats: Stats?, val marks: List<Mark>)
@@ -78,6 +78,7 @@ sealed interface Window {
     data object Cast : Window
     data object WebDavSync : Window
     data object PluginCatalog : Window
+    data object LastFm : Window
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -91,6 +92,12 @@ class Ui private constructor(val context: Context) {
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
+    var statsMode by mutableStateOf("local")
+    var localStatsRange by mutableStateOf(StatsRange.Days30); private set
+    var lastFmPeriod by mutableStateOf("1month"); private set
+    var lastFmStats by mutableStateOf<com.oldplayer.core.sources.LastFmStats?>(null); private set
+    var lastFmStatus by mutableStateOf(""); private set
+    var lastFmBusy by mutableStateOf(false); private set
     val book = VizBook.load(context.assets.open("viz-presets.json").use { it.readBytes().decodeToString() })
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
@@ -286,11 +293,83 @@ class Ui private constructor(val context: Context) {
     }
 
     private fun stats(): Stats {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        fun words(p: Pair<Int, Long>): String { val m = p.second / 60_000; return t("${p.first} 次，${m / 60} 小时 ${m % 60} 分", "${p.first} plays, ${m / 60} h ${m % 60} min") }
-        return Stats(words(music.db.totals(now - 7 * day)), words(music.db.totals(0)), listOf(t("30 天内的艺术家", "Artists, 30 days") to "artist", t("30 天内的歌曲", "Songs, 30 days") to "title",
-            t("30 天内的专辑", "Albums, 30 days") to "album").map { (title, column) -> title to music.db.topPlayed(column, now - 30 * day, 10) }.filter { it.second.isNotEmpty() })
+        val snap = LocalStats.build(music.db, localStatsRange)
+        fun words(plays: Int, ms: Long): String {
+            val m = ms / 60_000
+            return t("$plays 次，${m / 60} 小时 ${m % 60} 分", "$plays plays, ${m / 60} h ${m % 60} min")
+        }
+        val label = when (localStatsRange) {
+            StatsRange.Days7 -> t("7 天", "7 days")
+            StatsRange.Days30 -> t("30 天", "30 days")
+            StatsRange.Days90 -> t("90 天", "90 days")
+            StatsRange.ThisYear -> t("今年", "This year")
+            StatsRange.All -> t("全部时间", "All time")
+        }
+        val detail = t(
+            "${snap.uniqueTracks} 首歌曲 · ${snap.uniqueArtists} 位艺术家 · ${snap.activeDays} 个听歌日",
+            "${snap.uniqueTracks} songs · ${snap.uniqueArtists} artists · ${snap.activeDays} active days",
+        )
+        val tables = listOf(
+            t("艺术家", "Artists") to snap.topArtists,
+            t("歌曲", "Songs") to snap.topSongs,
+            t("专辑", "Albums") to snap.topAlbums,
+            t("流派", "Genres") to snap.topGenres,
+        ).filter { it.second.isNotEmpty() }
+        return Stats(localStatsRange, label, words(snap.periodPlays, snap.periodMs), detail, words(snap.allTimePlays, snap.allTimeMs), tables)
+    }
+
+    fun selectLocalStatsRange(range: StatsRange) {
+        localStatsRange = range
+        music.changes.update { it + 1 }
+    }
+
+    fun selectStatsMode(mode: String) {
+        statsMode = if (mode == "lastfm") "lastfm" else "local"
+        if (statsMode == "lastfm" && lastFmStats == null && music.lastFmConfig().hasReadCredentials && !lastFmBusy) refreshLastFmStats()
+    }
+
+    fun selectLastFmPeriod(period: String) {
+        lastFmPeriod = period
+        if (statsMode == "lastfm" && music.lastFmConfig().hasReadCredentials && !lastFmBusy) refreshLastFmStats()
+    }
+
+    fun refreshLastFmStats() {
+        val cfg = music.lastFmConfig()
+        if (!cfg.hasReadCredentials) {
+            lastFmStatus = t("请先在设置中填写 Last.fm API Key 和用户名", "Configure Last.fm API key and username in Settings first")
+            return
+        }
+        lastFmBusy = true
+        lastFmStatus = t("正在从 Last.fm 读取统计…", "Loading stats from Last.fm…")
+        scope.launch(Dispatchers.IO) {
+            try {
+                val data = music.fetchLastFmStats(lastFmPeriod)
+                withContext(Dispatchers.Main) {
+                    lastFmStats = data
+                    lastFmStatus = t("已更新：${data.user}（总计 ${data.totalScrobbles} 次）", "Updated: ${data.user} (${data.totalScrobbles} scrobbles)")
+                }
+            } catch (e: Exception) {
+                ErrorLog.write("lastfm", e.message ?: "$e", e)
+                withContext(Dispatchers.Main) { lastFmStatus = t("读取失败：${e.message}", "Load failed: ${e.message}") }
+            } finally {
+                withContext(Dispatchers.Main) { lastFmBusy = false }
+            }
+        }
+    }
+
+    fun flushLastFmQueue() {
+        lastFmBusy = true
+        scope.launch(Dispatchers.IO) {
+            try {
+                val r = music.flushLastFm()
+                withContext(Dispatchers.Main) {
+                    lastFmStatus = if (!r.error.isNullOrEmpty()) t("补发失败：${r.error}", "Flush failed: ${r.error}")
+                    else t("已补发 ${r.submitted} 条，待发 ${r.remaining} 条", "Submitted ${r.submitted}, ${r.remaining} pending")
+                }
+            } finally {
+                withContext(Dispatchers.Main) { lastFmBusy = false }
+            }
+        }
     }
 
     fun go(to: Section) { section = to; group = null; search = ""; pickedIds = emptySet() }

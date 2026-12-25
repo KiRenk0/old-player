@@ -54,6 +54,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public VizBook Viz { get; }
     public IReadOnlyList<SkinInfo> AllSkins => [.. Skins, .. Plugins.Themes.Select(t => new SkinInfo(t.Id, t.Name))];
     public PluginBook Plugins { get; }
+    public LastFmScrobbler LastFm { get; }
     /// <summary>The player's own effects, then those of plugins.</summary>
     public IReadOnlyList<VizPreset> AllViz { get; private set; }
 
@@ -82,10 +83,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         Plugins = new PluginBook(Path.Combine(Settings.DataFolder, "plugins"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "plugin-api.js")),
             Updates.Show(Updater.Current), new PluginHost(this));
+        LastFm = new LastFmScrobbler(Path.Combine(Settings.DataFolder, "lastfm-queue.json"));
+        _lastFmPendingCount = LastFm.PendingCount;
         Plugins.Changed += () => _ui.BeginInvoke(OnPlugins);
-        Player.Started += Plugins.TrackStarted;
+        Player.Started += t => { Plugins.TrackStarted(t); _ = LastFm.OnTrackStartedAsync(LastFmConfig(), t); };
         Player.StateChanged += s => Plugins.StateChanged(s == PlaybackState.Playing);
-        Player.Played += Plugins.Played;
+        Player.Played += (t, since, ms) => { Plugins.Played(t, since, ms); _ = OnPlayedLastFmAsync(t, since); };
         AllViz = [.. Viz.Presets, .. Plugins.Effects];
 
         _skin = Skins.Any(s => s.Id == settings.Skin) ? settings.Skin : "wmp11";
@@ -526,7 +529,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Section.Queue => [.. Player.Queue.Select(q => q.Track)],
             _ => [],
         };
-        if (Section == Section.Stats) Stats = StatsView.Build(Library);
+        if (Section == Section.Stats) Stats = StatsView.Build(Library, LocalStatsRange);
         Playlists = GroupsOf(Section.Playlists, _all);
         var total = TimeSpan.FromMilliseconds(visible.Sum(t => t.DurationMs));
         Summary = Tr($"{visible.Count} 首，{(int)total.TotalHours} 小时 {total.Minutes} 分", $"{Lang.Many(visible.Count, "song")}, {(int)total.TotalHours} h {total.Minutes} min");
@@ -1008,6 +1011,143 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings.Save();
     }
 
+    public LastFmConfig LastFmConfig() => new(
+        Settings.LastFmEnabled,
+        Settings.LastFmNowPlaying,
+        Settings.LastFmApiKey.Trim(),
+        SourceConfig.Unprotect(Settings.LastFmProtectedApiSecret),
+        Settings.LastFmUsername.Trim(),
+        SourceConfig.Unprotect(Settings.LastFmProtectedSessionKey));
+
+    private async Task OnPlayedLastFmAsync(Track track, DateTimeOffset since)
+    {
+        var cfg = LastFmConfig();
+        if (!cfg.Enabled) return;
+        var res = await LastFm.EnqueueAndFlushAsync(cfg, track, since.ToUnixTimeMilliseconds());
+        _ = _ui.BeginInvoke(() =>
+        {
+            LastFmPendingCount = res.Remaining;
+            if (res.Error is { Length: > 0 } err) ShowMessage(Tr($"Last.fm 提交失败：{err}", $"Last.fm submit failed: {err}"));
+        });
+    }
+
+    [ObservableProperty] private string _statsMode = "local";
+    [ObservableProperty] private StatsRange _localStatsRange = StatsRange.Days30;
+    [ObservableProperty] private string _lastFmPeriod = "1month";
+    [ObservableProperty] private LastFmStatsView? _lastFmStats;
+    [ObservableProperty] private string _lastFmStatus = "";
+    [ObservableProperty] private bool _lastFmBusy;
+    [ObservableProperty] private int _lastFmPendingCount;
+
+    public bool IsLocalStatsMode => StatsMode == "local";
+    public bool IsLastFmStatsMode => StatsMode == "lastfm";
+
+    partial void OnStatsModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsLocalStatsMode));
+        OnPropertyChanged(nameof(IsLastFmStatsMode));
+        if (value == "lastfm" && LastFmStats is null && LastFmConfig().HasReadCredentials && !LastFmBusy)
+            _ = RefreshLastFmStatsAsync();
+    }
+
+    partial void OnLocalStatsRangeChanged(StatsRange value)
+    {
+        Stats = StatsView.Build(Library, value);
+    }
+
+    partial void OnLastFmPeriodChanged(string value)
+    {
+        if (LastFmConfig().HasReadCredentials && !LastFmBusy && StatsMode == "lastfm")
+            _ = RefreshLastFmStatsAsync();
+    }
+
+    public void SetStatsMode(string mode) => StatsMode = mode == "lastfm" ? "lastfm" : "local";
+    public void SetLocalStatsRange(StatsRange range) => LocalStatsRange = range;
+    public void SetLastFmPeriod(string period) => LastFmPeriod = period;
+
+    public void SaveLastFmSettings(bool enabled, bool nowPlaying, string apiKey, string apiSecret, string username, string sessionKey)
+    {
+        Settings.LastFmEnabled = enabled;
+        Settings.LastFmNowPlaying = nowPlaying;
+        Settings.LastFmApiKey = apiKey.Trim();
+        if (apiSecret.Length > 0) Settings.LastFmProtectedApiSecret = SourceConfig.Protect(apiSecret.Trim());
+        Settings.LastFmUsername = username.Trim();
+        if (sessionKey.Length > 0) Settings.LastFmProtectedSessionKey = SourceConfig.Protect(sessionKey.Trim());
+        Settings.Save();
+        LastFmPendingCount = LastFm.PendingCount;
+    }
+
+    public async Task<(bool Ok, string Message)> SignInLastFmAsync(string apiKey, string apiSecret, string username, string password)
+    {
+        var key = apiKey.Trim();
+        var secret = apiSecret.Length > 0 ? apiSecret.Trim() : SourceConfig.Unprotect(Settings.LastFmProtectedApiSecret);
+        var user = username.Trim();
+        if (key.Length == 0 || secret.Length == 0 || user.Length == 0 || password.Length == 0)
+            return (false, Tr("请填写 API Key、API Secret、用户名和密码", "Fill in API key, API secret, username and password"));
+        try
+        {
+            var client = new LastFmClient();
+            var (sk, resolvedUser) = await client.AuthenticateAsync(key, secret, user, password);
+            SaveLastFmSettings(Settings.LastFmEnabled, Settings.LastFmNowPlaying, key, secret, resolvedUser, sk);
+            return (true, Tr($"已登录 Last.fm：{resolvedUser}", $"Signed in to Last.fm: {resolvedUser}"));
+        }
+        catch (Exception e)
+        {
+            ErrorLog.Write("lastfm", e.Message, e);
+            return (false, Tr($"登录失败：{e.Message}", $"Sign-in failed: {e.Message}"));
+        }
+    }
+
+    public void SignOutLastFm()
+    {
+        Settings.LastFmEnabled = false;
+        Settings.LastFmProtectedSessionKey = "";
+        Settings.LastFmProtectedApiSecret = "";
+        Settings.LastFmUsername = "";
+        Settings.Save();
+        LastFmStats = null;
+        LastFmStatus = Tr("已退出 Last.fm 登录", "Signed out of Last.fm");
+    }
+
+    public async Task<LastFmFlushResult> FlushLastFmAsync()
+    {
+        var res = await LastFm.FlushAsync(LastFmConfig());
+        LastFmPendingCount = res.Remaining;
+        LastFmStatus = res.Error is { Length: > 0 } err
+            ? Tr($"补发失败：{err}", $"Flush failed: {err}")
+            : Tr($"已补发 {res.Submitted} 条，待发 {res.Remaining} 条", $"Submitted {res.Submitted}, {res.Remaining} pending");
+        return res;
+    }
+
+    public async Task RefreshLastFmStatsAsync()
+    {
+        var cfg = LastFmConfig();
+        if (!cfg.HasReadCredentials)
+        {
+            LastFmStatus = Tr("请先在设置中填写 Last.fm API Key 和用户名", "Configure Last.fm API key and username in Settings first");
+            return;
+        }
+        LastFmBusy = true;
+        LastFmStatus = Tr("正在从 Last.fm 读取统计…", "Loading stats from Last.fm…");
+        try
+        {
+            var client = new LastFmClient();
+            var data = await client.FetchStatsAsync(cfg.ApiKey, cfg.Username, LastFmPeriod, 10);
+            LastFmStats = LastFmStatsView.From(data);
+            LastFmStatus = Tr($"已更新：{data.User}（总计 {data.TotalScrobbles:N0} 次）", $"Updated: {data.User} ({data.TotalScrobbles:N0} scrobbles)");
+        }
+        catch (Exception e)
+        {
+            ErrorLog.Write("lastfm", e.Message, e);
+            LastFmStatus = Tr($"读取失败：{e.Message}", $"Load failed: {e.Message}");
+        }
+        finally
+        {
+            LastFmBusy = false;
+            LastFmPendingCount = LastFm.PendingCount;
+        }
+    }
+
     public void Dispose()
     {
         _disposed = true;
@@ -1022,20 +1162,88 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 }
 
-public sealed record StatsView(string Week, string Total, IReadOnlyList<StatRow> Artists, IReadOnlyList<StatRow> Songs, IReadOnlyList<StatRow> Albums)
+public sealed record StatsView(
+    StatsRange Range,
+    string PeriodLabel,
+    string PeriodSummary,
+    string DetailSummary,
+    string Week,
+    string Total,
+    IReadOnlyList<StatRow> Artists,
+    IReadOnlyList<StatRow> Songs,
+    IReadOnlyList<StatRow> Albums,
+    IReadOnlyList<StatRow> Genres)
 {
-    public static StatsView Build(LibraryDb db)
+    public static string RangeLabel(StatsRange r) => r switch
     {
-        var month = DateTimeOffset.Now.AddDays(-30);
-        static string Text((int Plays, long Ms) t) => Tr($"{t.Plays} 次，{t.Ms / 3_600_000.0:0.0} 小时", $"{Lang.Many(t.Plays, "play")}, {t.Ms / 3_600_000.0:0.0} h");
-        IReadOnlyList<StatRow> Top(string column)
+        StatsRange.Days7 => Tr("7 天", "7 days"),
+        StatsRange.Days30 => Tr("30 天", "30 days"),
+        StatsRange.Days90 => Tr("90 天", "90 days"),
+        StatsRange.ThisYear => Tr("今年", "This year"),
+        _ => Tr("全部时间", "All time"),
+    };
+
+    public static StatsView Build(LibraryDb db, StatsRange range = StatsRange.Days30)
+    {
+        var tracks = db.AllTracks();
+        var history = db.AllHistory();
+        var snap = LocalStats.Summarize(tracks, history, range);
+        var weekSnap = LocalStats.Summarize(tracks, history, StatsRange.Days7);
+        static string Text(int plays, long ms) => Tr($"{plays} 次，{ms / 3_600_000.0:0.0} 小时", $"{Lang.Many(plays, "play")}, {ms / 3_600_000.0:0.0} h");
+        static IReadOnlyList<StatRow> Rows(IReadOnlyList<PlayStat> list)
         {
-            var list = db.TopPlayed(column, month, 8);
             var max = Math.Max(1, list.Count > 0 ? list[0].Plays : 1);
             return [.. list.Select(s => new StatRow(s.Label, Tr($"{s.Plays} 次", $"{Lang.Many(s.Plays, "play")}"), s.Plays / (double)max))];
         }
-        return new StatsView(Text(db.Totals(DateTimeOffset.Now.AddDays(-7))), Text(db.Totals(DateTimeOffset.UnixEpoch)),
-            Top("artist"), Top("title"), Top("album"));
+        var detail = Tr(
+            $"{snap.UniqueTracks} 首歌曲 · {snap.UniqueArtists} 位艺术家 · {snap.ActiveDays} 个听歌日",
+            $"{Lang.Many(snap.UniqueTracks, "song")} · {Lang.Many(snap.UniqueArtists, "artist")} · {Lang.Many(snap.ActiveDays, "active day")}");
+        return new StatsView(
+            range,
+            RangeLabel(range),
+            Text(snap.PeriodPlays, snap.PeriodMs),
+            detail,
+            Text(weekSnap.PeriodPlays, weekSnap.PeriodMs),
+            Text(snap.AllTimePlays, snap.AllTimeMs),
+            Rows(snap.TopArtists),
+            Rows(snap.TopSongs),
+            Rows(snap.TopAlbums),
+            Rows(snap.TopGenres));
+    }
+}
+
+public sealed record LastFmStatsView(
+    string User,
+    string TotalText,
+    IReadOnlyList<StatRow> Artists,
+    IReadOnlyList<StatRow> Tracks,
+    IReadOnlyList<StatRow> Albums,
+    IReadOnlyList<StatRow> Recent)
+{
+    public static LastFmStatsView From(LastFmStats s)
+    {
+        static IReadOnlyList<StatRow> Rows(IReadOnlyList<PlayStat> list)
+        {
+            var max = Math.Max(1, list.Count > 0 ? list[0].Plays : 1);
+            return [.. list.Select(p => new StatRow(p.Label, Tr($"{p.Plays} 次", $"{Lang.Many(p.Plays, "play")}"), p.Plays / (double)max))];
+        }
+        var recent = s.RecentTracks.Select(r =>
+        {
+            var label = r.Artist.Length > 0 ? $"{r.Artist} - {r.Track}" : r.Track;
+            var val = r.NowPlaying
+                ? Tr("正在播放", "Now")
+                : r.PlayedAtSec > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds(r.PlayedAtSec).ToLocalTime().ToString("MM-dd HH:mm")
+                    : "";
+            return new StatRow(label, val, r.NowPlaying ? 1.0 : 0.35);
+        }).ToList();
+        return new LastFmStatsView(
+            s.User,
+            Tr($"{s.TotalScrobbles:N0} 次记录", $"{s.TotalScrobbles:N0} scrobbles"),
+            Rows(s.TopArtists),
+            Rows(s.TopTracks),
+            Rows(s.TopAlbums),
+            recent);
     }
 }
 

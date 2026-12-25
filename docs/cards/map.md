@@ -20,6 +20,8 @@ verified: e85faa1
 | 投送（DLNA / Chromecast） | `WC/Cast/`、`WA/Dialogs/CastDialog.*` | `AC/cast/`、`AA/skins/EditPages.kt` |
 | WebDAV 跨设备同步 | `WC/Sources/WebDavSync.cs` | `AC/sources/WebDavSync.kt` |
 | 听歌年报 | `WC/Library/YearReport.cs`、`WA/Services/YearReportRenderer.cs` | `AC/library/YearReport.kt`、`AA/ui/YearReportRenderer.kt` |
+| 本地听歌统计 | `WC/Library/LocalStats.cs` | `AC/library/LocalStats.kt` |
+| Last.fm 听歌记录与统计 | `WC/Sources/LastFm.cs` | `AC/sources/LastFm.kt`、`AA/skins/EditPages.kt` |
 | 迷你模式 / 画中画 | `WA/Views/MiniPlayerWindow.*` | `AA/App.kt`（PiP） |
 | 可视化取样 `AudioTap` | `WC/Audio/PlaybackEngine.cs` 末尾 | `AC/audio/Dsp.kt` 末尾 |
 | 响度测量 | `WC/Audio/Loudness.cs` | `AC/audio/Loudness.kt` |

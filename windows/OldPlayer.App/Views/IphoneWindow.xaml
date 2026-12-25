@@ -244,17 +244,45 @@
                     </DockPanel>
                     <!-- statistics as a grouped table on linen -->
                     <ScrollViewer x:Name="StatsSheet" Background="{x:Static c:Textures.Linen}" Visibility="{Binding ShowsStats, Converter={StaticResource ShowIf}}" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="12" DataContext="{Binding Stats}">
+                        <StackPanel Margin="12">
                             <StackPanel.Resources>
                                 <DataTemplate x:Key="Stat"><Border BorderBrush="#DDDFE2" BorderThickness="0,0,0,1" Padding="12,9"><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Value}" Foreground="#3F5C8A" FontSize="13.5" Margin="8,0,0,0"/><TextBlock Text="{Binding Label}" FontWeight="Bold" FontSize="14.5" Foreground="Black" TextTrimming="CharacterEllipsis"/></DockPanel></Border></DataTemplate>
                                 <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="#F9FAFB"/><Setter Property="BorderBrush" Value="#80000000"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="9"/><Setter Property="Margin" Value="0,6,0,14"/></Style>
                                 <Style x:Key="CardTitle" TargetType="TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="14.5"/><Setter Property="Margin" Value="8,0"/><Setter Property="Effect" Value="{StaticResource Engraved}"/></Style>
                             </StackPanel.Resources>
-                            <TextBlock Text="{c:Tr '听歌时间', 'Listening time'}" Style="{StaticResource CardTitle}"/>
-                            <Border Style="{StaticResource Card}" Padding="12,9"><StackPanel TextElement.Foreground="Black" TextElement.FontSize="14"><TextBlock><Run Text="{c:Tr '最近 7 天：', 'Last 7 days: '}" FontWeight="Bold"/><Run Text="{Binding Week, Mode=OneWay}"/></TextBlock><TextBlock Margin="0,6,0,0"><Run Text="{c:Tr '总计：', 'In total: '}" FontWeight="Bold"/><Run Text="{Binding Total, Mode=OneWay}"/></TextBlock></StackPanel></Border>
-                            <TextBlock Text="{c:Tr '30 天内的艺术家', 'Artists of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Artists.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource Stat}"/></Border>
-                            <TextBlock Text="{c:Tr '30 天内的歌曲', 'Songs of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Songs.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource Stat}"/></Border>
-                            <TextBlock Text="{c:Tr '30 天内的专辑', 'Albums of the last 30 days'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Albums.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource Stat}"/></Border>
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button Style="{StaticResource BarButton}" Content="{c:Tr '本地', 'Local'}" Click="OnStatsLocal" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource BarButton}" Content="Last.fm" Click="OnStatsLastFm" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource BarButton}" Content="{c:Tr '年报', 'Year'}" Click="OnYearReport" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource BarButton}" Content="{c:Tr '设置', 'Settings'}" Click="OnLastFmSettings" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <StackPanel Visibility="{Binding IsLocalStatsMode, Converter={StaticResource ShowIf}}" DataContext="{Binding Stats}">
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Style="{StaticResource BarButton}" Content="{c:Tr '7天', '7d'}" Tag="Days7" Click="OnLocalRange" Margin="0,0,4,4"/>
+                                    <Button Style="{StaticResource BarButton}" Content="{c:Tr '30天', '30d'}" Tag="Days30" Click="OnLocalRange" Margin="0,0,4,4"/>
+                                    <Button Style="{StaticResource BarButton}" Content="{c:Tr '90天', '90d'}" Tag="Days90" Click="OnLocalRange" Margin="0,0,4,4"/>
+                                    <Button Style="{StaticResource BarButton}" Content="{c:Tr '今年', 'Year'}" Tag="ThisYear" Click="OnLocalRange" Margin="0,0,4,4"/>
+                                    <Button Style="{StaticResource BarButton}" Content="{c:Tr '全部', 'All'}" Tag="All" Click="OnLocalRange" Margin="0,0,0,4"/>
+                                </WrapPanel>
+                                <TextBlock Text="{c:Tr '听歌时间', 'Listening time'}" Style="{StaticResource CardTitle}"/>
+                                <Border Style="{StaticResource Card}" Padding="12,9"><StackPanel TextElement.Foreground="Black" TextElement.FontSize="14"><TextBlock><Run Text="{Binding PeriodLabel, Mode=OneWay}" FontWeight="Bold"/><Run Text="："/><Run Text="{Binding PeriodSummary, Mode=OneWay}"/></TextBlock><TextBlock Margin="0,4,0,0" Foreground="#5A6370" FontSize="12.5" Text="{Binding DetailSummary, Mode=OneWay}"/><TextBlock Margin="0,6,0,0"><Run Text="{c:Tr '总计：', 'In total: '}" FontWeight="Bold"/><Run Text="{Binding Total, Mode=OneWay}"/></TextBlock></StackPanel></Border>
+                                <TextBlock Text="{c:Tr '艺术家', 'Artists'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Artists.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                <TextBlock Text="{c:Tr '歌曲', 'Songs'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Songs.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                <TextBlock Text="{c:Tr '专辑', 'Albums'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Albums.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                <TextBlock Text="{c:Tr '流派', 'Genres'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Genres.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Genres}" ItemTemplate="{StaticResource Stat}"/></Border>
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsLastFmStatsMode, Converter={StaticResource ShowIf}}">
+                                <TextBlock Text="{Binding LastFmStatus}" Foreground="White" Margin="4,0,4,8" TextWrapping="Wrap" Effect="{StaticResource Engraved}"/>
+                                <StackPanel Visibility="{Binding LastFmStats, Converter={StaticResource ShowIf}}">
+                                    <StackPanel DataContext="{Binding LastFmStats}">
+                                        <TextBlock Text="Last.fm" Style="{StaticResource CardTitle}"/>
+                                        <Border Style="{StaticResource Card}" Padding="12,9"><TextBlock Foreground="Black" FontSize="14"><Run Text="{Binding User, Mode=OneWay}" FontWeight="Bold"/><Run Text=" · "/><Run Text="{Binding TotalText, Mode=OneWay}"/></TextBlock></Border>
+                                        <TextBlock Text="{c:Tr '最近听过', 'Recent'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Recent.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Recent}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                        <TextBlock Text="{c:Tr '艺术家', 'Artists'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Artists.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                        <TextBlock Text="{c:Tr '歌曲', 'Tracks'}" Style="{StaticResource CardTitle}"/><Border Style="{StaticResource Card}" Visibility="{Binding Tracks.Count, Converter={StaticResource ShowIf}}"><ItemsControl ItemsSource="{Binding Tracks}" ItemTemplate="{StaticResource Stat}"/></Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                     <!-- more -->

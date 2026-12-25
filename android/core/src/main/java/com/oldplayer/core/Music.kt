@@ -45,6 +45,7 @@ class Music private constructor(val context: Context) {
     val changes = MutableStateFlow(0)
 
     val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, AndroidOutput.factory(context))
+    val lastFm = com.oldplayer.core.sources.LastFmScrobbler(File(context.filesDir, "lastfm-queue.json"))
     private val focus = FocusKeeper(context, player)
     private val restored = CompletableDeferred<Unit>()
     val plugins: PluginBook
@@ -64,8 +65,21 @@ class Music private constructor(val context: Context) {
         // Last of what scripts can ask for, because they start running here.
         plugins = PluginBook(File(context.filesDir, "plugins"), context.assets.open("plugin-api.js").use { it.readBytes().decodeToString() },
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "", Host())
-        player.onStarted = plugins::trackStarted
-        player.onPlayed = { t, startedAt, ms -> plugins.played(t, startedAt, ms); scope.launch { reload() } }
+        player.onStarted = { t ->
+            plugins.trackStarted(t)
+            val cfg = lastFmConfig()
+            if (cfg.hasWriteCredentials && cfg.nowPlaying) scope.launch(Dispatchers.IO) { lastFm.onTrackStarted(cfg, t) }
+        }
+        player.onPlayed = { t, startedAt, ms ->
+            plugins.played(t, startedAt, ms)
+            val cfg = lastFmConfig()
+            if (cfg.enabled) scope.launch(Dispatchers.IO) {
+                val res = lastFm.enqueueAndFlush(cfg, t, startedAt)
+                if (!res.error.isNullOrEmpty()) message(t("Last.fm 提交失败：${res.error}", "Last.fm submit failed: ${res.error}"))
+                changes.update { it + 1 }
+            }
+            scope.launch { reload() }
+        }
         scope.launch { player.state.collect { plugins.stateChanged(it == PlaybackState.Playing) } }
         scope.launch(Dispatchers.IO) { tags.recover(); sources.trimCache() }
         scope.launch(Dispatchers.IO) {
@@ -130,6 +144,57 @@ class Music private constructor(val context: Context) {
         settings.lastSyncAt = System.currentTimeMillis()
         scope.launch { reload() }
         return r
+    }
+
+    fun lastFmConfig(): com.oldplayer.core.sources.LastFmConfig = com.oldplayer.core.sources.LastFmConfig(
+        enabled = settings.lastFmEnabled,
+        nowPlaying = settings.lastFmNowPlaying,
+        apiKey = settings.lastFmApiKey.trim(),
+        apiSecret = if (settings.lastFmApiSecret.isNotEmpty()) Secrets.show(settings.lastFmApiSecret) else "",
+        username = settings.lastFmUsername.trim(),
+        sessionKey = if (settings.lastFmSessionKey.isNotEmpty()) Secrets.show(settings.lastFmSessionKey) else "",
+    )
+
+    fun saveLastFm(enabled: Boolean, nowPlaying: Boolean, apiKey: String, apiSecret: String, username: String, sessionKey: String) {
+        settings.lastFmEnabled = enabled
+        settings.lastFmNowPlaying = nowPlaying
+        settings.lastFmApiKey = apiKey.trim()
+        if (apiSecret.isNotEmpty()) settings.lastFmApiSecret = Secrets.hide(apiSecret.trim())
+        settings.lastFmUsername = username.trim()
+        if (sessionKey.isNotEmpty()) settings.lastFmSessionKey = Secrets.hide(sessionKey.trim())
+        changes.update { it + 1 }
+    }
+
+    fun signInLastFm(apiKey: String, apiSecret: String, username: String, password: String): Pair<String, String> {
+        val key = apiKey.trim()
+        val secret = apiSecret.trim().ifEmpty { if (settings.lastFmApiSecret.isNotEmpty()) Secrets.show(settings.lastFmApiSecret) else "" }
+        val user = username.trim()
+        require(key.isNotEmpty() && secret.isNotEmpty() && user.isNotEmpty() && password.isNotEmpty()) {
+            t("请填写 API Key、API Secret、用户名和密码", "Fill in API key, API secret, username and password")
+        }
+        val (sk, resolvedUser) = com.oldplayer.core.sources.LastFmClient().authenticate(key, secret, user, password)
+        saveLastFm(settings.lastFmEnabled, settings.lastFmNowPlaying, key, secret, resolvedUser, sk)
+        return sk to resolvedUser
+    }
+
+    fun signOutLastFm() {
+        settings.lastFmEnabled = false
+        settings.lastFmApiSecret = ""
+        settings.lastFmSessionKey = ""
+        settings.lastFmUsername = ""
+        changes.update { it + 1 }
+    }
+
+    fun flushLastFm(): com.oldplayer.core.sources.LastFmFlushResult {
+        val res = lastFm.flush(lastFmConfig())
+        changes.update { it + 1 }
+        return res
+    }
+
+    fun fetchLastFmStats(period: String): com.oldplayer.core.sources.LastFmStats {
+        val cfg = lastFmConfig()
+        require(cfg.hasReadCredentials) { t("请先填写 Last.fm API Key 和用户名", "Configure Last.fm API key and username first") }
+        return com.oldplayer.core.sources.LastFmClient().fetchStats(cfg.apiKey, cfg.username, period, 10)
     }
 
     fun message(text: String) { _messages.tryEmit(text) }

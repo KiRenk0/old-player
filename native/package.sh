@@ -16,6 +16,7 @@ for what in "$@"; do case $what in
     dotnet publish "$OP_ROOT/windows/OldPlayer.App" -c Release -r win-x64 --self-contained -m:1 -nodeReuse:false \
       -p:Version=$VERSION -p:DebugType=none -p:SatelliteResourceLanguages=en -o "$out" -v q
     cp "$OP_ROOT/shared/licences.txt" "$out/licences.txt"
+    cp "$OP_ROOT/LICENSE" "$out/LICENSE"
     [ ! -e "$out/data" ] || { echo "personal data in the package"; exit 1; }
     rm -f "$OP_ROOT/dist/$name.zip"
     python - "$out" "$OP_ROOT/dist/$name.zip" <<'P'

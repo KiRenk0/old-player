@@ -158,4 +158,25 @@ public partial class LibraryPane
         else Model.Library.DeletePlaylist(list.PlaylistId);
         Model.Reload();
     }
+
+    // ---- statistics ----------------------------------------------------------------------------
+
+    private void OnStatsLocal(object sender, RoutedEventArgs e) => Model.SetStatsMode("local");
+    private void OnStatsLastFm(object sender, RoutedEventArgs e) => Model.SetStatsMode("lastfm");
+    private void OnYearReport(object sender, RoutedEventArgs e) => new YearReportDialog(Model) { Owner = Window.GetWindow(this) }.ShowDialog();
+    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new SettingsDialog { Owner = Window.GetWindow(this), StartPage = 8 }.ShowDialog();
+
+    private void OnLocalRange(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<StatsRange>(tag, out var range))
+            Model.SetLocalStatsRange(range);
+    }
+
+    private void OnLastFmPeriod(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string period }) Model.SetLastFmPeriod(period);
+    }
+
+    private async void OnLastFmRefresh(object sender, RoutedEventArgs e) => await Model.RefreshLastFmStatsAsync();
+    private async void OnLastFmFlushFromStats(object sender, RoutedEventArgs e) => await Model.FlushLastFmAsync();
 }

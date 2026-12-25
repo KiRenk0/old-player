@@ -1,6 +1,6 @@
 # Old Player
 
-[English](README.en.md) | **中文**
+[English](README.en.md) | **中文** [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写。
 
@@ -20,7 +20,7 @@
 - **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
 - **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词，逐字高亮；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
-- **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、听歌统计。
+- **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、多时间范围本地听歌统计与 **Last.fm 听歌记录及统计**（默认关闭）、1080×1920 听歌年报。
 - **插件**：用一个 JSON 文件加上可选的 JavaScript，增加可视化效果、均衡器预设、歌词来源、歌曲菜单命令和听歌记录。同一个插件两端通用，见[编写插件](docs/plugins.md)。
 - **中文和英文界面**。
 
@@ -65,5 +65,9 @@ native/release.sh 说明.md             # 发布到 GitHub Releases
 测试：`dotnet test windows/OldPlayer.Tests`，以及在 `android/` 下运行 `gradle :core:testDebugUnitTest`。
 
 APK 的签名密钥在 `F:\oldplayer-tools\signing`，不入库。丢失后就无法给已安装的应用升级，只能卸载重装。
+
+## 许可证
+
+本项目使用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（SPDX: `LicenseRef-MITNC-1.0`）：这是一种保留源码的 MIT 衍生许可证（非 OSI 开源许可证），允许除 Anthropic / Claude 及其关联方外的所有人自由使用、修改与分发。
 
 第三方软件的许可见 [shared/licences.txt](shared/licences.txt)。

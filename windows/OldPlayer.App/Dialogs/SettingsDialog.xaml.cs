@@ -246,6 +246,7 @@ public partial class SettingsDialog
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
         LoadHotkeys();
+        LoadLastFm();
     }
 
     private void OnLyrics(object sender, RoutedEventArgs e)
@@ -604,5 +605,84 @@ public partial class SettingsDialog
             : App.HotkeyConflicts.Count == 0
                 ? Tr("全部全局快捷键已生效。", "All global hotkeys are active.")
                 : Tr("以下快捷键未能注册：\n", "These hotkeys could not be registered:\n") + string.Join('\n', App.HotkeyConflicts);
+    }
+
+    // ---- Last.fm -------------------------------------------------------------------------------
+
+    private void LoadLastFm()
+    {
+        LastFmOn.IsChecked = Settings.LastFmEnabled;
+        LastFmNow.IsChecked = Settings.LastFmNowPlaying;
+        LastFmKeyBox.Text = Settings.LastFmApiKey;
+        LastFmUserBox.Text = Settings.LastFmUsername;
+        LastFmSecretBox.Clear();
+        LastFmPassBox.Clear();
+        LastFmSessionBox.Clear();
+        UpdateLastFmInfo();
+    }
+
+    private void UpdateLastFmInfo()
+    {
+        var hasSecret = Settings.LastFmProtectedApiSecret.Length > 0;
+        var hasSession = Settings.LastFmProtectedSessionKey.Length > 0;
+        LastFmPendingText.Text = Tr(
+            $"待补发记录：{_model.LastFm.PendingCount} 条 · API Secret：{(hasSecret ? "已保存" : "未设置")} · Session Key：{(hasSession ? "已保存" : "未设置")}",
+            $"Queued scrobbles: {_model.LastFm.PendingCount} · API Secret: {(hasSecret ? "saved" : "not set")} · Session Key: {(hasSession ? "saved" : "not set")}");
+    }
+
+    private void OnLastFmSave(object sender, RoutedEventArgs e)
+    {
+        _model.SaveLastFmSettings(
+            LastFmOn.IsChecked == true,
+            LastFmNow.IsChecked == true,
+            LastFmKeyBox.Text,
+            LastFmSecretBox.Password,
+            LastFmUserBox.Text,
+            LastFmSessionBox.Password);
+        LastFmSecretBox.Clear();
+        LastFmSessionBox.Clear();
+        UpdateLastFmInfo();
+        LastFmSettingsStatus.Text = Tr("Last.fm 设置已保存。", "Last.fm settings saved.");
+    }
+
+    private async void OnLastFmSignIn(object sender, RoutedEventArgs e)
+    {
+        LastFmSignInBtn.IsEnabled = false;
+        LastFmSettingsStatus.Text = Tr("正在登录 Last.fm…", "Signing in to Last.fm…");
+        try
+        {
+            var (ok, msg) = await _model.SignInLastFmAsync(LastFmKeyBox.Text, LastFmSecretBox.Password, LastFmUserBox.Text, LastFmPassBox.Password);
+            LastFmSettingsStatus.Text = msg;
+            if (ok)
+            {
+                LastFmUserBox.Text = Settings.LastFmUsername;
+                LastFmSecretBox.Clear();
+                LastFmPassBox.Clear();
+                LastFmSessionBox.Clear();
+            }
+            UpdateLastFmInfo();
+        }
+        finally { LastFmSignInBtn.IsEnabled = true; }
+    }
+
+    private async void OnLastFmFlush(object sender, RoutedEventArgs e)
+    {
+        LastFmFlushBtn.IsEnabled = false;
+        try
+        {
+            var res = await _model.FlushLastFmAsync();
+            LastFmSettingsStatus.Text = res.Error is { Length: > 0 } err
+                ? Tr($"补发失败：{err}", $"Flush failed: {err}")
+                : Tr($"已补发 {res.Submitted} 条，待发 {res.Remaining} 条。", $"Submitted {res.Submitted}, {res.Remaining} pending.");
+            UpdateLastFmInfo();
+        }
+        finally { LastFmFlushBtn.IsEnabled = true; }
+    }
+
+    private void OnLastFmSignOut(object sender, RoutedEventArgs e)
+    {
+        _model.SignOutLastFm();
+        LoadLastFm();
+        LastFmSettingsStatus.Text = Tr("已退出 Last.fm 登录并清除保存的密钥。", "Signed out of Last.fm and cleared stored credentials.");
     }
 }

@@ -89,6 +89,7 @@ fun SettingsPage() {
             GoRow(t("投送到设备 (DLNA / Chromecast)", "Cast to device (DLNA / Chromecast)")) { ui.windows.add(Window.Cast) }
             GoRow(t("画中画迷你模式", "Picture-in-picture")) { ui.wish(Wish.EnterPip) }
             GoRow(t("WebDAV 跨设备同步…", "WebDAV sync…")) { ui.windows.add(Window.WebDavSync) }
+            GoRow(t("Last.fm 听歌统计与记录…", "Last.fm scrobbling & stats…"), if (s.lastFmEnabled) t("开", "On") else t("关", "Off")) { ui.windows.add(Window.LastFm) }
             GoRow(t("新建智能播放列表…", "New smart playlist…")) { ui.windows.add(Window.SmartPlaylistEdit(null)) }
             GoRow(t("导入 M3U 播放列表…", "Import M3U playlist…")) { ui.wish(Wish.ImportM3u) }
             GoRow(t("查找重复歌曲…", "Find duplicate songs…")) { ui.windows.add(Window.Duplicates) }

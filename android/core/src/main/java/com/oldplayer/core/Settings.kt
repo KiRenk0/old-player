@@ -63,6 +63,13 @@ class Settings(context: Context) {
     var onlineLyrics by flag(false)
     /** Sends album and artist names to MusicBrainz / Cover Art Archive, so it stays off until asked for. */
     var onlineCovers by flag(false)
+    /** Sends played song metadata to ws.audioscrobbler.com, so it stays off until asked for. */
+    var lastFmEnabled by flag(false)
+    var lastFmNowPlaying by flag(true)
+    var lastFmApiKey by text("")
+    var lastFmApiSecret by text("")
+    var lastFmUsername by text("")
+    var lastFmSessionKey by text("")
     var lyricOffsetMs by number(0)
     var floatingLyrics by flag(false)
     /** Touches go through to what is behind. */

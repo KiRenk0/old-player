@@ -168,12 +168,12 @@
                 </ListView>
 
                 <ScrollViewer Visibility="{Binding ShowsStats, Converter={StaticResource ShowIf}}" VerticalScrollBarVisibility="Auto" Padding="18">
-                    <StackPanel DataContext="{Binding Stats}">
+                    <StackPanel>
                         <StackPanel.Resources>
                             <DataTemplate x:Key="StatRow">
                                 <DockPanel Margin="0,3">
                                     <TextBlock Text="{Binding Label}" Width="210" Style="{StaticResource Cell}"/>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" Width="64" TextAlignment="Right" Style="{StaticResource DimCell}"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" Width="86" TextAlignment="Right" Style="{StaticResource DimCell}"/>
                                     <Grid x:Name="Room">
                                         <Border Height="13" CornerRadius="2" HorizontalAlignment="Left" Background="{DynamicResource Seek.Fill}">
                                             <Border.Width><MultiBinding Converter="{StaticResource Share}"><Binding Path="Share"/><Binding Path="ActualWidth" ElementName="Room"/></MultiBinding></Border.Width>
@@ -182,14 +182,64 @@
                                 </DockPanel>
                             </DataTemplate>
                         </StackPanel.Resources>
-                        <TextBlock><Run Text="{c:Tr '最近 7 天：', 'Last 7 days: '}"/><Run Text="{Binding Week, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-                        <TextBlock Margin="0,4,0,0"><Run Text="{c:Tr '总计：', 'In total: '}"/><Run Text="{Binding Total, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-                        <TextBlock Text="{c:Tr '30 天内听得最多的艺术家', 'Most played artists, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
-                        <ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource StatRow}"/>
-                        <TextBlock Text="{c:Tr '30 天内听得最多的歌曲', 'Most played songs, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
-                        <ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource StatRow}"/>
-                        <TextBlock Text="{c:Tr '30 天内听得最多的专辑', 'Most played albums, last 30 days'}" FontSize="15" Margin="0,20,0,6"/>
-                        <ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource StatRow}"/>
+                        <DockPanel Margin="0,0,0,12">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '听歌年报…', 'Year in Music…'}" Click="OnYearReport" Margin="0,0,6,0"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr 'Last.fm 设置…', 'Last.fm settings…'}" Click="OnLastFmSettings"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '本地统计', 'Local stats'}" Click="OnStatsLocal" Margin="0,0,6,0"/>
+                                <Button Style="{StaticResource GlossButton}" Content="Last.fm" Click="OnStatsLastFm"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <StackPanel Visibility="{Binding IsLocalStatsMode, Converter={StaticResource ShowIf}}" DataContext="{Binding Stats}">
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '7 天', '7d'}" Tag="Days7" Click="OnLocalRange" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '30 天', '30d'}" Tag="Days30" Click="OnLocalRange" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '90 天', '90d'}" Tag="Days90" Click="OnLocalRange" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '今年', 'Year'}" Tag="ThisYear" Click="OnLocalRange" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '全部', 'All'}" Tag="All" Click="OnLocalRange" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock><Run Text="{Binding PeriodLabel, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="："/><Run Text="{Binding PeriodSummary, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                            <TextBlock Margin="0,4,0,0" Style="{StaticResource DimCell}" Text="{Binding DetailSummary, Mode=OneWay}"/>
+                            <TextBlock Margin="0,4,0,0"><Run Text="{c:Tr '总计：', 'All time: '}"/><Run Text="{Binding Total, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                            <TextBlock Text="{c:Tr '听得最多的艺术家', 'Top artists'}" FontSize="15" Margin="0,18,0,6"/>
+                            <ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource StatRow}"/>
+                            <TextBlock Text="{c:Tr '听得最多的歌曲', 'Top songs'}" FontSize="15" Margin="0,18,0,6"/>
+                            <ItemsControl ItemsSource="{Binding Songs}" ItemTemplate="{StaticResource StatRow}"/>
+                            <TextBlock Text="{c:Tr '听得最多的专辑', 'Top albums'}" FontSize="15" Margin="0,18,0,6"/>
+                            <ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource StatRow}"/>
+                            <TextBlock Text="{c:Tr '听得最多的流派', 'Top genres'}" FontSize="15" Margin="0,18,0,6"/>
+                            <ItemsControl ItemsSource="{Binding Genres}" ItemTemplate="{StaticResource StatRow}"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsLastFmStatsMode, Converter={StaticResource ShowIf}}">
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '7 天', '7d'}" Tag="7day" Click="OnLastFmPeriod" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '1 个月', '1m'}" Tag="1month" Click="OnLastFmPeriod" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '3 个月', '3m'}" Tag="3month" Click="OnLastFmPeriod" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '6 个月', '6m'}" Tag="6month" Click="OnLastFmPeriod" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '12 个月', '12m'}" Tag="12month" Click="OnLastFmPeriod" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '全部', 'All'}" Tag="overall" Click="OnLastFmPeriod" Margin="0,0,10,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '刷新', 'Refresh'}" Click="OnLastFmRefresh" Margin="0,0,6,4"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '补发队列', 'Flush queue'}" Click="OnLastFmFlushFromStats" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding LastFmStatus}" Style="{StaticResource DimCell}" Margin="0,0,0,8"/>
+                            <StackPanel Visibility="{Binding LastFmStats, Converter={StaticResource ShowIf}}">
+                                <StackPanel DataContext="{Binding LastFmStats}">
+                                    <TextBlock><Run Text="{Binding User, Mode=OneWay}" FontWeight="SemiBold"/><Run Text=" · "/><Run Text="{Binding TotalText, Mode=OneWay}"/></TextBlock>
+                                    <TextBlock Text="{c:Tr '最近听过', 'Recent tracks'}" FontSize="15" Margin="0,16,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding Recent}" ItemTemplate="{StaticResource StatRow}"/>
+                                    <TextBlock Text="{c:Tr '最常听的艺术家', 'Top artists'}" FontSize="15" Margin="0,16,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding Artists}" ItemTemplate="{StaticResource StatRow}"/>
+                                    <TextBlock Text="{c:Tr '最常听的歌曲', 'Top tracks'}" FontSize="15" Margin="0,16,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding Tracks}" ItemTemplate="{StaticResource StatRow}"/>
+                                    <TextBlock Text="{c:Tr '最常听的专辑', 'Top albums'}" FontSize="15" Margin="0,16,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding Albums}" ItemTemplate="{StaticResource StatRow}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
