@@ -10,10 +10,12 @@ using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
 using PixelFormat = OpenTK.Graphics.OpenGL4.PixelFormat;
 
-// VizShots <shared folder> <ffmpeg folder> <song> <start seconds> <output folder> [preset id ...]
+// VizShots <shared folder> <ffmpeg folder> <song> <start seconds> <output folder> [--low] [preset id ...]
 FFmpegDecoder.Initialize(args[1]);
 var book = VizBook.Load(File.ReadAllText(Path.Combine(args[0], "viz-presets.json")));
-var wanted = book.Presets.Where(p => args.Length <= 5 || args[5..].Contains(p.Id)).ToList();
+var lowRes = args.Length > 5 && args[5..].Contains("--low");
+var presetArgs = args.Length > 5 ? args[5..].Where(a => a != "--low").ToArray() : [];
+var wanted = book.Presets.Where(p => presetArgs.Length == 0 || presetArgs.Contains(p.Id)).ToList();
 var output = args[4];
 Directory.CreateDirectory(output);
 
@@ -54,7 +56,7 @@ foreach (var preset in wanted)
             for (var i = 0; i < l.Length; i++) (l[i], r[i]) = (song[(at + i) * 2], song[(at + i) * 2 + 1]);
             return true;
         }, 48000, preset.BarCount, 1.0 / Fps);
-        renderer.Render(preset, audio, target, W, H, 1.0 / Fps);
+        renderer.Render(preset, audio, target, W, H, 1.0 / Fps, lowRes);
         if (frame / (float)Fps < shots[taken]) continue;
         var pixels = new byte[W * H * 4];
         GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, target);

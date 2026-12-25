@@ -3,7 +3,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using OldPlayer.Core.Library;
+using OldPlayer.Core.Plugins;
 using OldPlayer.Core.Sources;
+using OldPlayer.Core.Visuals;
 
 namespace OldPlayer.Tests;
 
@@ -197,5 +199,28 @@ public sealed class Step5Tests : IDisposable
             http.Close();
             await server;
         }
+    }
+
+    [Fact]
+    public void VizQuality_ScalesLowResAndPreservesHdAndTiny()
+    {
+        Assert.Equal((1920, 1080), VizQuality.RenderSize(1920, 1080, false));
+        Assert.Equal((356, 200), VizQuality.RenderSize(1920, 1080, true));
+        Assert.Equal((298, 200), VizQuality.RenderSize(790, 530, true));
+        Assert.Equal((144, 108), VizQuality.RenderSize(320, 240, true));
+        Assert.Equal((40, 30), VizQuality.RenderSize(40, 30, true));
+    }
+
+    [Fact]
+    public void Wmp9ThemeAndBackupVizLowResRoundTrip()
+    {
+        var manifest = PluginManifest.Parse("""{"api":1,"id":"wmp9-theme","name":"银色主题","version":"1.0","themes":[{"id":"classic","name":"经典银","base":"wmp9","accent":"#2a5eb8"}]}""");
+        Assert.Equal("wmp9", Assert.Single(manifest.Themes).Base);
+
+        using var db = new LibraryDb(":memory:");
+        var json = Backup.ExportJson(db, new BackupSettings(Skin: "wmp9", VizLowRes: true));
+        var parsed = Backup.Parse(json);
+        Assert.Equal("wmp9", parsed.Settings.Skin);
+        Assert.True(parsed.Settings.VizLowRes);
     }
 }

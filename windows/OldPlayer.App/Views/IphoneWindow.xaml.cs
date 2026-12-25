@@ -41,8 +41,7 @@ public partial class IphoneWindow
         };
         Flow.IndexChanged += () => (FlowTitle.Text, FlowArtist.Text) = (Flow.Selected?.Title ?? "", Flow.Selected?.Subtitle ?? "");
         Flow.Opened += TurnSleeve;
-        FlowBack.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        FlowSheet.MouseLeftButtonUp += (_, _) => { if (FlowBack.IsVisible) FlowBack.Visibility = Visibility.Collapsed; };
+        Flow.FlipProgressChanged += p => FlowCaption.Opacity = Math.Clamp(1 - p * 2.2, 0, 1);
         Model.PropertyChanged += OnModel;
         Closed += (_, _) => Model.PropertyChanged -= OnModel;
         SizeChanged += (_, _) => Lay();
@@ -218,26 +217,59 @@ public partial class IphoneWindow
         Flow.Items = albums;
         var index = Model.Current is { } now ? albums.ToList().FindIndex(a => a.Tracks.Any(t => t.Id == now.Id)) : -1;
         if (index >= 0) Flow.JumpTo(index);
-        FlowBack.Visibility = Visibility.Collapsed;
+        Flow.ResetFlipImmediate();
+        FlowCaption.Opacity = 1;
         FlowSheet.Visibility = Visibility.Visible;
     }
 
-    private void OnFlowDone(object sender, RoutedEventArgs e) => FlowSheet.Visibility = Visibility.Collapsed;
+    private void OnFlowDone(object sender, RoutedEventArgs e)
+    {
+        Flow.ResetFlipImmediate();
+        FlowSheet.Visibility = Visibility.Collapsed;
+    }
 
     private void TurnSleeve(GroupItem album)
     {
-        (BackTitle.Text, BackArtist.Text, BackSongs.ItemsSource) = (album.Title, album.Subtitle, album.Tracks);
-        Dispatcher.BeginInvoke(() =>
-        {
-            FlowBack.Visibility = Visibility.Visible;
-            ((ScaleTransform)FlowBack.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase() });
-        });
+        BackCover.Track = album.Cover;
+        BackTitle.Text = album.Title;
+        BackArtist.Text = album.Subtitle;
+        BackSongs.ItemsSource = album.Tracks;
+        BackSongs.SelectedItem = null;
+        if (BackSongs.Items.Count > 0) BackSongs.ScrollIntoView(BackSongs.Items[0]);
+        Dispatcher.BeginInvoke(() => Flow.FlipOpen(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    private void OnBackOpen(object sender, MouseButtonEventArgs e)
+    private void OnBackFlipClose(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d)
+        {
+            for (var p = d; p != null; p = p is Visual ? VisualTreeHelper.GetParent(p) : LogicalTreeHelper.GetParent(p))
+                if (p is ButtonBase) return;
+        }
+        Flow.FlipClose();
+        e.Handled = true;
+    }
+
+    private void OnBackFlipCloseClick(object sender, RoutedEventArgs e) => Flow.FlipClose();
+
+    private void OnBackSongClick(object sender, MouseButtonEventArgs e)
     {
         if (Hit<Track>(e.OriginalSource) is not { } t || BackSongs.ItemsSource is not IReadOnlyList<Track> songs) return;
-        Model.Player.PlayAll(songs, songs.ToList().IndexOf(t));
+        var idx = songs.ToList().IndexOf(t);
+        if (idx >= 0) Model.Player.PlayAll(songs, idx);
+    }
+
+    private void OnBackSongKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || BackSongs.SelectedItem is not Track t || BackSongs.ItemsSource is not IReadOnlyList<Track> songs) return;
+        var idx = songs.ToList().IndexOf(t);
+        if (idx >= 0) Model.Player.PlayAll(songs, idx);
+    }
+
+    private void OnBackSongMenu(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        if (BackSongs.SelectedItem is Track t) SongMenu.Build(this, Model, [t]).IsOpen = true;
     }
 
     private void OnStatsLocal(object sender, RoutedEventArgs e) => Model.SetStatsMode("local");
@@ -254,11 +286,11 @@ public partial class IphoneWindow
     {
         if (e.Key == Key.Escape && FlowSheet.IsVisible)
         {
-            if (FlowBack.IsVisible) FlowBack.Visibility = Visibility.Collapsed; else FlowSheet.Visibility = Visibility.Collapsed;
+            if (Flow.IsFlipped) Flow.FlipClose(); else OnFlowDone(this, new RoutedEventArgs());
             e.Handled = true;
         }
-        else if (FlowSheet.IsVisible && !FlowBack.IsVisible && e.Key is Key.Left or Key.Right && FlowSheet.IsVisible) { Flow.Index += e.Key == Key.Left ? -1 : 1; e.Handled = true; }
-        else if (FlowSheet.IsVisible && e.Key == Key.Enter && Flow.Selected is { } album) { TurnSleeve(album); e.Handled = true; }
+        else if (FlowSheet.IsVisible && !Flow.IsFlippingOrFlipped && e.Key is Key.Left or Key.Right) { Flow.Index += e.Key == Key.Left ? -1 : 1; e.Handled = true; }
+        else if (FlowSheet.IsVisible && !Flow.IsFlippingOrFlipped && e.Key == Key.Enter && Flow.Selected is { } album) { TurnSleeve(album); e.Handled = true; }
         base.OnKeyDown(e);
     }
 
@@ -269,6 +301,17 @@ public partial class IphoneWindow
         switch (what)
         {
             case "flow": OnFlow(this, new RoutedEventArgs()); break;
+            case "flow-back":
+                OnFlow(this, new RoutedEventArgs());
+                if (Flow.Selected is { } a)
+                {
+                    BackCover.Track = a.Cover;
+                    BackTitle.Text = a.Title;
+                    BackArtist.Text = a.Subtitle;
+                    BackSongs.ItemsSource = a.Tracks;
+                    Dispatcher.BeginInvoke(() => Flow.SnapFlipped(), System.Windows.Threading.DispatcherPriority.Loaded);
+                }
+                break;
             case "words": WordsFace.IsChecked = true; break;
             case "viz": VizFace.IsChecked = true; break;
             case "queue": QueueFace.IsChecked = true; break;

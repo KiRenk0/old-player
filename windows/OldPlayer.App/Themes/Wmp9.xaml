@@ -1,0 +1,47 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Windows Media Player 9 Series: brushed silver-steel metallic chrome, XP blue title bar, dark indigo queue, lime accents -->
+    <LinearGradientBrush x:Key="Frame" EndPoint="0,1"><GradientStop Offset="0" Color="#E6ECF5"/><GradientStop Offset="0.06" Color="#C9D3E2"/><GradientStop Offset="0.5" Color="#AEBACD"/><GradientStop Offset="1" Color="#8C9AB1"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Frame.Edge" Color="#42516B"/>
+    <LinearGradientBrush x:Key="Title.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#3C81F3"/><GradientStop Offset="0.14" Color="#1761E5"/><GradientStop Offset="0.55" Color="#0F4FD4"/><GradientStop Offset="1" Color="#0B3FAD"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Tabs.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#F2F6FC"/><GradientStop Offset="0.48" Color="#D4DCE9"/><GradientStop Offset="0.52" Color="#C2CCE0"/><GradientStop Offset="1" Color="#ADB9CD"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Tab.On" EndPoint="0,1"><GradientStop Offset="0" Color="#FFFFFF"/><GradientStop Offset="0.48" Color="#D2E2F8"/><GradientStop Offset="1" Color="#A7C2E8"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Tab.Hover" Color="#60FFFFFF"/>
+    <LinearGradientBrush x:Key="Bar.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#EEF3FA"/><GradientStop Offset="0.07" Color="#D2DBE9"/><GradientStop Offset="0.48" Color="#B6C3D8"/><GradientStop Offset="0.52" Color="#9EADC4"/><GradientStop Offset="1" Color="#7D8FA9"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Pill.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#F7FAFE"/><GradientStop Offset="0.46" Color="#D5DFEE"/><GradientStop Offset="0.52" Color="#BECBE0"/><GradientStop Offset="1" Color="#DAE4F2"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Pill.Edge" Color="#4D5F7D"/>
+    <SolidColorBrush x:Key="Pill.Shine" Color="#B0FFFFFF"/>
+    <SolidColorBrush x:Key="Chrome.Text" Color="#1A2B48"/>
+    <SolidColorBrush x:Key="Chrome.Dim" Color="#4D6080"/>
+    <SolidColorBrush x:Key="Button.Hover" Color="#65FFFFFF"/>
+    <SolidColorBrush x:Key="Pane.Back" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Pane.Alt" Color="#F3F6FB"/>
+    <SolidColorBrush x:Key="Pane.Text" Color="#162238"/>
+    <SolidColorBrush x:Key="Pane.Dim" Color="#5B6D88"/>
+    <SolidColorBrush x:Key="Pane.Line" Color="#C3CFE0"/>
+    <LinearGradientBrush x:Key="Header.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#F9FBFD"/><GradientStop Offset="0.5" Color="#E2E9F3"/><GradientStop Offset="1" Color="#CBD5E4"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Nav.Back" EndPoint="0,1"><GradientStop Offset="0" Color="#ECF1F8"/><GradientStop Offset="1" Color="#CFD9E8"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Side.Back" Color="#121A2B"/>
+    <SolidColorBrush x:Key="Side.Text" Color="#D8E4F8"/>
+    <LinearGradientBrush x:Key="Row.Hover" EndPoint="0,1"><GradientStop Offset="0" Color="#F4F9FF"/><GradientStop Offset="1" Color="#DEECFC"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Row.HoverEdge" Color="#9BBBE6"/>
+    <LinearGradientBrush x:Key="Row.On" EndPoint="0,1"><GradientStop Offset="0" Color="#CFE3FA"/><GradientStop Offset="1" Color="#A9CCF4"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Row.OnEdge" Color="#5E92D6"/>
+    <SolidColorBrush x:Key="Accent" Color="#2A5EB8"/>
+    <SolidColorBrush x:Key="Seek.Track" Color="#1B263B"/>
+    <SolidColorBrush x:Key="Seek.Edge" Color="#485975"/>
+    <LinearGradientBrush x:Key="Seek.Fill" EndPoint="0,1"><GradientStop Offset="0" Color="#D8FF9E"/><GradientStop Offset="0.48" Color="#6AD942"/><GradientStop Offset="1" Color="#2E9622"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Seek.Thumb" EndPoint="0,1"><GradientStop Offset="0" Color="#FFFFFF"/><GradientStop Offset="1" Color="#A5B7D1"/></LinearGradientBrush>
+    <SolidColorBrush x:Key="Scroll.Back" Color="#E6ECF4"/>
+    <SolidColorBrush x:Key="Scroll.Thumb" Color="#A7B6CD"/>
+    <SolidColorBrush x:Key="Field.Back" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="Field.Text" Color="#162238"/>
+    <SolidColorBrush x:Key="Field.Edge" Color="#6B7E9D"/>
+    <LinearGradientBrush x:Key="Orb.Rim" EndPoint="0,1"><GradientStop Offset="0" Color="#FFFFFF"/><GradientStop Offset="1" Color="#475978"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Orb.Bezel" EndPoint="0,1"><GradientStop Offset="0" Color="#405170"/><GradientStop Offset="1" Color="#DCE6F4"/></LinearGradientBrush>
+    <LinearGradientBrush x:Key="Orb.Body" EndPoint="0,1"><GradientStop Offset="0" Color="#98C0FA"/><GradientStop Offset="0.45" Color="#3C76DB"/><GradientStop Offset="0.5" Color="#1C4EB0"/><GradientStop Offset="1" Color="#2C68CF"/></LinearGradientBrush>
+    <RadialGradientBrush x:Key="Orb.Glow" Center="0.5,1" GradientOrigin="0.5,1.05" RadiusX="0.75" RadiusY="0.8"><GradientStop Offset="0" Color="#FFC8F6FF"/><GradientStop Offset="0.45" Color="#B058B8FF"/><GradientStop Offset="1" Color="#002860C0"/></RadialGradientBrush>
+    <SolidColorBrush x:Key="Side.Now" Color="#9EFF7A"/>
+    <SolidColorBrush x:Key="Side.Hover" Color="#2BFFFFFF"/>
+    <SolidColorBrush x:Key="Side.On" Color="#2E4A7D"/>
+</ResourceDictionary>

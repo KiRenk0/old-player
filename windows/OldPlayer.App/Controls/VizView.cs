@@ -17,6 +17,7 @@ public sealed class VizView : Border
     private GLWpfControl? _gl;
     private VizRenderer? _renderer;
     private VizPreset? _shown;
+    private bool _shownLowRes;
     private bool _failed;
 
     public static readonly DependencyProperty ClickChangesProperty =
@@ -52,13 +53,15 @@ public sealed class VizView : Border
         if (Model is not { } model || _gl is null || _failed) return;
         var engine = model.Player.Engine;
         var preset = model.CurrentViz;
+        var lowRes = model.VizLowRes;
         _audio.Update(engine.SnapshotAudible, engine.Tap.SampleRate, preset.BarCount, elapsed.TotalSeconds);
-        if (_audio.Idle && ReferenceEquals(_shown, preset)) return; // the last picture stays up at no cost
+        if (_audio.Idle && ReferenceEquals(_shown, preset) && _shownLowRes == lowRes) return; // the last picture stays up at no cost
         try
         {
             _renderer ??= new VizRenderer(Path.Combine(AppContext.BaseDirectory, "shared", "shaders"), model.Viz, Environment.TickCount);
-            _renderer.Render(preset, _audio, _gl.Framebuffer, _gl.FrameBufferWidth, _gl.FrameBufferHeight, elapsed.TotalSeconds);
+            _renderer.Render(preset, _audio, _gl.Framebuffer, _gl.FrameBufferWidth, _gl.FrameBufferHeight, elapsed.TotalSeconds, lowRes);
             _shown = preset;
+            _shownLowRes = lowRes;
         }
         catch (InvalidOperationException e) { Fail(e); }
     }
@@ -126,6 +129,7 @@ public static class FullScreenViz
                 case Key.Escape: window.Close(); break;
                 case Key.Right: model.NextVizCommand.Execute(null); break;
                 case Key.Left: model.PreviousVizCommand.Execute(null); break;
+                case Key.Q: case Key.L: model.ToggleVizLowResCommand.Execute(null); break;
                 case Key.Space: model.PlayPauseCommand.Execute(null); break;
             }
         };

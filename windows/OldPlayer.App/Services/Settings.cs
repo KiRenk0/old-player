@@ -12,6 +12,7 @@ public sealed class Settings
     public string Language { get; set; } = "";
     public string Skin { get; set; } = "wmp11";
     public string Viz { get; set; } = "alchemy";
+    public bool VizLowRes { get; set; }
     public List<string> Folders { get; set; } = [];
     public List<SourceConfig> Sources { get; set; } = [];
     public long CacheLimitMb { get; set; } = 2048;

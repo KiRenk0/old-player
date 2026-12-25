@@ -28,6 +28,18 @@ class WmpLook(
     }
 
     companion object {
+        val Nine = WmpLook(
+            frame = glass(0.0 to 0xE6ECF5, 0.06 to 0xC9D3E2, 0.5 to 0xAEBACD, 1.0 to 0x8C9AB1),
+            tabs = glass(0.0 to 0xF2F6FC, 0.48 to 0xD4DCE9, 0.52 to 0xC2CCE0, 1.0 to 0xADB9CD),
+            tabOn = glass(0.0 to 0xFFFFFF, 0.48 to 0xD2E2F8, 1.0 to 0xA7C2E8), tabOnText = color(0x13264A), tabLine = color(0x465877),
+            bar = glass(0.0 to 0xEEF3FA, 0.07 to 0xD2DBE9, 0.48 to 0xB6C3D8, 0.52 to 0x9EADC4, 1.0 to 0x7D8FA9),
+            pill = glass(0.0 to 0xF7FAFE, 0.46 to 0xD5DFEE, 0.52 to 0xBECBE0, 1.0 to 0xDAE4F2), pillEdge = color(0x4D5F7D), pillShine = 69.light,
+            text = color(0x1A2B48), dim = color(0x4D6080), back = Color.White, alt = color(0xF3F6FB), paneText = color(0x162238), paneDim = color(0x5B6D88), line = color(0xC3CFE0),
+            header = glass(0.0 to 0xF9FBFD, 0.5 to 0xE2E9F3, 1.0 to 0xCBD5E4), nav = glass(0xECF1F8, 0xCFD9E8),
+            rowOn = glass(0xCFE3FA, 0xA9CCF4), rowEdge = color(0x5E92D6), accent = color(0x2A5EB8),
+            track = flat(0x1B263B), trackEdge = color(0x485975), fill = glass(0.0 to 0xD8FF9E, 0.48 to 0x6AD942, 1.0 to 0x2E9622), thumb = glass(0xFFFFFF, 0xA5B7D1),
+            field = Color.White, fieldText = color(0x162238), fieldEdge = color(0x6B7E9D), rim = glass(0xFFFFFF, 0x475978), bezel = glass(0x405170, 0xDCE6F4),
+            body = glass(0.0 to 0x98C0FA, 0.45 to 0x3C76DB, 0.5 to 0x1C4EB0, 1.0 to 0x2C68CF), glow = listOf(color(0xC8F6FF), color(0xB058B8FF), Color(0x002860C0)), now = color(0x9EFF7A), darkBars = false)
         val Ten = WmpLook(
             frame = glass(0.0 to 0x8FAEDC, 0.04 to 0x5C83C4, 0.5 to 0x3E64AC, 1.0 to 0x2C4C8E), tabs = glass(0x6E94D4, 0x33569C),
             tabOn = glass(0.0 to 0xF9FBFF, 0.5 to 0xC9DAF5, 1.0 to 0xA9C3EC), tabOnText = color(0x14305F), tabLine = color(0x1B3266),

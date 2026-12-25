@@ -7,7 +7,8 @@ public sealed record BackupSettings(
     bool? EqEnabled = null, double? EqPreamp = null, double[]? EqGains = null,
     string? ReplayGain = null, double? ReplayGainPreampDb = null, double? CrossfadeSeconds = null,
     double? PlaybackSpeed = null, bool? OnlineLyrics = null, bool? OnlineCovers = null,
-    int? LyricOffsetMs = null, bool? Shuffle = null, string? Repeat = null, bool? WheelClicks = null);
+    int? LyricOffsetMs = null, bool? Shuffle = null, string? Repeat = null, bool? WheelClicks = null,
+    bool? VizLowRes = null);
 
 public sealed record BackupTrackRef(string Uri, long CueStartMs, string FileName, string Title, string Artist, string Album, long DurationMs)
 {

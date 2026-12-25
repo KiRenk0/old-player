@@ -31,12 +31,13 @@ class Dress(val phone: Boolean, val bar: Brush, val barText: Color, val back: Br
         private val phone by lazy { Dress(true, navBlue, Color.White, Textures.linen, Color.White, 75.light, color(0xF9FAFB), 50.dark, 9.dp, color(0xDDDFE2), Color.Black, color(0x7F858C), color(0x3F5C8A),
             glass(0x058CF5, 0x015DE6), glass(0.0 to 0x2F62B8, 0.5 to 0x4F8EE6, 0.51 to 0x5F9CF0, 1.0 to 0x8CC0FA), color(0x2B6FC0), color(0xF9FAFB)) }
         private fun of(l: WmpLook) = Dress(false, l.tabs, l.text, SolidColor(l.back), l.accent, l.paneDim, l.alt, l.line, 4.dp, l.line, l.paneText, l.paneDim, l.accent, l.rowOn, l.fill, l.accent, l.field)
+        private val nine = of(WmpLook.Nine)
         private val ten = of(WmpLook.Ten)
         private val eleven = of(WmpLook.Eleven)
         private val twelve = of(WmpLook.Twelve)
         private val winamp = of(WmpLook.Winamp)
         private val zune = of(WmpLook.Zune)
-        fun of(s: Skin) = when (s) { Skin.Wmp10 -> ten; Skin.Wmp11 -> eleven; Skin.Wmp12 -> twelve; Skin.Winamp -> winamp; Skin.Zune -> zune; else -> phone }
+        fun of(s: Skin) = when (s) { Skin.Wmp9 -> nine; Skin.Wmp10 -> ten; Skin.Wmp11 -> eleven; Skin.Wmp12 -> twelve; Skin.Winamp -> winamp; Skin.Zune -> zune; else -> phone }
     }
 }
 val LocalDress = staticCompositionLocalOf<Dress> { error("no Dress") }

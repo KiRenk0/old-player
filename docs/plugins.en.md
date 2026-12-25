@@ -61,7 +61,7 @@ player.cover(async track => {
 ```
 
 ### Skin JSON Theme Overrides (`themes`)
-Override key colors on top of an existing skin (`wmp10`, `wmp11`, `wmp12`, `winamp`, or `zune`):
+Override key colors on top of an existing skin (`wmp9`, `wmp10`, `wmp11`, `wmp12`, `winamp`, or `zune`):
 
 ```json
 "themes": [

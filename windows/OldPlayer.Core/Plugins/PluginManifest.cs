@@ -141,8 +141,8 @@ public sealed partial record PluginManifest
         var id = Id_(o, "themes");
         var name = Name_(o, "themes");
         var baseSkin = Text(o, "base", 20).ToLowerInvariant() is { Length: > 0 } b ? b : "wmp11";
-        if (baseSkin is not ("wmp10" or "wmp11" or "wmp12" or "winamp" or "zune"))
-            throw Bad($"themes/{id}: " + Tr("base 只能是 wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp10, wmp11, wmp12, winamp or zune"));
+        if (baseSkin is not ("wmp9" or "wmp10" or "wmp11" or "wmp12" or "winamp" or "zune"))
+            throw Bad($"themes/{id}: " + Tr("base 只能是 wmp9、wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp9, wmp10, wmp11, wmp12, winamp or zune"));
         string Colour(string key, string fallback)
         {
             var c = Text(o, key, 10) is { Length: > 0 } raw ? raw : fallback;

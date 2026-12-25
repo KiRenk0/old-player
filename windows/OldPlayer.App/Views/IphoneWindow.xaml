@@ -382,23 +382,110 @@
 
         <!-- Cover Flow takes the whole window, as turning the phone did -->
         <Grid x:Name="FlowSheet" Grid.Row="1" Background="Black" Visibility="Collapsed">
-            <c:CoverFlow x:Name="Flow" Margin="0,10,0,70"/>
-            <StackPanel VerticalAlignment="Bottom" Margin="90,0,90,16">
+            <c:CoverFlow x:Name="Flow" Margin="0,10,0,70">
+                <c:CoverFlow.BackContent>
+                    <Border x:Name="FlowBack" Background="White" BorderBrush="#666E78" BorderThickness="1">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Cursor="Hand" PreviewMouseLeftButtonUp="OnBackFlipClose" BorderBrush="#AEB6C0" BorderThickness="0,0,0,1" Padding="10,8">
+                                <Border.Background>
+                                    <LinearGradientBrush EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="#FFFFFF"/>
+                                        <GradientStop Offset="0.45" Color="#E8ECF1"/>
+                                        <GradientStop Offset="0.5" Color="#D5DBE3"/>
+                                        <GradientStop Offset="1" Color="#DFE4EB"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Left" Width="38" Height="38" BorderBrush="#60000000" BorderThickness="1" Margin="0,0,10,0">
+                                        <c:CoverImage x:Name="BackCover" Pixels="120"/>
+                                    </Border>
+                                    <Button DockPanel.Dock="Right" Width="26" Height="26" VerticalAlignment="Center" Margin="8,0,0,0" Focusable="False" Cursor="Hand"
+                                            Click="OnBackFlipCloseClick" ToolTip="{c:Tr '翻转回封面', 'Flip back to cover'}" AutomationProperties.Name="{c:Tr '翻转回封面', 'Flip back to cover'}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Grid Background="Transparent">
+                                                    <Ellipse x:Name="Ring" Stroke="#586372" StrokeThickness="1.4" Fill="#30FFFFFF"/>
+                                                    <Path Data="M12,7.5 A1.2,1.2 0 1 1 12,9.9 A1.2,1.2 0 1 1 12,7.5 Z M10.9,11.6 H13.1 V17.2 H10.9 Z" Fill="#4E5866" Stretch="Uniform" Width="4" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="Fill" Value="#70FFFFFF"/></Trigger>
+                                                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Ring" Property="Fill" Value="#40586372"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="BackTitle" Foreground="#14181E" FontWeight="Bold" FontSize="14.5" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="BackArtist" Foreground="#555D67" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <ListBox x:Name="BackSongs" Style="{StaticResource PlainList}" Background="White" AlternationCount="2" PreviewMouseLeftButtonUp="OnBackSongClick" KeyDown="OnBackSongKey" ContextMenuOpening="OnBackSongMenu">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Foreground" Value="#1C2026"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="B" Background="White" BorderBrush="#DCE0E6" BorderThickness="0,0,0,1"><ContentPresenter/></Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="ItemsControl.AlternationIndex" Value="1"><Setter TargetName="B" Property="Background" Value="#F1F3F6"/></Trigger>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#E6F0FC"/></Trigger>
+                                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource RowBlue}"/><Setter Property="Foreground" Value="White"/></Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Height="38">
+                                            <Border DockPanel.Dock="Left" Width="34" BorderBrush="#E2E6EC" BorderThickness="0,0,1,0">
+                                                <TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Foreground="#7F858C" FontSize="12.5" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,7,0">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="White"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <Border DockPanel.Dock="Right" Width="50" BorderBrush="#E2E6EC" BorderThickness="1,0,0,0">
+                                                <TextBlock Text="{Binding DurationText}" Foreground="#7F858C" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="White"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="9,0,8,0">
+                                                <Path x:Name="Now" Data="{StaticResource I.Volume}" Fill="#1D64D0" Stretch="Uniform" Width="13" Height="13" Margin="0,0,6,0" Visibility="Collapsed"/>
+                                                <TextBlock x:Name="TitleText" Text="{Binding DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Value="True">
+                                                <DataTrigger.Binding><MultiBinding Converter="{StaticResource SameId}"><Binding Path="Id"/><Binding Path="DataContext.Current.Id" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></DataTrigger.Binding>
+                                                <Setter TargetName="Now" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="TitleText" Property="Foreground" Value="#1D64D0"/>
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Value="True"><Condition.Binding><MultiBinding Converter="{StaticResource SameId}"><Binding Path="Id"/><Binding Path="DataContext.Current.Id" RelativeSource="{RelativeSource AncestorType=ListBox}"/></MultiBinding></Condition.Binding></Condition>
+                                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="Now" Property="Fill" Value="White"/>
+                                                <Setter TargetName="TitleText" Property="Foreground" Value="White"/>
+                                            </MultiDataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                </c:CoverFlow.BackContent>
+            </c:CoverFlow>
+            <StackPanel x:Name="FlowCaption" VerticalAlignment="Bottom" Margin="90,0,90,16">
                 <TextBlock x:Name="FlowTitle" Foreground="White" FontWeight="Bold" FontSize="16" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="FlowArtist" Foreground="#A8AEB6" FontSize="13.5" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
             </StackPanel>
             <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Width="42" Style="{StaticResource BlackButton}" Command="{Binding PlayPauseCommand}"><Path><Path.Style><Style TargetType="Path" BasedOn="{StaticResource BarIcon}"><Setter Property="Data" Value="{StaticResource I.Play}"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Data" Value="{StaticResource I.Pause}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path></Button>
             <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Style="{StaticResource BlackButton}" Content="{c:Tr '完成', 'Done'}" Click="OnFlowDone"/>
-            <!-- back of the sleeve -->
-            <Border x:Name="FlowBack" Width="380" Margin="0,24,0,84" Visibility="Collapsed" Background="White" BorderBrush="#505860" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
-                <Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
-                <DockPanel>
-                    <Border DockPanel.Dock="Top" Background="{StaticResource NavBlue}" Padding="12,7"><StackPanel><TextBlock x:Name="BackTitle" Foreground="White" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="BackArtist" Foreground="#E4EAF2" FontSize="12" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
-                    <ListBox x:Name="BackSongs" Style="{StaticResource Table}" MouseDoubleClick="OnBackOpen">
-                        <ListBox.ItemTemplate><DataTemplate><DockPanel Height="36" Margin="12,0"><TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Style="{StaticResource Sub}" Width="24" VerticalAlignment="Center"/><TextBlock DockPanel.Dock="Right" Text="{Binding DurationText}" Style="{StaticResource Sub}" VerticalAlignment="Center"/><TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" FontSize="13.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel></DataTemplate></ListBox.ItemTemplate>
-                    </ListBox>
-                </DockPanel>
-            </Border>
         </Grid>
         <ContentControl Grid.Row="1" Style="{StaticResource Toast}" Margin="0,0,0,100"/>
     </Grid>

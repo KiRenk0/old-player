@@ -1,4 +1,5 @@
 using System.IO;
+using OldPlayer.Core;
 using OldPlayer.Core.Visuals;
 using OpenTK.Graphics.OpenGL4;
 
@@ -21,6 +22,8 @@ public sealed class VizRenderer : IDisposable
         public void Set(string name, float[] v) => GL.Uniform4(this[name], v[0], v[1], v[2], v[3]);
     }
 
+    private static readonly float[] ZeroLook = [0, 0, 0, 0];
+
     private readonly Dictionary<string, Program> _programs = [];
     private readonly Dictionary<string, Program> _customPrograms = [];
     private readonly HashSet<string> _failedShaders = [];
@@ -32,6 +35,7 @@ public sealed class VizRenderer : IDisposable
     private readonly int[] _fbo = new int[2], _texture = new int[2];
     private int _front, _width, _height;
     private double _time, _sinceCommit;
+    private bool _dirtyFeedback;
 
     public VizRenderer(string shaderFolder, VizBook book, int seed)
     {
@@ -104,7 +108,28 @@ public sealed class VizRenderer : IDisposable
         }
     }
 
-    public void Render(VizPreset preset, AudioAnalyzer audio, int target, int width, int height, double dt)
+    private void ClearFeedback()
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            if (_fbo[i] == 0) continue;
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo[i]);
+            GL.ClearColor(0, 0, 0, 1);
+            GL.Clear(ClearBufferMask.ColorBufferBit);
+        }
+    }
+
+    private void BlitFboToTarget(int texIndex, int target, int width, int height, AudioAnalyzer audio, double dt, float[] look)
+    {
+        GL.Viewport(0, 0, width, height);
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+        GL.ActiveTexture(TextureUnit.Texture1);
+        GL.BindTexture(TextureTarget.Texture2D, _texture[texIndex]);
+        Use("present", audio, dt).Set("uLook", look);
+        GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+    }
+
+    public void Render(VizPreset preset, AudioAnalyzer audio, int target, int width, int height, double dt, bool lowRes = false)
     {
         if (width < 2 || height < 2) return;
         dt = Math.Clamp(dt, 0.0005, 0.1);
@@ -114,8 +139,10 @@ public sealed class VizRenderer : IDisposable
         _preset = preset;
         var frame = _frame;
 
-        Resize(width, height);
-        GL.Viewport(0, 0, width, height);
+        var (rw, rh) = VizQuality.RenderSize(width, height, lowRes);
+        var scaled = rw != width || rh != height;
+        Resize(rw, rh);
+        GL.Viewport(0, 0, rw, rh);
         GL.Disable(EnableCap.DepthTest);
         GL.Disable(EnableCap.CullFace);
         GL.Disable(EnableCap.ScissorTest);
@@ -127,9 +154,10 @@ public sealed class VizRenderer : IDisposable
 
         if (preset.Kind == "shader" && preset.Shader is { Length: > 0 } shaderBody)
         {
+            if (scaled) { GL.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo[0]); _dirtyFeedback = true; }
+            else GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
             if (TryGetCustomProgram(preset.Id, shaderBody) is { } custom)
             {
-                GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
                 GL.UseProgram(custom.Id);
                 GL.Uniform1(custom["uAudio"], 0);
                 GL.Uniform2(custom["uRes"], (float)_width, (float)_height);
@@ -137,25 +165,30 @@ public sealed class VizRenderer : IDisposable
                 GL.Uniform4(custom["uBand"], audio.Bass, audio.Mid, audio.Treble, audio.Level);
                 GL.Uniform1(custom["uBeat"], audio.Beat);
                 GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
-                Finish();
-                return;
             }
-            // Broken shader safely falls back to built-in bars so the player never crashes.
-            GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
-            Use("bars", audio, dt).Set("uBars", preset.Bars);
-            GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            else
+            {
+                // Broken shader safely falls back to built-in bars so the player never crashes.
+                Use("bars", audio, dt).Set("uBars", preset.Bars);
+                GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            }
+            if (scaled) BlitFboToTarget(0, target, width, height, audio, dt, ZeroLook);
             Finish();
             return;
         }
 
         if (preset.Kind == "bars")
         {
-            GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+            if (scaled) { GL.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo[0]); _dirtyFeedback = true; }
+            else GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
             Use("bars", audio, dt).Set("uBars", preset.Bars);
             GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            if (scaled) BlitFboToTarget(0, target, width, height, audio, dt, ZeroLook);
             Finish();
             return;
         }
+
+        if (_dirtyFeedback) { ClearFeedback(); _dirtyFeedback = false; }
 
         // Always redraw from the last committed frame; keep the result only when a commit is due.
         _sinceCommit += dt;
@@ -204,11 +237,7 @@ public sealed class VizRenderer : IDisposable
             _sinceCommit = 0;
         }
 
-        GL.BindFramebuffer(FramebufferTarget.Framebuffer, target);
-        GL.ActiveTexture(TextureUnit.Texture1);
-        GL.BindTexture(TextureTarget.Texture2D, _texture[back]);
-        Use("present", audio, dt).Set("uLook", preset.Look);
-        GL.DrawArrays(PrimitiveType.Triangles, 0, 3);
+        BlitFboToTarget(back, target, width, height, audio, dt, preset.Look);
         Finish();
     }
 

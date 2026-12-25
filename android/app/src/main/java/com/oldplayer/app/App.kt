@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (ui.playing) ui.refreshPosition(); delay(200) } } }
         setContent {
             CompositionLocalProvider(LocalUi provides ui) {
-                val dark = ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod // pale skins need dark clock and battery
+                val dark = ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod // pale skins need dark clock and battery
                 LaunchedEffect(dark) {
                     val clear = androidx.compose.ui.graphics.Color.Transparent.toArgb()
                     val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)

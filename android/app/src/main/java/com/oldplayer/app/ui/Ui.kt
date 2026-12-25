@@ -26,7 +26,7 @@ import java.io.IOException
 import java.util.Locale
 
 enum class Skin(val id: String, private val zh: String, private val en: String) {
-    Wmp10("wmp10", "播放器 10 · XP 蓝", "Player 10 · XP blue"), Wmp11("wmp11", "播放器 11 · 黑玻璃", "Player 11 · black glass"),
+    Wmp9("wmp9", "播放器 9 · 经典银", "Player 9 · classic silver"), Wmp10("wmp10", "播放器 10 · XP 蓝", "Player 10 · XP blue"), Wmp11("wmp11", "播放器 11 · 黑玻璃", "Player 11 · black glass"),
     Wmp12("wmp12", "播放器 12 · 浅蓝", "Player 12 · pale blue"), Winamp("winamp", "经典绿显", "Classic Green LCD"),
     Zune("zune", "极简暗黑", "Minimal Dark"), Iphone("iphone", "老手机音乐", "Classic phone"), Ipod("ipod", "转盘播放器", "Click wheel");
     val title get() = t(zh, en)
@@ -114,6 +114,7 @@ class Ui private constructor(val context: Context) {
     /** The player's own effects, then those of plugins. */
     var effects by mutableStateOf(book.presets + music.plugins.effects); private set
     var viz by mutableStateOf(effects.firstOrNull { it.id == settings.viz } ?: effects.first()); private set
+    var vizLowRes by mutableStateOf(settings.vizLowRes); private set
     var section by mutableStateOf(Section.Albums); private set
     var group by mutableStateOf<Group?>(null); private set
     var sort by mutableStateOf(SongSort.Default); private set
@@ -558,6 +559,7 @@ class Ui private constructor(val context: Context) {
                 onlineLyrics = settings.onlineLyrics, onlineCovers = settings.onlineCovers,
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
+                vizLowRes = settings.vizLowRes,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -595,6 +597,7 @@ class Ui private constructor(val context: Context) {
                 s.shuffle?.let { player.setShuffle(it) }
                 s.repeat?.let { n -> RepeatMode.entries.firstOrNull { it.name == n }?.let { player.setRepeat(it) } }
                 s.wheelClicks?.let { settings.wheelClicks = it }
+                s.vizLowRes?.let(::setVizLowRes)
             }
             music.reload()
             music.message(t(
@@ -659,6 +662,8 @@ class Ui private constructor(val context: Context) {
         settings.skin = th.id
     }
     fun show(p: com.oldplayer.core.visuals.VizPreset) { viz = p; settings.viz = p.id }
+    @JvmName("updateVizLowRes")
+    fun setVizLowRes(low: Boolean) { vizLowRes = low; settings.vizLowRes = low }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
     fun skinMenu() {
@@ -666,7 +671,15 @@ class Ui private constructor(val context: Context) {
         val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id) { wearTheme(th) } }
         menu = Menu(t("皮肤", "Skin"), base + extra)
     }
-    fun vizMenu() { menu = Menu(t("可视化效果", "Visualisation"), effects.map { p -> Action(p.fullName, on = p === viz) { show(p) } }) }
+    fun vizMenu() {
+        val quality = Action(
+            if (vizLowRes) t("画质：低清（点此切回高清）", "Quality: Low-res (tap for HD)")
+            else t("画质：高清（点此切换低清）", "Quality: HD (tap for Low-res)"),
+            Icons.Tune,
+            on = vizLowRes,
+        ) { setVizLowRes(!vizLowRes) }
+        menu = Menu(t("可视化效果", "Visualisation"), listOf(quality) + effects.map { p -> Action(p.fullName, on = p === viz) { show(p) } })
+    }
 
     // ---- plugins -------------------------------------------------------------------------------
 

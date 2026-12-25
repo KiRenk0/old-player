@@ -82,6 +82,7 @@ fun SettingsPage() {
         Block(t("外观", "Appearance")) {
             GoRow(t("皮肤", "Skin"), ui.skin.title, onClick = ui::skinMenu)
             GoRow(t("可视化效果", "Visualisation"), ui.viz.fullName, onClick = ui::vizMenu)
+            PickRow(t("可视化画质", "Visualisation quality"), ui.vizLowRes, listOf(false to t("高清", "High definition (HD)"), true to t("低清（复古 / 省电）", "Low definition (retro / light)"))) { changed { ui.setVizLowRes(it) } }
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
         }
         Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {

@@ -54,8 +54,28 @@
                 </Grid>
 
                 <Grid x:Name="FlowLayer" Visibility="Collapsed" Background="Black">
-                    <c:CoverFlow x:Name="Flow" Margin="0,18,0,26"/>
-                    <StackPanel VerticalAlignment="Bottom" Margin="10,0,10,6">
+                    <c:CoverFlow x:Name="Flow" Margin="0,18,0,26" FlipWidthFactor="1.45" FlipZoomZ="0.62">
+                        <c:CoverFlow.BackContent>
+                            <Border Background="White" BorderBrush="#68707A" BorderThickness="1">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Top" BorderBrush="#A6B0BC" BorderThickness="0,0,0,1" Padding="6,3">
+                                        <Border.Background>
+                                            <LinearGradientBrush EndPoint="0,1">
+                                                <GradientStop Offset="0" Color="#FFFFFF"/>
+                                                <GradientStop Offset="1" Color="#D9DFE7"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <StackPanel>
+                                            <TextBlock x:Name="FlowBackTitle" Foreground="#14181E" FontWeight="Bold" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="FlowBackArtist" Foreground="#58606A" FontSize="10" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <c:IpodList x:Name="FlowBackList" MouseLeftButtonDown="OnFlowBackListClick"/>
+                                </DockPanel>
+                            </Border>
+                        </c:CoverFlow.BackContent>
+                    </c:CoverFlow>
+                    <StackPanel x:Name="FlowCaption" VerticalAlignment="Bottom" Margin="10,0,10,6">
                         <TextBlock x:Name="FlowTitle" Foreground="White" FontWeight="Bold" FontSize="12.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="FlowArtist" Foreground="#B0B6BE" FontSize="11.5" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>

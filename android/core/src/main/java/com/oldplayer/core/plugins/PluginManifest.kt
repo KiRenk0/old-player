@@ -124,8 +124,8 @@ class PluginManifest private constructor(
             val id = id(o, "themes")
             val name = name(o, "themes")
             val base = text(o, "base", 20).lowercase(java.util.Locale.ROOT).ifEmpty { "wmp11" }
-            if (base !in listOf("wmp10", "wmp11", "wmp12", "winamp", "zune"))
-                throw bad("themes/$id: " + t("base 只能是 wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp10, wmp11, wmp12, winamp or zune"))
+            if (base !in listOf("wmp9", "wmp10", "wmp11", "wmp12", "winamp", "zune"))
+                throw bad("themes/$id: " + t("base 只能是 wmp9、wmp10、wmp11、wmp12、winamp 或 zune", "base must be wmp9, wmp10, wmp11, wmp12, winamp or zune"))
             fun colour(key: String, fallback: String): String {
                 val c = text(o, key, 10).ifEmpty { fallback }
                 if (!colourShape.matches(c)) throw bad("themes/$id: " + t("$key 要是 #rrggbb 颜色", "$key must be a #rrggbb colour"))

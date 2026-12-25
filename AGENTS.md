@@ -12,12 +12,14 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-25，版本 1.6）
+## 当前状态（2026-12-25，版本 1.7）
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
+- 新增 **Windows Media Player 9 经典银皮肤（`wmp9`）**（Windows 与 Android 双端纯代码绘制，含 XP 蓝标题栏/拉丝银金属外壳/标志性左侧竖向金属任务栏/深蓝队列/翡翠绿进度与音量/凹陷暗色 LCD，并支持插件主题 `base: "wmp9"`）以及 **可视化效果高清 / 低清画质实时切换**（`VizLowRes` / `vizLowRes`，共用 `VizQuality.RenderSize`，支持设置持久化、备份恢复、多入口切换及 `VizShots --low`）。
+- 新增 **Cover Flow 原生 3D 双面专辑翻转动画**（Windows 与 Android 的 iPhone 与 iPod Classic 皮肤）：点击居中专辑绕 Y 轴 0°→180° 翻转并带 Z 轴避让弧线与同步黑镜倒影，两侧封面及倒影同步退避压暗，90° 无缝交接经典背面曲目卡片（银白光泽顶栏 + 圆形 `i` 翻回按钮 / iPod 宽版列表），支持点击顶栏/空白处或 Esc/MENU 原地 180°→0° 翻回，并新增 `TurnedShots` 的 `ip-flow-back` 截图测试。
 - 数据库 `library.db` 版本 3（`lyric_offset_ms` + `smart_playlists` 表）。
-- 自动测试：Windows 156 项全部通过（含 `Step2Tests`–`Step5Tests`）；Android `:core`（含 `Step2Test`–`Step5Test`）与 `:app`（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与截图测试）全部通过。
+- 自动测试：Windows 158 项全部通过（含 `Step2Tests`–`Step5Tests`），`OldPlayer.App` 干净构建 0 警告 0 错误；Android `:core` 51 项通过（1 项跳过 `SmbTest`）、`:app` 11 项全部通过（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与 WMP 9 截图测试），`:app:assembleDebug` 构建通过；`VizShots` 高清与 `--low` 低清对比渲染通过。
 - **没有验证过 / 需人工验证**：Last.fm 真实账号登录/记录/统计拉取；ListenBrainz 真实账号；ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件、画中画与 Android Auto 实机；真实 DLNA/Chromecast 投送设备；Windows 资源管理器真实注册“打开方式”后的双击效果。
 
 ## 接下来做什么

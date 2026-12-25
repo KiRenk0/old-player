@@ -31,6 +31,7 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
     private var height = 0
     private var time = 0.0
     private var sinceCommit = 0.0
+    private var dirtyFeedback = false
 
     init {
         fun text(name: String) = assets.open("shaders/$name").use { it.readBytes().decodeToString() }
@@ -91,7 +92,25 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         }
     }
 
-    fun render(preset: VizPreset, audio: AudioAnalyzer, w: Int, h: Int, elapsed: Double) {
+    private fun clearFeedback() {
+        for (i in 0..1) {
+            if (fbo[i] == 0) continue
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo[i])
+            glClearColor(0f, 0f, 0f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+        }
+    }
+
+    private fun blitToScreen(texIndex: Int, w: Int, h: Int, audio: AudioAnalyzer, dt: Double, frame: VizFrame, look: FloatArray) {
+        glViewport(0, 0, w, h)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, textures[texIndex])
+        use("present", audio, dt, frame).set("uLook", look)
+        glDrawArrays(GL_TRIANGLES, 0, 3)
+    }
+
+    fun render(preset: VizPreset, audio: AudioAnalyzer, w: Int, h: Int, elapsed: Double, lowRes: Boolean = false) {
         if (w < 2 || h < 2) return
         val dt = elapsed.coerceIn(0.0005, 0.1)
         time += dt
@@ -99,8 +118,10 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         this.preset = preset
         val frame = frame!!
 
-        resize(w, h)
-        glViewport(0, 0, w, h)
+        val (rw, rh) = VizQuality.renderSize(w, h, lowRes)
+        val scaled = rw != w || rh != h
+        resize(rw, rh)
+        glViewport(0, 0, rw, rh)
         for (c in intArrayOf(GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_BLEND, GL_DITHER)) glDisable(c)
         glBindVertexArray(vao[0])
         glActiveTexture(GL_TEXTURE0)
@@ -111,7 +132,8 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
 
         if (preset.kind == "shader" && !preset.shader.isNullOrEmpty()) {
             val custom = customProgram(preset.id, preset.shader!!)
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            if (scaled) { glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); dirtyFeedback = true }
+            else glBindFramebuffer(GL_FRAMEBUFFER, 0)
             if (custom != null) {
                 glUseProgram(custom.id)
                 glUniform1i(custom["uAudio"], 0)
@@ -120,19 +142,24 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
                 glUniform4f(custom["uBand"], audio.bass, audio.mid, audio.treble, audio.level)
                 glUniform1f(custom["uBeat"], audio.beat)
                 glDrawArrays(GL_TRIANGLES, 0, 3)
-                return
+            } else {
+                use("bars", audio, dt, frame).set("uBars", preset.bars)
+                glDrawArrays(GL_TRIANGLES, 0, 3)
             }
-            use("bars", audio, dt, frame).set("uBars", preset.bars)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            if (scaled) blitToScreen(0, w, h, audio, dt, frame, ZERO_LOOK)
             return
         }
 
         if (preset.kind == "bars") {
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            if (scaled) { glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); dirtyFeedback = true }
+            else glBindFramebuffer(GL_FRAMEBUFFER, 0)
             use("bars", audio, dt, frame).set("uBars", preset.bars)
             glDrawArrays(GL_TRIANGLES, 0, 3)
+            if (scaled) blitToScreen(0, w, h, audio, dt, frame, ZERO_LOOK)
             return
         }
+
+        if (dirtyFeedback) { clearFeedback(); dirtyFeedback = false }
 
         // Always redraw from the last committed frame; keep the result only when a commit is due.
         sinceCommit += dt
@@ -173,11 +200,7 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         }
         if (sinceCommit >= COMMIT_SECONDS - 0.001) { front = back; sinceCommit = 0.0 }
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
-        glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, textures[back])
-        use("present", audio, dt, frame).set("uLook", preset.look)
-        glDrawArrays(GL_TRIANGLES, 0, 3)
+        blitToScreen(back, w, h, audio, dt, frame, preset.look)
     }
 
     private fun customProgram(id: String, body: String): Program? {
@@ -211,5 +234,6 @@ class VizRenderer(assets: AssetManager, book: VizBook, seed: Int) {
         /** Trails are laid down this often. The gap between neighbouring lines is part of the look. */
         const val COMMIT_SECONDS = 1 / 30.0
         val PALETTE = arrayOf("uPal0", "uPal1", "uPal2", "uPal3")
+        val ZERO_LOOK = floatArrayOf(0f, 0f, 0f, 0f)
     }
 }

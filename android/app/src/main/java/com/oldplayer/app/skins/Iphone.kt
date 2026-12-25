@@ -429,34 +429,86 @@ private fun Queue() {
 private fun Flow(state: FlowState, onDone: (() -> Unit)?) {
     val ui = LocalUi.current
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Group?>(null) }
-    BackHandler(open != null) { open = null }
+    BackHandler(state.flipped) { scope.launch { state.flipClose() } }
     LaunchedEffect(Unit) { ui.track?.let { now -> ui.albums.indexOfFirst { a -> a.tracks.any { it.id == now.id } }.let { if (it >= 0) state.jump(it) } } }
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        CoverFlow(ui.albums, state, Modifier.fillMaxSize().padding(bottom = 58.dp)) { open = it }
+        CoverFlow(
+            items = ui.albums,
+            state = state,
+            modifier = Modifier.fillMaxSize().padding(bottom = 58.dp),
+            flipAspect = 1f,
+            backContent = { album, close -> FlowBackCard(album, close) },
+        ) { scope.launch { state.flipOpen() } }
         ui.albums.getOrNull(state.index)?.let { a ->
-            Column(Modifier.align(Alignment.BottomCenter).padding(64.dp, 0.dp, 64.dp, 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(64.dp, 0.dp, 64.dp, 12.dp)
+                    .graphicsLayer { alpha = (1f - state.flipProgress * 2.2f).coerceIn(0f, 1f) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Words(a.title, Color.White, 16.sp, bold = true, align = TextAlign.Center)
                 Words(a.subtitle, color(0xA8AEB6), 13.5.sp, align = TextAlign.Center)
             }
         }
         BarButton(null, Modifier.align(Alignment.BottomStart).padding(10.dp), face = blackButton, icon = if (ui.playing) Icons.Pause else Icons.Play, name = if (ui.playing) t("暂停", "Pause") else t("播放", "Play"), onClick = ui.player::toggle)
-        if (onDone != null) BarButton(t("完成", "Done"), Modifier.align(Alignment.BottomEnd).padding(10.dp), face = blackButton, onClick = onDone)
-        // The back of the sleeve.
-        val turn by animateFloatAsState(if (open != null) 1f else 0f, tween(420), label = "turn")
-        var shown by remember { mutableStateOf<Group?>(null) }
-        open?.let { shown = it }
-        if (turn > 0) shown?.let { a ->
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f * turn)).clickable(null, null) { open = null }, Alignment.Center) {
-                Column(Modifier.widthIn(max = 380.dp).fillMaxHeight(0.9f).padding(12.dp).graphicsLayer { rotationY = (1 - turn) * 90; cameraDistance = 14f; alpha = if (turn > 0.02f) 1f else 0f }.background(Color.White).border(1.dp, color(0x505860))) {
-                    Column(Modifier.fillMaxWidth().fill(navBlue).padding(12.dp, 7.dp)) { Words(a.title, Color.White, 16.sp, bold = true, shadow = engraved); Words(a.subtitle, color(0xE4EAF2), 12.5.sp) }
-                    LazyColumn {
-                        itemsIndexed(a.tracks) { i, s ->
-                            CellRow(null, { ui.play(a.tracks, i); open = null; scope.launch { state.go(state.index) } }, 42.dp) { down ->
-                                Words(if (s.trackNo > 0) "${s.trackNo}." else "", if (down) Color.White else grey, 13.sp, Modifier.width(34.dp), align = TextAlign.End)
-                                Words(s.displayTitle, if (down) Color.White else if (s.id == ui.track?.id) color(0x2E6CC8) else Color.Black, 14.sp, Modifier.weight(1f).padding(horizontal = 10.dp), bold = true)
-                                Words(s.durationText, if (down) Color.White else grey, 13.sp, Modifier.padding(end = 12.dp))
-                            }
+        if (onDone != null) BarButton(t("完成", "Done"), Modifier.align(Alignment.BottomEnd).padding(10.dp), face = blackButton) {
+            scope.launch { state.snapClosed() }
+            onDone()
+        }
+    }
+}
+
+@Composable
+private fun FlowBackCard(album: Group, onClose: () -> Unit) {
+    val ui = LocalUi.current
+    Column(Modifier.fillMaxSize().background(Color.White).border(1.dp, color(0x666E78))) {
+        Press(t("翻转回封面", "Flip back to cover"), onClose, Modifier.fillMaxWidth()) { down ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .fill(glass(0.0 to 0xFFFFFF, 0.45 to 0xE8ECF1, 0.5 to 0xD5DBE3, 1.0 to 0xDFE4EB))
+                    .then(if (down) Modifier.background(20.dark) else Modifier)
+                    .underline(color(0xAEB6C0))
+                    .padding(10.dp, 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(album.cover, Covers.SMALL, Modifier.size(36.dp).border(1.dp, 38.dark))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Words(album.title, color(0x14181E), 14.5.sp, bold = true)
+                    Words(album.subtitle, color(0x555D67), 12.sp)
+                }
+                Canvas(Modifier.size(24.dp)) {
+                    val stroke = Stroke(1.4.dp.toPx())
+                    val ink = color(0x4E5866)
+                    drawCircle(color(0x30FFFFFF))
+                    drawCircle(color(0x586372), style = stroke)
+                    val cx = size.width / 2f
+                    drawCircle(ink, radius = 1.6.dp.toPx(), center = Offset(cx, size.height * 0.30f))
+                    drawRect(ink, Offset(cx - 1.2.dp.toPx(), size.height * 0.44f), Size(2.4.dp.toPx(), size.height * 0.31f))
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            itemsIndexed(album.tracks) { i, s ->
+                val isCurrent = s.id == ui.track?.id
+                Press(null, { ui.play(album.tracks, i) }, Modifier.fillMaxWidth()) { down ->
+                    Row(
+                        Modifier.fillMaxWidth().height(38.dp)
+                            .then(if (down) Modifier.fill(rowBlue) else Modifier.background(if (i % 2 == 1) color(0xF1F3F6) else Color.White))
+                            .underline(color(0xDCE0E6)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(34.dp).fillMaxHeight().drawBehind {
+                            drawLine(color(0xE2E6EC), Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
+                        }, Alignment.CenterEnd) {
+                            Words(if (s.trackNo > 0) "${s.trackNo}" else "", if (down) Color.White else grey, 12.5.sp, Modifier.padding(end = 7.dp), align = TextAlign.End)
+                        }
+                        Row(Modifier.weight(1f).padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (isCurrent) Glyph(Icons.Volume, if (down) Color.White else color(0x1D64D0), 13.dp, Modifier.padding(end = 6.dp))
+                            Words(s.displayTitle, if (down) Color.White else if (isCurrent) color(0x1D64D0) else color(0x1C2026), 13.5.sp, bold = true)
+                        }
+                        Box(Modifier.width(50.dp).fillMaxHeight().drawBehind {
+                            drawLine(color(0xE2E6EC), Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx())
+                        }, Alignment.CenterEnd) {
+                            Words(s.durationText, if (down) Color.White else grey, 12.sp, Modifier.padding(end = 8.dp), align = TextAlign.End)
                         }
                     }
                 }

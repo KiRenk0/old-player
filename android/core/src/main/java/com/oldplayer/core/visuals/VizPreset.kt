@@ -126,3 +126,14 @@ class AlchemyDirector(private val book: AlchemyBook, seed: Int) {
         return floatArrayOf(f(5), f(3), f(1))
     }
 }
+
+object VizQuality {
+    fun renderSize(width: Int, height: Int, lowRes: Boolean): Pair<Int, Int> {
+        if (!lowRes || width < 2 || height < 2) return width to height
+        val shortEdge = minOf(width, height)
+        val scale = minOf(0.45f, 200f / shortEdge)
+        val rw = Math.round(width * scale).coerceIn(minOf(64, width), width)
+        val rh = Math.round(height * scale).coerceIn(minOf(64, height), height)
+        return rw to rh
+    }
+}

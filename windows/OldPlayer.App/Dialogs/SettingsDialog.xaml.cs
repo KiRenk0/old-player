@@ -244,6 +244,7 @@ public partial class SettingsDialog
         UpdateFileAssoc();
         OnlineCovers.IsChecked = Settings.OnlineCovers;
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
+        Fill(VizQualityBox, [new(Tr("高清 (HD)", "High definition (HD)"), false), new(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), true)], Settings.VizLowRes);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
         LoadHotkeys();
         LoadLastFm();
@@ -494,6 +495,7 @@ public partial class SettingsDialog
         Settings.OnlineCovers = OnlineCovers.IsChecked == true;
         Settings.CloseToTray = Tray.IsChecked == true;
         Settings.CacheLimitMb = Picked<long>(Cache);
+        _model.VizLowRes = Picked<bool>(VizQualityBox);
         Settings.Save();
         if (coversTurnedOn) { _model.ClearCoverCache(); _model.ReloadCurrentCover(); }
     }
@@ -522,6 +524,7 @@ public partial class SettingsDialog
         LoadSound();
         Online.IsChecked = Settings.OnlineLyrics;
         OnlineCovers.IsChecked = Settings.OnlineCovers;
+        Fill(VizQualityBox, [new(Tr("高清 (HD)", "High definition (HD)"), false), new(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), true)], Settings.VizLowRes);
         _loading = false;
     }
 

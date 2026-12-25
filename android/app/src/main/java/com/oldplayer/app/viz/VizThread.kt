@@ -10,7 +10,7 @@ import kotlin.concurrent.thread
 
 /** Owns the OpenGL context and draws until [close]. One per visible surface. */
 class VizThread(private val context: Context, private val surface: SurfaceTexture, width: Int, height: Int, private val book: VizBook,
-                private val engine: PlaybackEngine, private val preset: () -> VizPreset, private val failed: (String) -> Unit) {
+                private val engine: PlaybackEngine, private val preset: () -> VizPreset, private val lowRes: () -> Boolean, private val failed: (String) -> Unit) {
     @Volatile private var running = true
     @Volatile private var size = width to height
     private val worker = thread(name = "visuals") { try { run() } catch (e: Exception) { if (running) failed(e.message ?: e.toString()) } finally { surface.release() } }
@@ -48,6 +48,7 @@ class VizThread(private val context: Context, private val surface: SurfaceTextur
         val power = context.getSystemService(PowerManager::class.java)
         var last = System.nanoTime()
         var shown: VizPreset? = null
+        var shownLowRes = false
         var saving = false
         var frames = 0
         while (running) {
@@ -59,12 +60,13 @@ class VizThread(private val context: Context, private val surface: SurfaceTextur
             val dt = (now - last) / 1e9
             last = now
             val wanted = preset()
+            val wantLow = lowRes()
             audio.update(engine::snapshot, engine.tap.sampleRate, wanted.barCount, dt)
-            if (audio.idle && shown === wanted) { Thread.sleep(80); continue } // the last picture stays up at no cost
+            if (audio.idle && shown === wanted && shownLowRes == wantLow) { Thread.sleep(80); continue } // the last picture stays up at no cost
             val (w, h) = size
-            surface.setDefaultBufferSize(w, h)
-            renderer.render(wanted, audio, w, h, dt)
+            renderer.render(wanted, audio, w, h, dt, wantLow)
             shown = wanted
+            shownLowRes = wantLow
             if (!EGL14.eglSwapBuffers(display, target)) return
         }
     }

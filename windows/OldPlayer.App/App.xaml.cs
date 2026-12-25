@@ -104,6 +104,7 @@ public partial class App
         {
             case "skin" when model.AllSkins.Any(s => s.Id == parts[1]): model.Skin = parts[1]; break;
             case "viz" when model.AllViz.FirstOrDefault(v => v.Id == parts[1]) is { } viz: model.CurrentViz = viz; break;
+            case "viz-quality": model.VizLowRes = parts[1].Equals("low", StringComparison.OrdinalIgnoreCase); break;
             case "page": model.Page = parts[1]; break;
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
             case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Seek(TimeSpan.FromSeconds(at)); break;
@@ -152,6 +153,7 @@ public partial class App
         var effective = pluginTheme?.Base ?? skin;
         var theme = effective switch
         {
+            "wmp9" => "Wmp9",
             "wmp10" => "Wmp10",
             "wmp11" => "Wmp11",
             "winamp" => "Winamp",
@@ -172,6 +174,7 @@ public partial class App
         Resources.MergedDictionaries[0] = dict;
         SkinWindow next = effective switch
         {
+            "wmp9" => new Wmp9Window(),
             "wmp10" => new Wmp10Window(),
             "wmp12" => new Wmp12Window(),
             "winamp" => new WinampWindow(),

@@ -148,3 +148,16 @@ public sealed class AlchemyDirector(AlchemyBook book, int seed)
         return choice;
     }
 }
+
+public static class VizQuality
+{
+    public static (int Width, int Height) RenderSize(int width, int height, bool lowRes)
+    {
+        if (!lowRes || width < 2 || height < 2) return (width, height);
+        var shortEdge = Math.Min(width, height);
+        var scale = Math.Min(0.45f, 200f / shortEdge);
+        var rw = Math.Clamp((int)Math.Round(width * scale), Math.Min(64, width), width);
+        var rh = Math.Clamp((int)Math.Round(height * scale), Math.Min(64, height), height);
+        return (rw, rh);
+    }
+}

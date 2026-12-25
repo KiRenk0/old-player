@@ -12,6 +12,7 @@ verified: e85faa1
 - `uAudio` 是 1024×2 RGBA 浮点纹理，布局见 `common.glsl` 开头。
 - 每个着色器前面会拼上平台文件头（GLSL 330 或 ES 300）和 `common.glsl`。
 - 帧反馈用两张 RGB10_A2 纹理，每秒提交 30 次；每帧都从上次提交的画面重新画。
+- 支持高清（原生尺寸）和低清（`VizQuality.RenderSize`：短边上限约 200px、最高 0.45×）实时切换，设置项 `VizLowRes` / `vizLowRes` 会写入设置与备份。
 - 分析器最多 128 条；清单允许到 256，此时每两条相同。
 - 安静约 4 秒后 `Idle`，停止绘制。
 - Windows 在界面线程绘制；Android 在 `VizThread`，最高 60 帧，省电时 30，短边 ≤ 1080。
@@ -25,4 +26,4 @@ verified: e85faa1
 
 ## 检查
 
-用 `VizShots` 画对照图，前后比较。Android 的截图测试画不出可视化，要在设备或模拟器上看。
+用 `VizShots` 画对照图，前后比较（加 `--low` 参数可渲染低清版本）。Android 的截图测试画不出可视化，要在设备或模拟器上看。

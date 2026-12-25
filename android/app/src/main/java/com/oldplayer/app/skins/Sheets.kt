@@ -64,6 +64,7 @@ private fun SheetButton(text: String, face: androidx.compose.ui.graphics.Brush?,
 private fun Plain(menu: Menu) {
     val ui = LocalUi.current
     val (bar, title) = when (ui.skin) {
+        Skin.Wmp9 -> glass(0.0 to 0xEEF3FA, 0.5 to 0xC8D4E6, 1.0 to 0xA8B8D0) to color(0x1A2B48)
         Skin.Wmp10 -> glass(0.0 to 0x8FB4F0, 0.12 to 0x4F7ED0, 1.0 to 0x3560B0) to Color.White
         Skin.Wmp11 -> glass(0.0 to 0x4B5058, 0.5 to 0x23262B, 0.51 to 0x0E0F11, 1.0 to 0x1B1E22) to Color.White
         else -> glass(0xE8F2FB, 0xC4DCF2) to color(0x26435F)

@@ -167,8 +167,9 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PluginAbout" Margin="0,0,8,0"/></ScrollViewer>
             </DockPanel>
 
-            <StackPanel Visibility="Collapsed">
-                <TextBlock Text="{c:Tr '其他', 'Other'}" Style="{StaticResource Head}"/>
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{c:Tr '其他', 'Other'}" Style="{StaticResource Head}"/>
                 <TextBlock Text="语言 / Language" Margin="0,0,0,4"/>
                 <ComboBox x:Name="LanguageBox" Width="250" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <TextBlock x:Name="LanguageHint" Style="{StaticResource Hint}" Visibility="Hidden"/>
@@ -179,6 +180,8 @@
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，缺失封面的专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。', 'When on, album and artist names for missing covers are sent to musicbrainz.org and coverartarchive.org.'}"/>
                 <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,6,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
+                <TextBlock Text="{c:Tr '可视化画质', 'Visualisation quality'}" Margin="0,12,0,4"/>
+                <ComboBox x:Name="VizQualityBox" Width="220" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '导出备份…', 'Export backup…'}" Click="OnExportBackup" Margin="0,0,8,0"/>
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '恢复备份…', 'Restore backup…'}" Click="OnImportBackup" Margin="0,0,8,0"/>
@@ -191,7 +194,8 @@
                 <TextBlock x:Name="UpdateStatus" Style="{StaticResource Hint}"/>
                 <Button Style="{StaticResource GlossButton}" Content="{c:Tr '第三方软件许可…', 'Third-party licences…'}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="OnLicences"/>
                 <TextBlock x:Name="DataPlace" Style="{StaticResource Hint}" Margin="0,12,0,0"/>
-            </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
 
             <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel>

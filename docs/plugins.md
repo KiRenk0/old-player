@@ -19,7 +19,7 @@
 ### 第 1 版新增能力（只增不改）
 
 - **封面来源** `player.cover(track => ...)`：返回 `data:image/...;base64,...` 或 `hosts` 允许的 `https://` 地址。
-- **皮肤配色** `themes`：在 `plugin.json` 中用 JSON 覆盖 `wmp10`/`wmp11`/`wmp12`/`winamp`/`zune` 的配色。
+- **皮肤配色** `themes`：在 `plugin.json` 中用 JSON 覆盖 `wmp9`/`wmp10`/`wmp11`/`wmp12`/`winamp`/`zune` 的配色。
 - **自定义着色器效果** `kind: "shader"`：提供 `shader` GLSL 片段代码（支持 `mainImage(fragColor, vUv)`）；编译失败会自动记录日志并回退到条形效果。
 - **曲库权限** `permissions: ["library"]`：安装时单独提示用户同意，启用后可调用 `player.library.find(filter)`（不含文件路径/URI）和 `player.library.createPlaylist(name, trackIds)`。
 - **定时器** `player.every(minutes, fn)`：最短 1 分钟，每个插件最多 5 个。

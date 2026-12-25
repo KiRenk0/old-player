@@ -31,7 +31,7 @@ private val LocalLook = staticCompositionLocalOf { WmpLook.Eleven }
 @Composable
 fun WmpSkin(skin: Skin) {
     val ui = LocalUi.current
-    val baseLook = when (skin) { Skin.Wmp10 -> WmpLook.Ten; Skin.Wmp12 -> WmpLook.Twelve; Skin.Winamp -> WmpLook.Winamp; Skin.Zune -> WmpLook.Zune; else -> WmpLook.Eleven }
+    val baseLook = when (skin) { Skin.Wmp9 -> WmpLook.Nine; Skin.Wmp10 -> WmpLook.Ten; Skin.Wmp12 -> WmpLook.Twelve; Skin.Winamp -> WmpLook.Winamp; Skin.Zune -> WmpLook.Zune; else -> WmpLook.Eleven }
     val look = ui.customTheme?.let { baseLook.withTheme(it) } ?: baseLook
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     BackHandler(tab == Tab.Library && ui.group != null) { ui.open(null) }
@@ -41,22 +41,95 @@ fun WmpSkin(skin: Skin) {
             val wide = maxWidth > 720.dp
             val low = maxHeight < 460.dp
             Column {
-                Tabs(tab, wide) { tab = it }
+                if (skin == Skin.Wmp9 && wide) {
+                    TopBarNine()
+                } else {
+                    Tabs(tab, wide) { tab = it }
+                }
                 val body: @Composable (Modifier) -> Unit = { m ->
                     Box(m, Alignment.BottomCenter) {
                         when (tab) {
                             Tab.Now -> NowPane(wide)
                             Tab.Library -> LibraryPane(wide)
-                            Tab.Lyrics -> LyricsView(look.fieldText.takeIf { skin == Skin.Wmp10 } ?: Color.White, 45.light, 19.sp, Modifier.fillMaxSize().background(color(if (skin == Skin.Wmp10) 0x101C38 else 0x0B0E12)))
+                            Tab.Lyrics -> LyricsView(look.fieldText.takeIf { skin == Skin.Wmp10 } ?: Color.White, 45.light, 19.sp, Modifier.fillMaxSize().background(color(if (skin == Skin.Wmp9) 0x101829 else if (skin == Skin.Wmp10) 0x101C38 else 0x0B0E12)))
                         }
                         Toast()
                     }
                 }
                 val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-                if (skin == Skin.Wmp10) body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp).border(2.dp, glass(0x1B3266, 0xA9C3EC), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
-                else body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides))
-                if (skin == Skin.Wmp10) DeckTen(wide || low) else Deck(skin, wide || low)
+                when {
+                    skin == Skin.Wmp9 && wide -> Row(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 4.dp)) {
+                        LeftRailNine(tab) { if (it == Tab.Library && tab == Tab.Library) ui.open(null); tab = it }
+                        Spacer(Modifier.width(5.dp))
+                        body(Modifier.weight(1f).fillMaxHeight().border(2.dp, glass(0x465877, 0xEEF3FA), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
+                    }
+                    skin == Skin.Wmp9 -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 3.dp).border(2.dp, glass(0x465877, 0xEEF3FA), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
+                    skin == Skin.Wmp10 -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp).border(2.dp, glass(0x1B3266, 0xA9C3EC), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
+                    else -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides))
+                }
+                when (skin) {
+                    Skin.Wmp9 -> DeckNine(wide || low)
+                    Skin.Wmp10 -> DeckTen(wide || low)
+                    else -> Deck(skin, wide || low)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun TopBarNine() {
+    val ui = LocalUi.current
+    val look = LocalLook.current
+    Row(Modifier.fillMaxWidth().fill(look.tabs).underline(color(0x6E809E)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(38.dp)
+        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(Icons.Note, look.accent, 15.dp)
+        Words("Old Player", look.text, 13.5.sp, Modifier.padding(start = 6.dp, end = 18.dp), bold = true)
+        TabItem(t("效果 ▾", "Effects ▾"), null) { ui.vizMenu() }
+        TabItem(t("皮肤 ▾", "Skins ▾"), null) { ui.skinMenu() }
+        TabItem(t("速度 ▾", "Speed ▾"), null) { ui.speedMenu() }
+        TabItem(t("定时 ▾", "Sleep ▾"), null) { ui.sleepMenu() }
+    }
+}
+
+@Composable
+private fun LeftRailNine(tab: Tab, choose: (Tab) -> Unit) {
+    val ui = LocalUi.current
+    val railBrush = Brush.horizontalGradient(listOf(color(0x4E658C), color(0x2D4165), color(0x1E2E4D)))
+    Column(Modifier.width(116.dp).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(railBrush).border(1.dp, color(0x1A2842), RoundedCornerShape(4.dp)).padding(vertical = 6.dp)) {
+        RailTabNine(t("正在播放", "Now Playing"), Icons.Play, tab == Tab.Now) { choose(Tab.Now) }
+        RailTabNine(t("媒体库", "Library"), Icons.Note, tab == Tab.Library) { choose(Tab.Library) }
+        RailTabNine(t("歌词", "Lyrics"), Icons.Lyrics, tab == Tab.Lyrics) { choose(Tab.Lyrics) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).height(1.dp).background(color(0x5A74A0).copy(alpha = 0.6f)))
+        RailTabNine(t("效果 ▾", "Effects ▾"), Icons.Full, false) { ui.vizMenu() }
+        RailTabNine(t("皮肤 ▾", "Skins ▾"), Icons.Disc, false) { ui.skinMenu() }
+        RailTabNine(t("设置", "Settings"), Icons.Tune, false) { ui.openSettings() }
+        Spacer(Modifier.weight(1f))
+        ui.track?.let { tr ->
+            Column(Modifier.fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(3.dp)).background(color(0x16233B)).border(1.dp, color(0x4C648C), RoundedCornerShape(3.dp)).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Cover(tr, Covers.SMALL, Modifier.size(92.dp).border(1.dp, color(0x5C77A6)))
+                Words(tr.displayTitle, color(0xD8E6FC), 10.5.sp, Modifier.padding(top = 4.dp), align = TextAlign.Center)
+                Words(tr.displayArtist, color(0x8DA7D1), 9.5.sp, align = TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailTabNine(text: String, icon: Path, on: Boolean, onClick: () -> Unit) {
+    Press(null, onClick, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), role = Role.Tab, chosen = on.takeIf { it }) { down ->
+        val bg = when {
+            on -> glass(0.0 to 0xFFFFFF, 0.45 to 0xDCE9FA, 0.52 to 0xC2D7F4, 1.0 to 0x9CB9E4)
+            down -> glass(0.0 to 0x7290BE, 0.5 to 0x4E6A99, 1.0 to 0x3B5582)
+            else -> glass(0.0 to 0x56709B, 0.48 to 0x3C537C, 0.52 to 0x2E4266, 1.0 to 0x374F79)
+        }
+        val fg = if (on) color(0x13264A) else color(0xEAF1FC)
+        Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(3.dp)).fill(bg).border(1.dp, if (on) color(0xE8F2FF) else color(0x1C2C4A), RoundedCornerShape(3.dp)).padding(start = 3.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(3.dp).height(22.dp).clip(RoundedCornerShape(1.5.dp)).background(if (on) color(0x8EF05A) else Color.Transparent))
+            Spacer(Modifier.width(5.dp))
+            Glyph(icon, fg, 12.dp)
+            Spacer(Modifier.width(5.dp))
+            Words(text, fg, 11.5.sp, bold = on)
         }
     }
 }
@@ -83,7 +156,7 @@ private fun Tabs(tab: Tab, wide: Boolean, choose: (Tab) -> Unit) {
 @Composable
 private fun TabItem(text: String, on: Boolean?, onClick: () -> Unit) {
     val look = LocalLook.current
-    val round = look === WmpLook.Ten
+    val round = look === WmpLook.Nine || look === WmpLook.Ten
     val shape = if (round) RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp) else RectangleShape
     Press(null, onClick, Modifier.fillMaxHeight().padding(top = if (round) 6.dp else 0.dp, start = if (round) 3.dp else 0.dp), role = if (on == null) Role.Button else Role.Tab, chosen = on) { down ->
         Box(Modifier.fillMaxHeight().clip(shape).then(if (on == true) Modifier.fill(look.tabOn) else if (down) Modifier.background(look.text.copy(alpha = 0.2f)) else Modifier).padding(horizontal = 13.dp), Alignment.Center) {
@@ -97,9 +170,19 @@ private fun TabItem(text: String, on: Boolean?, onClick: () -> Unit) {
 @Composable
 private fun NowPane(wide: Boolean) {
     val look = LocalLook.current
-    if (wide) Row(Modifier.fillMaxSize()) { VizView(Modifier.weight(1f).fillMaxHeight()); QueuePane(Modifier.width(280.dp).fillMaxHeight()) }
+    val viz: @Composable (Modifier) -> Unit = { m ->
+        val ui = LocalUi.current
+        Box(m) {
+            VizView(Modifier.fillMaxSize())
+            Press(t("切换效果清晰度", "Toggle effect quality"), { ui.setVizLowRes(!ui.vizLowRes) },
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x99000000)).border(1.dp, Color(0x80FFFFFF), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Words(if (ui.vizLowRes) t("低清", "SD") else t("高清", "HD"), Color.White, 11.5.sp, bold = true)
+            }
+        }
+    }
+    if (wide) Row(Modifier.fillMaxSize()) { viz(Modifier.weight(1f).fillMaxHeight()); QueuePane(Modifier.width(280.dp).fillMaxHeight()) }
     else Column(Modifier.fillMaxSize()) {
-        VizView(Modifier.fillMaxWidth().weight(1.25f))
+        viz(Modifier.fillMaxWidth().weight(1.25f))
         Box(Modifier.fillMaxWidth().height(4.dp).fill(look.bar))
         QueuePane(Modifier.fillMaxWidth().weight(1f))
     }
@@ -110,8 +193,18 @@ private fun QueuePane(modifier: Modifier) {
     val ui = LocalUi.current
     val look = LocalLook.current
     val pale = look === WmpLook.Twelve
-    val back = if (pale) color(0xF7FAFD) else if (look === WmpLook.Ten) color(0x14213F) else color(0x101214)
-    val text = if (pale) color(0x2B4259) else if (look === WmpLook.Ten) color(0xD6E2F8) else color(0xD5DBE0)
+    val back = when {
+        pale -> color(0xF7FAFD)
+        look === WmpLook.Nine -> color(0x121A2B)
+        look === WmpLook.Ten -> color(0x14213F)
+        else -> color(0x101214)
+    }
+    val text = when {
+        pale -> color(0x2B4259)
+        look === WmpLook.Nine -> color(0xD8E4F8)
+        look === WmpLook.Ten -> color(0xD6E2F8)
+        else -> color(0xD5DBE0)
+    }
     val now = if (look === WmpLook.Eleven) color(0x6FD6F2) else look.now
     Column(modifier.background(back)) {
         ui.track?.let { track ->
@@ -494,6 +587,59 @@ private fun Pill(width: Dp, orb: Dp) {
             }
         }
         Orb(orb)
+    }
+}
+
+@Composable
+private fun DeckNine(flat: Boolean) {
+    val ui = LocalUi.current
+    val look = LocalLook.current
+    val status: @Composable (Modifier) -> Unit = { m ->
+        Row(m.height(40.dp).background(color(0x0B1220), RoundedCornerShape(4.dp)).drawWithContent { drawContent(); drawRect(glass(0x32FFFFFF, 0x05FFFFFF), size = Size(size.width, size.height * 0.4f)) }
+            .border(1.dp, color(0x394B6A), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Words(ui.track?.let { "${it.displayTitle}  -  ${it.displayArtist}" } ?: t("就绪", "Ready"), color(0xB6F5A8), 12.5.sp)
+                if (ui.info != null) Words(ui.formatText, color(0x7D9EC9), 10.sp)
+            }
+            if (ui.track != null) Words("${ui.positionText} / ${Track.formatTime((ui.duration * 1000).toLong())}", color(0x88F060), 12.5.sp, Modifier.padding(start = 8.dp), bold = true)
+        }
+    }
+    val buttons: @Composable RowScope.() -> Unit = {
+        SilverMetal(t("停止", "Stop"), Icons.Stop, ui.player::stop)
+        SilverMetal(t("上一首", "Previous"), Icons.Previous, ui.player::previous)
+        SilverMetal(t("下一首", "Next"), Icons.Next, ui.player::next)
+    }
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(6.dp, 5.dp), Alignment.CenterStart) {
+        Column(Modifier.fillMaxWidth().padding(start = 42.dp).clip(RoundedCornerShape(20.dp, 8.dp, 8.dp, 20.dp)).fill(look.bar).border(1.dp, color(0x465877), RoundedCornerShape(20.dp, 8.dp, 8.dp, 20.dp)).padding(start = 54.dp, end = 10.dp, top = 5.dp, bottom = 6.dp)) {
+            SeekLine(Modifier.fillMaxWidth())
+            if (flat) Row(verticalAlignment = Alignment.CenterVertically) { buttons(); VolumeWedge(Modifier.padding(horizontal = 6.dp)); status(Modifier.weight(1f)); ShuffleButton(); RepeatButton(); SettingsButton() }
+            else {
+                status(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { buttons(); ShuffleButton(); RepeatButton(); SettingsButton() }
+            }
+        }
+        Canvas(Modifier.size(90.dp)) {
+            val r = size.minDimension / 2
+            drawCircle(color(0x465877), r)
+            drawCircle(look.bar, r - 1.dp.toPx())
+            drawCircle(68.light, r - 3.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(glass(0x3F5272, 0xD6E2F2), r - 8.dp.toPx())
+        }
+        Box(Modifier.size(90.dp), Alignment.Center) { Orb(70.dp) }
+    }
+}
+
+@Composable
+private fun SilverMetal(name: String, icon: Path, onClick: () -> Unit) {
+    val look = LocalLook.current
+    Press(name, onClick, Modifier.size(40.dp)) { down ->
+        Canvas(Modifier.size(34.dp)) {
+            val r = size.minDimension / 2
+            drawCircle(color(0x3F506E), r)
+            drawCircle(if (down) glass(0xFFFFFF, 0xA9C8EE) else look.pill, r - 1.dp.toPx())
+            drawOval(glass(0.0 to 0xF0FFFFFF, 0.45 to 0x18FFFFFF, 1.0 to 0x00FFFFFF), Offset(r * 0.28f, r * 0.14f), Size(r * 1.44f, r * 0.8f))
+            glyph(icon, SolidColor(color(0x1A2B48)), r * 0.92f)
+        }
     }
 }
 

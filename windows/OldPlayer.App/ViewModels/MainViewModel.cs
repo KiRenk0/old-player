@@ -36,7 +36,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     public static readonly IReadOnlyList<SkinInfo> Skins =
     [
-        new("wmp11", Tr("WMP 11 黑色玻璃", "WMP 11 black glass")), new("wmp10", Tr("WMP 10 XP 蓝", "WMP 10 XP blue")), new("wmp12", Tr("WMP 12 浅蓝", "WMP 12 pale blue")),
+        new("wmp11", Tr("WMP 11 黑色玻璃", "WMP 11 black glass")), new("wmp10", Tr("WMP 10 XP 蓝", "WMP 10 XP blue")), new("wmp9", Tr("WMP 9 经典银", "WMP 9 classic silver")), new("wmp12", Tr("WMP 12 浅蓝", "WMP 12 pale blue")),
         new("winamp", Tr("经典绿显", "Classic Green LCD")), new("zune", Tr("极简暗黑", "Minimal Dark")),
         new("iphone", Tr("老 iPhone 音乐", "Old iPhone Music")), new("ipod", Tr("iPod 转盘", "iPod click wheel")),
     ];
@@ -93,6 +93,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         _skin = Skins.Any(s => s.Id == settings.Skin) ? settings.Skin : "wmp11";
         _currentViz = AllViz.FirstOrDefault(p => p.Id == settings.Viz) ?? AllViz[0];
+        _vizLowRes = settings.VizLowRes;
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         Reload();
@@ -865,7 +866,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReplayGain: Settings.Engine.ReplayGain.ToString(), ReplayGainPreampDb: Settings.Engine.ReplayGainPreampDb,
         CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
         OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
-        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks);
+        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes);
 
     public void ExportBackup(string path)
     {
@@ -909,6 +910,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (s.Shuffle != null) Shuffle = s.Shuffle.Value;
             if (Enum.TryParse<RepeatMode>(s.Repeat, out var rep)) Repeat = rep;
             if (s.WheelClicks != null) Settings.WheelClicks = s.WheelClicks.Value;
+            if (s.VizLowRes != null) VizLowRes = s.VizLowRes.Value;
             Settings.Save();
 
             var res = Backup.Restore(Library, data);
@@ -932,12 +934,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _skin;
     [ObservableProperty] private VizPreset _currentViz;
+    [ObservableProperty] private bool _vizLowRes;
+
+    public string VizQualityLabel => VizLowRes ? Tr("低清", "SD") : Tr("高清", "HD");
 
     partial void OnSkinChanged(string value) => Settings.Skin = value;
     partial void OnCurrentVizChanged(VizPreset value) => Settings.Viz = value.Id;
+    partial void OnVizLowResChanged(bool value)
+    {
+        Settings.VizLowRes = value;
+        Settings.Save();
+        OnPropertyChanged(nameof(VizQualityLabel));
+    }
     [RelayCommand] private void SetSkin(string id) => Skin = id;
     [RelayCommand] private void NextViz() => StepViz(1);
     [RelayCommand] private void PreviousViz() => StepViz(-1);
+    [RelayCommand] private void ToggleVizLowRes() => VizLowRes = !VizLowRes;
 
     private void StepViz(int by)
     {

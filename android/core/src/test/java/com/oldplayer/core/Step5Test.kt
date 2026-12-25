@@ -1,12 +1,15 @@
 package com.oldplayer.core
 
+import com.oldplayer.core.library.Backup
 import com.oldplayer.core.library.HistoryRow
 import com.oldplayer.core.library.LocalStats
 import com.oldplayer.core.library.StatsRange
 import com.oldplayer.core.library.Track
+import com.oldplayer.core.plugins.PluginManifest
 import com.oldplayer.core.sources.LastFmClient
 import com.oldplayer.core.sources.LastFmConfig
 import com.oldplayer.core.sources.LastFmScrobbler
+import com.oldplayer.core.visuals.VizQuality
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -147,5 +150,23 @@ class Step5Test {
             server.close()
             queueFile.delete()
         }
+    }
+
+    @Test fun vizQualityScalesLowResAndPreservesHdAndTiny() {
+        assertEquals(1920 to 1080, VizQuality.renderSize(1920, 1080, false))
+        assertEquals(356 to 200, VizQuality.renderSize(1920, 1080, true))
+        assertEquals(298 to 200, VizQuality.renderSize(790, 530, true))
+        assertEquals(144 to 108, VizQuality.renderSize(320, 240, true))
+        assertEquals(40 to 30, VizQuality.renderSize(40, 30, true))
+    }
+
+    @Test fun wmp9ThemeAndBackupVizLowResRoundTrip() {
+        val manifest = PluginManifest.parse("""{"api":1,"id":"wmp9-theme","name":"银色主题","version":"1.0","themes":[{"id":"classic","name":"经典银","base":"wmp9","accent":"#2a5eb8"}]}""")
+        assertEquals("wmp9", manifest.themes.single().base)
+
+        val json = """{"format":"oldplayer-backup","version":1,"exportedAt":0,"settings":{"skin":"wmp9","vizLowRes":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}"""
+        val parsed = Backup.parse(json)
+        assertEquals("wmp9", parsed.settings.skin)
+        assertEquals(true, parsed.settings.vizLowRes)
     }
 }

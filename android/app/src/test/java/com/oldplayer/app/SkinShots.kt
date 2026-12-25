@@ -92,6 +92,9 @@ private const val TABLET = "zh-rCN-w1000dp-h700dp-xhdpi"
 @org.robolectric.annotation.Config(qualifiers = PHONE)
 class PhoneShots : SkinShots() {
     @Test fun all() {
+        shot("w9-now", Skin.Wmp9)
+        shot("w9-lib", Skin.Wmp9) { tap("媒体库"); settle(); tap("歌曲") }
+        shot("w9-menu", Skin.Wmp9) { tap("皮肤 ▾") }
         shot("w10-now", Skin.Wmp10)
         shot("w10-lib", Skin.Wmp10) { tap("媒体库"); settle(); tap("歌曲") }
         shot("w11-now", Skin.Wmp11)
@@ -116,6 +119,7 @@ class PageShots : SkinShots() {
     }.toByteArray()
     @Test fun all() {
         page("set-ip", Skin.Iphone) { Window.Settings }
+        page("set-w9", Skin.Wmp9) { Window.Settings }
         page("set-w11", Skin.Wmp11) { Window.Settings }
         page("set-w10", Skin.Wmp10) { Window.Settings }
         page("eq-ip", Skin.Iphone) { Window.Equalizer }
@@ -144,6 +148,7 @@ class PageShots : SkinShots() {
 class TurnedShots : SkinShots() {
     @Test fun all() {
         shot("ip-flow", Skin.Iphone)
+        shot("ip-flow-back", Skin.Iphone) { press("Cover Flow") }
         shot("pod-wide", Skin.Ipod)
     }
 }
@@ -151,6 +156,8 @@ class TurnedShots : SkinShots() {
 @org.robolectric.annotation.Config(qualifiers = TABLET)
 class TabletShots : SkinShots() {
     @Test fun all() {
+        shot("w9-wide", Skin.Wmp9)
+        shot("w9-wide-lib", Skin.Wmp9) { tap("媒体库") }
         shot("w11-wide", Skin.Wmp11)
         shot("w10-wide", Skin.Wmp10) { tap("媒体库") }
         shot("ip-wide", Skin.Iphone)

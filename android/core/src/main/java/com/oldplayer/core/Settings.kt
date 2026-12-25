@@ -24,6 +24,7 @@ class Settings(context: Context) {
 
     var skin by text("iphone")
     var viz by text("")
+    var vizLowRes by flag(false)
     /** See [Lang.choose]. */
     var language by text("")
     /** Folders the user picked, one uri a line. */

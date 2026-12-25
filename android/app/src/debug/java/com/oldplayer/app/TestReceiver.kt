@@ -79,6 +79,7 @@ class TestReceiver : BroadcastReceiver() {
             "remove" -> music.sources.all.filter { it.name == arg }.forEach { music.removeSource(it.id) }
             "skin" -> screen(music) { wear(Skin.entries.first { it.id == arg }) }
             "viz" -> screen(music) { show(effects.first { it.id == arg }) }
+            "viz-quality" -> screen(music) { setVizLowRes(arg.equals("low", ignoreCase = true)) }
             "plugin" -> screen(music) { offerPlugin { File(context.cacheDir, arg).inputStream() } } // waits for a tap on "Install"
             "turn" -> TestScreen.now?.let { a -> a.runOnUiThread { a.requestedOrientation = arg.toInt() } } // 0 landscape, 1 portrait
             "update" -> screen(music) { updater.tap() }

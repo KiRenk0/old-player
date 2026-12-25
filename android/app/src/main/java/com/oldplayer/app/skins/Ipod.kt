@@ -45,13 +45,24 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
     var scrubbing by mutableStateOf(false)
     var volumeShown by mutableStateOf(false)
     var clicks by mutableStateOf(ui.settings.wheelClicks)
+    var flowSongIndex by mutableIntStateOf(0)
     val flow = FlowState()
     private var hiding: Job? = null
     private var seeking: Job? = null
 
     init { screens.add(main()); if (ui.playing) layer = Layer.Now }
 
-    fun show(to: Layer, forward: Boolean = true) { deeper = forward; scrubbing = false; layer = to }
+    fun show(to: Layer, forward: Boolean = true) {
+        deeper = forward
+        scrubbing = false
+        if (to == Layer.Flow) {
+            val idx = ui.track?.let { now -> ui.albums.indexOfFirst { a -> a.tracks.any { it.id == now.id } } } ?: -1
+            scope.launch {
+                if (idx >= 0) flow.jump(idx) else flow.snapClosed()
+            }
+        }
+        layer = to
+    }
     fun push(s: Screen) { screens.add(s); show(Layer.Menu) }
     private fun screen(title: () -> String, wide: Boolean, entries: List<Entry>) = push(Screen(title, wide, entries))
 
@@ -59,7 +70,9 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry("Cover Flow", true) { show(Layer.Flow) },
         Entry(t("音乐", "Music"), true) { music() },
         Entry(t("随机播放歌曲", "Shuffle Songs")) { ui.shuffleAll(); show(Layer.Now) },
-        Entry(t("效果", "Effects"), true) { screen({ t("效果", "Effects") }, true, ui.effects.map { p -> Entry(p.fullName) { ui.show(p); show(Layer.Viz) } }) },
+        Entry(t("效果", "Effects"), true) { screen({ t("效果", "Effects") }, true, listOf(
+            Entry(if (ui.vizLowRes) t("画质：低清（切换高清）", "Quality: Low-res (switch to HD)") else t("画质：高清（切换低清）", "Quality: HD (switch to Low-res)")) { ui.setVizLowRes(!ui.vizLowRes); show(Layer.Viz) },
+        ) + ui.effects.map { p -> Entry(p.fullName) { ui.show(p); show(Layer.Viz) } }) },
         Entry(t("歌词", "Lyrics"), true) { show(Layer.Words) },
         Entry(t("设置", "Settings"), true) { settings() },
         Entry(t("正在播放", "Now Playing"), true) { show(Layer.Now) }))
@@ -98,7 +111,12 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
     fun turned(steps: Int) {
         when {
             layer == Layer.Menu -> screens.last().let { it.index = (it.index + steps).coerceIn(0, max(0, it.entries.size - 1)) }
-            layer == Layer.Flow -> scope.launch { flow.go(flow.index + steps) }
+            layer == Layer.Flow -> {
+                if (flow.flipped) {
+                    val tracks = ui.albums.getOrNull(flow.index)?.tracks.orEmpty()
+                    if (tracks.isNotEmpty()) flowSongIndex = (flowSongIndex + steps).coerceIn(0, tracks.size - 1)
+                } else scope.launch { flow.go(flow.index + steps) }
+            }
             layer == Layer.Now && scrubbing -> {
                 // Show the place at once, but let the wheel come to rest before the song jumps there.
                 val to = (ui.progress + steps * 0.01f).coerceIn(0f, 1f)
@@ -126,11 +144,27 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
             WheelKey.PlayPause -> ui.player.toggle()
             WheelKey.Next -> if (layer == Layer.Viz) ui.nextViz(1) else ui.player.next()
             WheelKey.Previous -> if (layer == Layer.Viz) ui.nextViz(-1) else ui.player.previous()
-            WheelKey.Menu -> if (!atTop) { if (layer == Layer.Menu) screens.removeAt(screens.size - 1); show(Layer.Menu, false) }
+            WheelKey.Menu -> {
+                if (layer == Layer.Flow && flow.flipped) { scope.launch { flow.flipClose() }; return }
+                if (!atTop) { if (layer == Layer.Menu) screens.removeAt(screens.size - 1); show(Layer.Menu, false) }
+            }
             // Like the original: each press shows the next side of what is playing.
             WheelKey.Centre -> when (layer) {
                 Layer.Menu -> screens.last().let { it.entries.getOrNull(it.index)?.go() }
-                Layer.Flow -> ui.albums.getOrNull(flow.index)?.let { songs(it.title, it.tracks) }
+                Layer.Flow -> {
+                    val album = ui.albums.getOrNull(flow.index) ?: return
+                    if (flow.flipped) {
+                        val tracks = album.tracks
+                        if (tracks.isNotEmpty()) {
+                            ui.play(tracks, flowSongIndex.coerceIn(0, tracks.size - 1))
+                            scope.launch { flow.snapClosed() }
+                            show(Layer.Now)
+                        }
+                    } else {
+                        flowSongIndex = 0
+                        scope.launch { flow.flipOpen() }
+                    }
+                }
                 Layer.Now -> if (!scrubbing && ui.track != null) scrubbing = true else { scrubbing = false; layer = Layer.Words }
                 Layer.Words -> layer = Layer.Viz
                 Layer.Viz -> layer = Layer.Now
@@ -318,8 +352,48 @@ private fun NowLayer(pod: Pod) {
 
 @Composable
 private fun FlowLayer(pod: Pod) = Column(Modifier.fillMaxSize().background(Color.Black)) {
-    CoverFlow(pod.ui.albums, pod.flow, Modifier.weight(1f).fillMaxWidth()) { pod.pressed(WheelKey.Centre) }
+    CoverFlow(
+        items = pod.ui.albums,
+        state = pod.flow,
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        flipAspect = 1.45f,
+        backContent = { album, _ ->
+            Column(Modifier.fillMaxSize().background(Color.White).border(1.dp, color(0x68707A))) {
+                Column(Modifier.fillMaxWidth().fill(glass(0.0 to 0xFFFFFF, 1.0 to 0xD9DFE7)).underline(color(0xA6B0BC)).padding(6.dp, 3.dp)) {
+                    Words(album.title, color(0x14181E), 11.5.sp, bold = true)
+                    Words(album.subtitle, color(0x58606A), 10.sp)
+                }
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(pod.flowSongIndex) {
+                    if (album.tracks.isNotEmpty()) listState.scrollToItem(pod.flowSongIndex.coerceIn(0, album.tracks.size - 1))
+                }
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).fillMaxWidth(), listState) {
+                    items(album.tracks.size) { i ->
+                        val t = album.tracks[i]
+                        val on = i == pod.flowSongIndex
+                        Row(
+                            Modifier.fillMaxWidth().height(21.dp)
+                                .then(if (on) Modifier.fill(bar) else Modifier.background(Color.White))
+                                .clickable {
+                                    pod.flowSongIndex = i
+                                    pod.ui.play(album.tracks, i)
+                                    pod.scope.launch { pod.flow.snapClosed() }
+                                    pod.show(Layer.Now)
+                                }
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Words(t.displayTitle, if (on) Color.White else Color.Black, 11.sp, Modifier.weight(1f), bold = true)
+                            Words(t.durationText, if (on) Color.White else color(0x58606A), 10.sp, Modifier.padding(start = 6.dp))
+                        }
+                    }
+                }
+            }
+        },
+    ) { pod.pressed(WheelKey.Centre) }
     val a = pod.ui.albums.getOrNull(pod.flow.index)
-    Words(a?.title ?: "", Color.White, 12.5.sp, Modifier.fillMaxWidth().padding(horizontal = 10.dp), bold = true, align = TextAlign.Center)
-    Words(a?.subtitle ?: "", color(0xB0B6BE), 11.5.sp, Modifier.fillMaxWidth().padding(10.dp, 0.dp, 10.dp, 6.dp), align = TextAlign.Center)
+    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = (1f - pod.flow.flipProgress * 2.2f).coerceIn(0f, 1f) }) {
+        Words(a?.title ?: "", Color.White, 12.5.sp, Modifier.fillMaxWidth().padding(horizontal = 10.dp), bold = true, align = TextAlign.Center)
+        Words(a?.subtitle ?: "", color(0xB0B6BE), 11.5.sp, Modifier.fillMaxWidth().padding(10.dp, 0.dp, 10.dp, 6.dp), align = TextAlign.Center)
+    }
 }

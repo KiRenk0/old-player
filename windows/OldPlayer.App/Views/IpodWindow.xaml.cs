@@ -48,6 +48,7 @@ public partial class IpodWindow
         Flow.Items = Model.GroupsOf(Section.Albums, Model.AllTracks);
         Flow.IndexChanged += CaptionFlow;
         Flow.Opened += OpenAlbum;
+        Flow.FlipProgressChanged += p => FlowCaption.Opacity = Math.Clamp(1 - p * 2.2, 0, 1);
         _volumeShown = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
         _volumeShown.Tick += (_, _) => { _volumeShown.Stop(); UpdateBar(); };
         _clock = new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => UpdateBattery(), Dispatcher);
@@ -66,7 +67,10 @@ public partial class IpodWindow
         new("Cover Flow", () => Show(Layer.Flow, 1), true),
         new(Tr("音乐", "Music"), () => Push(MusicPage()), true),
         new(Tr("随机播放歌曲", "Shuffle Songs"), () => { Model.ShuffleAllCommand.Execute(null); Show(Layer.Now, 1); }),
-        new(Tr("效果", "Effects"), () => Push(new Page(Tr("效果", "Effects"), [.. Model.AllViz.Select(v => new IpodEntry(v.FullName, () => { Model.CurrentViz = v; Show(Layer.Viz, 1); }))], true)), true),
+        new(Tr("效果", "Effects"), () => Push(new Page(Tr("效果", "Effects"), [
+            new(Model.VizLowRes ? Tr("画质：低清（切换高清）", "Quality: Low-res (switch to HD)") : Tr("画质：高清（切换低清）", "Quality: HD (switch to Low-res)"), () => { Model.ToggleVizLowResCommand.Execute(null); Show(Layer.Viz, 1); }),
+            .. Model.AllViz.Select(v => new IpodEntry(v.FullName, () => { Model.CurrentViz = v; Show(Layer.Viz, 1); })),
+        ], true)), true),
         new(Tr("歌词", "Lyrics"), () => Show(Layer.Words, 1), true),
         new(Tr("设置", "Settings"), () => Push(SettingsPage()), true),
         new(Tr("正在播放", "Now Playing"), () => Show(Layer.Now, 1), true),
@@ -108,7 +112,22 @@ public partial class IpodWindow
 
     private void Push(Page page) { _pages.Push(page); Show(Layer.Menu, 1); }
 
-    private void OpenAlbum(GroupItem g) => Push(SongPage(g.Title, g.Tracks));
+    private void OpenAlbum(GroupItem g)
+    {
+        FlowBackTitle.Text = g.Title;
+        FlowBackArtist.Text = g.Subtitle;
+        FlowBackList.Show([.. g.Tracks.Select((t, i) => new IpodEntry(t.DisplayTitle, () => { Model.Player.PlayAll(g.Tracks, i); Flow.ResetFlipImmediate(); Show(Layer.Now, 1); }, Cover: t, Value: () => t.DurationText))], 0);
+        Dispatcher.BeginInvoke(() => Flow.FlipOpen(), DispatcherPriority.Loaded);
+    }
+
+    private void OnFlowBackListClick(object sender, MouseButtonEventArgs e)
+    {
+        var row = FlowBackList.RowAt(e.GetPosition(FlowBackList).Y);
+        if (row < 0 || row >= FlowBackList.Entries.Count) return;
+        FlowBackList.MoveTo(row);
+        FlowBackList.Entries[row].Go();
+        e.Handled = true;
+    }
 
     // ---- screen --------------------------------------------------------------------------------
 
@@ -133,7 +152,15 @@ public partial class IpodWindow
             ShowSide();
         }
         else Caption.Text = layer == Layer.Now ? Tr("正在播放", "Now Playing") : Model.Current?.DisplayTitle ?? Tr("歌词", "Lyrics");
-        if (layer == Layer.Flow) CaptionFlow();
+        if (layer == Layer.Flow)
+        {
+            var albums = Flow.Items;
+            var idx = Model.Current is { } now ? albums.ToList().FindIndex(a => a.Tracks.Any(t => t.Id == now.Id)) : -1;
+            if (idx >= 0) Flow.JumpTo(idx);
+            Flow.ResetFlipImmediate();
+            FlowCaption.Opacity = 1;
+            CaptionFlow();
+        }
         UpdateBar();
         if (from == 0) return;
         var target = layer switch { Layer.Menu => (FrameworkElement)List, Layer.Now => NowLayer, Layer.Flow => FlowLayer, Layer.Words => WordsLayer, _ => VizLayer };
@@ -205,7 +232,10 @@ public partial class IpodWindow
                 _pages.Peek().Index = List.Index;
                 if (!_pages.Peek().Wide) ShowSide();
                 break;
-            case Layer.Flow: Flow.Index += steps; break;
+            case Layer.Flow:
+                if (Flow.IsFlipped) FlowBackList.MoveTo(FlowBackList.Index + steps);
+                else Flow.Index += steps;
+                break;
             case Layer.Now when _scrubbing:
                 Model.BeginSeek();
                 Model.Progress += steps * 0.01;
@@ -230,6 +260,7 @@ public partial class IpodWindow
             case Pressed.Next: Model.NextCommand.Execute(null); break;
             case Pressed.Previous: Model.PreviousCommand.Execute(null); break;
             case Pressed.Menu:
+                if (_layer == Layer.Flow && Flow.IsFlipped) { Flow.FlipClose(); break; }
                 if (_layer == Layer.Menu && _pages.Count > 1) _pages.Pop();
                 else if (_layer == Layer.Menu) break;
                 Show(Layer.Menu, -1);
@@ -243,7 +274,8 @@ public partial class IpodWindow
         switch (_layer)
         {
             case Layer.Menu when List.Entries.Count > 0: List.Entries[List.Index].Go(); break;
-            case Layer.Flow when Flow.Selected is { } album: OpenAlbum(album); break;
+            case Layer.Flow when Flow.IsFlipped && FlowBackList.Entries.Count > 0: FlowBackList.Entries[FlowBackList.Index].Go(); break;
+            case Layer.Flow when !Flow.IsFlippingOrFlipped && Flow.Selected is { } album: OpenAlbum(album); break;
             // Like the original: each press shows the next side of what is playing.
             case Layer.Now when !_scrubbing: _scrubbing = true; UpdateBar(); break;
             case Layer.Now: Show(Layer.Words, 0); break;

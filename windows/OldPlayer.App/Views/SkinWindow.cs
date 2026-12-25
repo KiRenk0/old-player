@@ -157,6 +157,10 @@ public class SkinWindow : Window
             menu.Items.Add(sub);
         }
         menu.Items.Add(new Separator());
+        var quality = new MenuItem { Header = Tr("画质", "Quality") };
+        quality.Items.Add(Item(Tr("高清", "High definition (HD)"), () => Model.VizLowRes = false, !Model.VizLowRes));
+        quality.Items.Add(Item(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), () => Model.VizLowRes = true, Model.VizLowRes));
+        menu.Items.Add(quality);
         menu.Items.Add(Item(Tr("全屏显示", "Full screen"), () => FullScreenViz.Show(Model), keys: "F11"));
         return menu;
 
