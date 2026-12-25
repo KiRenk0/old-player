@@ -28,6 +28,8 @@ public partial class App
     {
         base.OnStartup(e);
         if (Updater.InstalledFrom(e.Args)) { Shutdown(); return; }
+        if (e.Args.Contains("--register-assoc")) { try { FileAssociations.Register(Environment.ProcessPath); } catch { } Shutdown(); return; }
+        if (e.Args.Contains("--unregister-assoc")) { try { FileAssociations.Unregister(); } catch { } Shutdown(); return; }
         var files = e.Args.Where(a => !a.StartsWith("--")).Select(Path.GetFullPath).ToArray();
         _instance = new Mutex(true, InstanceName, out var first);
         if (!first)

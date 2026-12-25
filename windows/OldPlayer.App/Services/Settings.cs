@@ -68,21 +68,24 @@ public sealed class Settings
 
     private static string FindDataFolder()
     {
-        var beside = Path.Combine(AppContext.BaseDirectory, "data");
-        try
+        // Installer builds place a ".installed" marker beside the exe so user data lives in %LocalAppData%\OldPlayer.
+        var installed = File.Exists(Path.Combine(AppContext.BaseDirectory, ".installed"));
+        if (!installed)
         {
-            Directory.CreateDirectory(beside);
-            var probe = Path.Combine(beside, ".write-test");
-            File.WriteAllText(probe, "");
-            File.Delete(probe);
-            return beside;
+            var beside = Path.Combine(AppContext.BaseDirectory, "data");
+            try
+            {
+                Directory.CreateDirectory(beside);
+                var probe = Path.Combine(beside, ".write-test");
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                return beside;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OldPlayer");
-            Directory.CreateDirectory(local);
-            return local;
-        }
+        var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OldPlayer");
+        Directory.CreateDirectory(local);
+        return local;
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

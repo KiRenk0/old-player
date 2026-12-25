@@ -8,7 +8,9 @@
 
 在 [Releases](https://github.com/KiRenk0/old-player/releases/latest) 下载：
 
-- **Windows 10/11（64 位）**：`OldPlayer-版本-win-x64.zip`，解压后运行 `OldPlayer.exe`，不用另装 .NET。
+- **Windows 10/11（64 位）**：
+  - 安装版：`OldPlayer-版本-win-x64-setup.exe`，双击安装，支持开始菜单/桌面快捷方式、可选注册“打开方式”和卸载，数据保存在 `%LocalAppData%\OldPlayer`。
+  - 便携版：`OldPlayer-版本-win-x64.zip`，解压后运行 `OldPlayer.exe`，不用另装 .NET，数据保存在程序旁的 `data/` 目录。
 - **Android 8 以上**：`OldPlayer-版本.apk`。
 
 以后可以在软件里更新：Windows 在“设置 → 其他 → 检查更新”，Android 在“设置 → 关于 → 检查更新”。只有点了按钮才会访问 GitHub。

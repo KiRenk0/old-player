@@ -8,7 +8,9 @@ A local music player with nostalgic skins and a modern audio engine. The Windows
 
 Grab the latest build from [Releases](https://github.com/KiRenk0/old-player/releases/latest):
 
-- **Windows 10/11 (64-bit)**: `OldPlayer-<version>-win-x64.zip` — unzip and run `OldPlayer.exe` (self-contained, no separate .NET install required).
+- **Windows 10/11 (64-bit)**:
+  - Installer: `OldPlayer-<version>-win-x64-setup.exe` — creates Start Menu/optional Desktop shortcuts, optional "Open with" registration, and uninstaller; stores user data in `%LocalAppData%\OldPlayer`.
+  - Portable: `OldPlayer-<version>-win-x64.zip` — unzip and run `OldPlayer.exe` (self-contained, no separate .NET install required); stores user data in `data/` beside the executable.
 - **Android 8+**: `OldPlayer-<version>.apk`.
 
 In-app updates: on Windows open **Settings → Other → Check for updates**; on Android open **Settings → About → Check for updates**. GitHub is only contacted when you click the button.

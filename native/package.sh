@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds what goes to dist/: a portable Windows zip with its own .NET, a signed APK, and example plugin zips.
-#   package.sh [windows] [android] [plugins]      all when nothing is named
+# Builds what goes to dist/: a portable Windows zip with its own .NET, a Windows installer, a signed APK, and example plugin zips.
+#   package.sh [windows] [windows-setup] [android] [plugins]      all when nothing is named
 set -euo pipefail
 source "$(dirname "$0")/../env.sh"
 VERSION=$(tr -d '\r\n' < "$OP_ROOT/VERSION")
-[ $# -gt 0 ] || set -- windows android plugins
+[ $# -gt 0 ] || set -- windows windows-setup android plugins
 mkdir -p "$OP_ROOT/dist"
 
 for what in "$@"; do case $what in
@@ -28,6 +28,27 @@ with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             p = os.path.join(folder, f)
             z.write(p, os.path.join(os.path.basename(src), os.path.relpath(p, src)))
 P
+    ;;
+  windows-setup)
+    name=OldPlayer-$VERSION-win-x64
+    out="$OP_TOOLS/tmp/publish/$name"
+    [ -f "$out/OldPlayer.exe" ] || { echo "run package.sh windows first (missing $out/OldPlayer.exe)" >&2; exit 1; }
+    ISCC=""
+    for c in "$OP_TOOLS/inno/ISCC.exe" "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program Files/Inno Setup 6/ISCC.exe"; do
+      if [ -f "$c" ]; then ISCC="$c"; break; fi
+    done
+    [ -n "$ISCC" ] || ISCC=$(command -v ISCC.exe || command -v iscc || true)
+    [ -n "$ISCC" ] || { echo "Inno Setup ISCC.exe not found; run native/fetch-tools.sh" >&2; exit 1; }
+    marker="$OP_TOOLS/tmp/installed-marker"
+    : > "$marker"
+    rm -f "$OP_ROOT/dist/$name-setup.exe"
+    MSYS_NO_PATHCONV=1 "$ISCC" \
+      "/DAppVersion=$VERSION" \
+      "/DSourceDir=$(cygpath -w "$out")" \
+      "/DOutDir=$(cygpath -w "$OP_ROOT/dist")" \
+      "/DMarkerFile=$(cygpath -w "$marker")" \
+      "$(cygpath -w "$OP_ROOT/native/oldplayer.iss")"
+    [ -f "$OP_ROOT/dist/$name-setup.exe" ] || { echo "installer build failed" >&2; exit 1; }
     ;;
   android)
     keys="$OP_TOOLS/signing"

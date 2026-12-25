@@ -9,7 +9,7 @@ verified: e85faa1
 ## 事实
 
 - 版本号只在 `VERSION`。`versionCode` = 主×10000 + 次×100 + 修订。
-- `package.sh [windows] [android] [plugins]` → `dist/OldPlayer-<v>-win-x64.zip`、`.apk` 和 `dist/plugin-<id>.zip`。
+- `package.sh [windows] [windows-setup] [android] [plugins]` → `dist/OldPlayer-<v>-win-x64.zip`（便携版）、`dist/OldPlayer-<v>-win-x64-setup.exe`（Inno Setup 安装版，写入 `.installed` 标记使数据落在 `%LocalAppData%\OldPlayer`）、`.apk` 和 `dist/plugin-<id>.zip`。
 - `release.sh 说明.md` 要求：工作区干净、HEAD 等于 `origin/main`、安装包和示例插件 zip 都在。然后用 `gh release create` 一并发布。
 - 客户端查询 GitHub 最新 Release，按结尾 `-win-x64.zip` / `.apk` 选文件，必须有 `sha256:` digest。
 - Windows 由解压出来的新版本执行替换（`--install-to=`、`--after=`），失败全部还原。`data/` 不受影响。

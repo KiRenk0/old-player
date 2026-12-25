@@ -14,6 +14,8 @@ OPENMPT_SHA256=ae4066f3b1d2d1dd7989d6cefd94a01a3b4c4ef486a534e4bdb3a70eaad755ca
 NDK_REL=r28c
 CMAKE_VER=3.31.6
 DOTNET_VER=10.0.405
+INNO_VER=7.1.1
+INNO_TAG=is-7_1_1
 MSYS=msys2-base-x86_64-20261216.tar.xz
 MSYS_SHA256=4fc0648206189b7a97146dcd52ab305e26f64475910d7933f2e905d3d5c2b702
 GOOGLE=https://dl.google.com/android/repository
@@ -68,6 +70,7 @@ unzip_flat() { # zip dest
 }
 
 get "https://builds.dotnet.microsoft.com/dotnet/Sdk/$DOTNET_VER/dotnet-sdk-$DOTNET_VER-win-x64.zip" dotnet-sdk.zip
+get "https://github.com/jrsoftware/issrc/releases/download/$INNO_TAG/innosetup-$INNO_VER-x64.exe" "innosetup-$INNO_VER-x64.exe"
 get "$GOOGLE/cmake-$CMAKE_VER-windows.zip" cmake.zip
 get "$GOOGLE/android-ndk-$NDK_REL-windows.zip" ndk.zip
 get "https://mirrors.tuna.tsinghua.edu.cn/msys2/distrib/x86_64/$MSYS" "$MSYS"
@@ -86,6 +89,9 @@ echo "== verify"
 
 echo "== unpack"
 unzip_flat "$DL/dotnet-sdk.zip" "$OP_TOOLS/dotnet"
+if [ ! -f "$OP_TOOLS/inno/ISCC.exe" ]; then
+  MSYS_NO_PATHCONV=1 "$DL/innosetup-$INNO_VER-x64.exe" /VERYSILENT /CURRENTUSER /DIR="$(cygpath -w "$OP_TOOLS/inno")" /NOICONS /NORESTART
+fi
 unzip_flat "$DL/cmake.zip" "$OP_TOOLS/cmake"
 unzip_top "$DL/$BTBN_ZIP" "$OP_TOOLS/ffmpeg-win"
 unzip_top "$DL/ndk.zip" "$OP_TOOLS/ndk"
