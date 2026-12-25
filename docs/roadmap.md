@@ -101,7 +101,8 @@
 
 - [x] 新增原生 Swift/SwiftUI iOS 工程（`ios/`，iOS 17.0+，兼容 iOS 27.4 / iPhone 12 `arm64e`）：`OldPlayerCore` SwiftPM 内核包（SQLite v3、CUE/编码/歌词/DSP/响度/FFT/队列，附带对齐 `shared/testdata/core.json` 的测试）、`AVAudioEngine` 播放（10 段 EQ/变速/无缝/后台锁屏）、4 套纯代码怀旧皮肤（含 Cover Flow 3D 双面翻转）、Metal 可视化（高清/低清与暂停冻结）、中英双语设置与本地统计
 - [x] 新增 GitHub Actions macOS 云端构建工作流（`.github/workflows/ios.yml`），产出无签名 `.ipa` 供 Windows 侧载
-- [ ] 首次推送触发 GitHub Actions macOS 编译与 `swift test` 验证，并在已连接的 iPhone 12（iOS 27.4）上完成侧载安装与真机验证
+- [x] GitHub Actions macOS 云端 `swift test`（9/9 通过）与 `xcodebuild` 无签名 `.ipa` 编译验证通过（含 `default.metallib`、`viz-presets.json`、`eq-presets.json`）
+- [ ] 使用 Apple ID 自签安装到已连接的 iPhone 12（iOS 27.4）并完成真机实测
 - [ ] 后续阶段：WebDAV/Subsonic/SMB、Last.fm、WebDAV 跨设备同步、JavaScriptCore 插件、智能播放列表、备份恢复与听歌年报
 
 ## 不打算做

@@ -3,7 +3,7 @@ id: ios
 title: iOS 客户端（阶段一核心版）
 when: 修改 ios/ 目录、Metal 可视化或 GitHub Actions iOS 打包流程时
 files: [ios/project.yml, ios/OldPlayerCore, ios/OldPlayerApp, .github/workflows/ios.yml]
-verified: pending-macos-ci
+verified: e8056ed
 ---
 
 ## 结构
@@ -44,7 +44,7 @@ ios/
 
 ## 构建（GitHub Actions macOS）
 
-Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-latest` Runner 上完成：
+Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成（避开 macOS `arm64` 队列拥堵，交叉编译 `generic/platform=iOS`）：
 
 1. `swift test --package-path ios/OldPlayerCore`（运行跨端一致测试）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
