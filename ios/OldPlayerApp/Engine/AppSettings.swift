@@ -52,7 +52,7 @@ final class AppSettings: ObservableObject {
     @Published var onlineLyricsEnabled: Bool {
         didSet { defaults.set(onlineLyricsEnabled, forKey: Keys.onlineLyricsEnabled) }
     }
-    @Published var sortOrder: SortOrder {
+    @Published var sortOrder: OldPlayerCore.SortOrder {
         didSet { defaults.set(sortOrder.rawValue, forKey: Keys.sortOrder) }
     }
     @Published var importedBookmarks: [Data] {
@@ -124,7 +124,7 @@ final class AppSettings: ObservableObject {
         self.volume = min(1.0, max(0.0, vol))
         self.wheelClicks = defaults.object(forKey: Keys.wheelClicks) as? Bool ?? true
         self.onlineLyricsEnabled = defaults.bool(forKey: Keys.onlineLyricsEnabled)
-        self.sortOrder = SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
+        self.sortOrder = OldPlayerCore.SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
         self.importedBookmarks = (defaults.array(forKey: Keys.importedBookmarks) as? [Data]) ?? []
     }
 }

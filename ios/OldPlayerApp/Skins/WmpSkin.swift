@@ -205,7 +205,7 @@ struct WmpSkin: View {
                         .font(.system(size: 13))
                     Spacer()
                     Menu {
-                        ForEach(SortOrder.allCases) { order in
+                        ForEach(OldPlayerCore.SortOrder.allCases) { order in
                             Button(order.title) { store.settings.sortOrder = order }
                         }
                     } label: {

@@ -228,7 +228,7 @@ final class PlayerStore: ObservableObject {
         return String(format: "%d:%02d", m, s)
     }
 
-    private func sortTracks(_ list: [Track], by order: SortOrder) -> [Track] {
+    private func sortTracks(_ list: [Track], by order: OldPlayerCore.SortOrder) -> [Track] {
         switch order {
         case .title: return list.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         case .artist: return list.sorted { $0.displayArtist.localizedStandardCompare($1.displayArtist) == .orderedAscending }
@@ -643,7 +643,7 @@ final class PlayerStore: ObservableObject {
     func stats(for range: StatsRange) -> (plays: Int, listenedMs: Int64, topTracks: [PlayStat], topArtists: [PlayStat], topAlbums: [PlayStat]) {
         guard let db else { return (0, 0, [], [], []) }
         let since = range.sinceMs
-        let tot = (try? db.totals(since: since)) ?? (0, 0)
+        let tot = (try? db.totals(since: since)) ?? (plays: 0, listenedMs: 0)
         let tt = (try? db.topPlayed(column: "title", since: since, limit: 10)) ?? []
         let ta = (try? db.topPlayed(column: "artist", since: since, limit: 10)) ?? []
         let tal = (try? db.topPlayed(column: "album", since: since, limit: 10)) ?? []

@@ -281,11 +281,24 @@ public struct AlchemyBook: Sendable {
     public let blend: Double
     public let warps: [AlchemyWarp]
     public let casts: [[VizLine]]
+
+    public init(shortest: Double, longest: Double, blend: Double, warps: [AlchemyWarp], casts: [[VizLine]]) {
+        self.shortest = shortest
+        self.longest = longest
+        self.blend = blend
+        self.warps = warps
+        self.casts = casts
+    }
 }
 
 public struct VizBook: Sendable {
     public let alchemy: AlchemyBook
     public let presets: [VizPreset]
+
+    public init(alchemy: AlchemyBook, presets: [VizPreset]) {
+        self.alchemy = alchemy
+        self.presets = presets
+    }
 
     public static func load(json: String) throws -> VizBook {
         guard let data = json.data(using: .utf8),
