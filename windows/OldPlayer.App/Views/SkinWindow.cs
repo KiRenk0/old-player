@@ -181,14 +181,28 @@ public class SkinWindow : Window
         return menu;
     }
 
+    protected ContextMenu SpeedMenu()
+    {
+        var menu = new ContextMenu();
+        var current = Model.Settings.Engine.PlaybackSpeed;
+        foreach (var speed in new[] { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0 })
+            menu.Items.Add(Item(speed == 1.0 ? Tr("1.0x（正常）", "1.0x (normal)") : $"{speed:0.##}x", () => Model.SetSpeed(speed), Math.Abs(current - speed) < 0.01));
+        return menu;
+    }
+
     protected ContextMenu MainMenu()
     {
         var menu = new ContextMenu();
         menu.Items.Add(Item(Tr("打开文件…", "Open files…"), OpenFiles, keys: "Ctrl+O"));
         menu.Items.Add(Item(Tr("打开文件夹…", "Open folder…"), OpenFolder));
+        menu.Items.Add(Item(Tr("导入 M3U 播放列表…", "Import M3U playlist…"), ImportM3u));
+        menu.Items.Add(Item(Tr("查找重复歌曲…", "Find duplicate songs…"), () => new DuplicatesDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(new Separator());
         var sleepLabel = Model.SleepText.Length > 0 ? Tr($"睡眠定时器（{Model.SleepText}）", $"Sleep timer ({Model.SleepText})") : Tr("睡眠定时器", "Sleep timer");
-        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (sleepLabel, SleepMenu()) })
+        var speedLabel = Math.Abs(Model.Settings.Engine.PlaybackSpeed - 1.0) < 0.01
+            ? Tr("播放速度", "Playback speed")
+            : Tr($"播放速度（{Model.Settings.Engine.PlaybackSpeed:0.##}x）", $"Playback speed ({Model.Settings.Engine.PlaybackSpeed:0.##}x)");
+        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (speedLabel, SpeedMenu()), (sleepLabel, SleepMenu()) })
         {
             var sub = new MenuItem { Header = name };
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }
@@ -198,6 +212,12 @@ public class SkinWindow : Window
         menu.Items.Add(Item(Tr("设置…", "Settings…"), ShowSettings));
         menu.Items.Add(Item(Tr("退出", "Exit"), App.Quit));
         return menu;
+    }
+
+    private void ImportM3u()
+    {
+        var dialog = new OpenFileDialog { Title = Tr("导入 M3U 播放列表", "Import M3U playlist"), Filter = "M3U (*.m3u;*.m3u8)|*.m3u;*.m3u8" };
+        if (dialog.ShowDialog(this) == true) Model.ImportM3u(dialog.FileName);
     }
 
     protected void OnVizMenu(object sender, RoutedEventArgs e) => DropDown(VizMenu(), sender);

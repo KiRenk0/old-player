@@ -27,14 +27,33 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.oldplayer.app.skins.*
 import com.oldplayer.app.ui.*
+import com.oldplayer.core.ErrorLog
 import com.oldplayer.core.Music
 import com.oldplayer.core.PlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class App : Application() { override fun onCreate() { super.onCreate(); Music.of(this) } }
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            ErrorLog.write("crash", "${thread.name}: ${error.message}", error)
+            prev?.uncaughtException(thread, error)
+        }
+        val music = Music.of(this)
+        music.scope.launch {
+            merge(music.player.current, music.player.state).collectLatest {
+                delay(150)
+                Widget.updateAll(this@App)
+            }
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private lateinit var ui: Ui
@@ -59,6 +78,23 @@ class MainActivity : ComponentActivity() {
 
     private val plugin = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) ui.offerPlugin { contentResolver.openInputStream(uri) } }
 
+    private val importM3u = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch(Dispatchers.IO) {
+            val name = queryName(uri)?.substringBeforeLast('.') ?: "playlist"
+            val bytes = try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: java.io.IOException) { null }
+            if (bytes != null) ui.importM3u(name, bytes)
+        }
+    }
+    private val exportM3u = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null) ui.finishExportM3u { contentResolver.openOutputStream(uri) }
+    }
+    private val exportBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) ui.exportBackup { contentResolver.openOutputStream(uri) }
+    }
+    private val importBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) ui.importBackup { contentResolver.openInputStream(uri) }
+    }
+
     private var asking: WriteAsk? = null
     private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
     private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
@@ -81,6 +117,10 @@ class MainActivity : ComponentActivity() {
                     Wish.PickFolder -> pick.launch(null)
                     Wish.PickImage -> image.launch("image/*")
                     Wish.PickPlugin -> plugin.launch(arrayOf("*/*")) // file managers disagree about the type of a zip
+                    Wish.ImportM3u -> importM3u.launch(arrayOf("*/*"))
+                    Wish.ExportM3u -> exportM3u.launch(ui.pendingExportName.ifEmpty { "playlist.m3u8" })
+                    Wish.ExportBackup -> exportBackup.launch("oldplayer-backup.json")
+                    Wish.ImportBackup -> importBackup.launch(arrayOf("application/json", "*/*"))
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     Wish.ReadMusic -> askToRead()
                 }
@@ -112,17 +152,18 @@ class MainActivity : ComponentActivity() {
         openFrom(intent)
     }
 
+    private fun queryName(uri: Uri): String? = if (uri.scheme == "content") {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null }
+    } else uri.lastPathSegment
+
     private fun openFrom(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data ?: return
-        val name = if (uri.scheme == "content") {
-            try {
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                }
-            } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null }
-        } else null
-        ui.openExternal(uri, name ?: uri.lastPathSegment)
+        ui.openExternal(uri, queryName(uri) ?: uri.lastPathSegment)
     }
 
     private fun askToRead() = ask.launch(listOfNotNull(permission, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())

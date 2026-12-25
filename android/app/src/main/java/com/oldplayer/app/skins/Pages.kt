@@ -64,6 +64,9 @@ fun Windows() {
                 is Window.Tags -> TagsPage(w.songs)
                 is Window.Rename -> RenamePage(w.songs)
                 is Window.Name -> NamePage(w)
+                is Window.SmartPlaylistEdit -> SmartPlaylistPage(w.id)
+                Window.Duplicates -> DuplicatesPage()
+                Window.ErrorLogView -> ErrorLogPage()
             }
         }
     }

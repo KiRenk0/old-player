@@ -19,7 +19,8 @@ verified: e85faa1
 - `Restore` 恢复上次队列与播放位置（`Position` 在停止时返回 `_resumeFrom`/`resumeFrom`），开始播放后从该处继续；距结尾不足 1 秒时归零。
 - `ClearQueue` 停止播放、清空队列与当前歌曲，并取消睡眠定时器。
 - 睡眠定时器支持定时暂停和“播完这首再停”（设置后调用 `InvalidateNext()`，让 `NextItem` 返回 `null`，结束时自动清除）。
-- Android `PlaybackService` 声明了 `MediaBrowserService` 与 `MediaButtonReceiver`，并在 `onPlaybackResumption` 中等待 `Music.ensureRestored()` 后返回恢复队列。
+- 播放速度（0.5x–2.0x）通过 `TimeStretcher`（WSOLA，Hann 窗叠加）在解码线程写入环形缓冲前处理，音高不变，比特完美/DoP 时自动绕过。`Segment.Speed` 记录各段速率以便准确计算进度。
+- Android `PlaybackService` 继承 `MediaLibraryService`，声明了 `MediaBrowserService` 与 `MediaButtonReceiver`，并在 `onPlaybackResumption` 中等待 `Music.ensureRestored()` 后返回恢复队列；Android Auto 浏览与搜索树由 `AutoBrowser` 统一提供。
 
 ## 不变式
 

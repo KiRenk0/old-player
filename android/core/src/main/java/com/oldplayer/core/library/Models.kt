@@ -39,6 +39,8 @@ data class Track(
 }
 
 data class Playlist(val id: Long, val name: String, val count: Int)
+data class SmartPlaylist(val id: Long, val name: String, val rulesJson: String, val createdAt: Long)
+data class HistoryRow(val trackId: Long, val playedAt: Long, val listenedMs: Long)
 data class PlayStat(val label: String, val plays: Int, val listenedMs: Long)
 
 object AudioFiles {

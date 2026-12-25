@@ -12,8 +12,10 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player.*
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -22,18 +24,94 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
 
-/** Notification, lock screen, headset buttons, watches and cars all talk to this. */
-class PlaybackService : MediaSessionService(), MediaSession.Callback {
-    private var session: MediaSession? = null
+/** Notification, lock screen, headset buttons, watches, Android Auto and cars all talk to this. */
+class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibrarySession.Callback {
+    private var session: MediaLibrarySession? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val open = packageManager.getLaunchIntentForPackage(packageName)!!
-        session = MediaSession.Builder(this, SessionPlayer(Music.of(this)))
-            .setCallback(this)
+        session = MediaLibrarySession.Builder(this, SessionPlayer(Music.of(this)), this)
             .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
     }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    private fun toMediaItem(n: AutoBrowser.Node): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(n.title)
+            .setArtist(n.subtitle.ifEmpty { null })
+            .setIsBrowsable(n.browsable)
+            .setIsPlayable(n.playable)
+            .setMediaType(if (n.playable) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            .build()
+        return MediaItem.Builder().setMediaId(n.id).setMediaMetadata(meta).build()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
+        Futures.immediateFuture(LibraryResult.ofItem(toMediaItem(AutoBrowser.rootNode()), params))
+
+    @OptIn(UnstableApi::class)
+    override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        val music = Music.of(this)
+        val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+        music.scope.launch(Dispatchers.IO) {
+            try {
+                music.ensureRestored()
+                val nodes = AutoBrowser.children(music.db, parentId, page, pageSize).map(::toMediaItem)
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(nodes), params))
+            } catch (e: Exception) {
+                ErrorLog.write("auto", "onGetChildren($parentId): ${e.message}", e)
+                future.set(LibraryResult.ofItemList(ImmutableList.of(), params))
+            }
+        }
+        return future
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
+        val music = Music.of(this)
+        val future = SettableFuture.create<LibraryResult<MediaItem>>()
+        music.scope.launch(Dispatchers.IO) {
+            try {
+                music.ensureRestored()
+                val node = AutoBrowser.item(music.db, mediaId)
+                future.set(if (node != null) LibraryResult.ofItem(toMediaItem(node), null) else LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_IO))
+            } catch (e: Exception) {
+                future.set(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_UNKNOWN))
+            }
+        }
+        return future
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+        val music = Music.of(this)
+        music.scope.launch(Dispatchers.IO) {
+            music.ensureRestored()
+            val count = AutoBrowser.search(music.db, query).size
+            session.notifySearchResultChanged(browser, query, count, params)
+        }
+        return Futures.immediateFuture(LibraryResult.ofVoid(params))
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        val music = Music.of(this)
+        val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+        music.scope.launch(Dispatchers.IO) {
+            music.ensureRestored()
+            val items = AutoBrowser.search(music.db, query, page, pageSize).map(::toMediaItem)
+            future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+        return future
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
+        Futures.immediateFuture(mediaItems)
 
     @OptIn(UnstableApi::class)
     @Suppress("OVERRIDE_DEPRECATION")
@@ -63,8 +141,6 @@ class PlaybackService : MediaSessionService(), MediaSession.Callback {
         }
         return future
     }
-
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
@@ -136,8 +212,15 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
         else scope.launch { music.ensureRestored(); player.play() }
     }
     override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) = did {
-        if (player.current.value != null && player.state.value == PlaybackState.Stopped && startPositionMs != C.TIME_UNSET && startPositionMs > 0)
+        val firstId = mediaItems.getOrNull(startIndex.coerceAtLeast(0))?.mediaId ?: mediaItems.firstOrNull()?.mediaId
+        if (firstId != null && firstId.startsWith("ctx:")) {
+            scope.launch(Dispatchers.IO) {
+                music.ensureRestored()
+                AutoBrowser.resolveQueue(music.db, firstId)?.let { (tracks, idx) -> player.playAll(tracks, idx) }
+            }
+        } else if (player.current.value != null && player.state.value == PlaybackState.Stopped && startPositionMs != C.TIME_UNSET && startPositionMs > 0) {
             player.seek(startPositionMs / 1000.0)
+        }
     }
     override fun handleStop() = did { player.stop() }
     override fun handlePrepare() = did { }

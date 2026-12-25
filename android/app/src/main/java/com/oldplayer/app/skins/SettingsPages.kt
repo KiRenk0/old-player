@@ -46,10 +46,12 @@ fun SettingsPage() {
             PickRow(t("响度前级", "Levelling preamp"), engine.replayGainPreampDb, (-6..6).map { it.toDouble() to "${if (it > 0) "+" else ""}$it dB" }) { set(engine.copy(replayGainPreampDb = it)) }
             GoRow(t("计算没有响度信息的歌曲", "Measure songs without loudness data"), ui.tracks.count { it.trackGain == null && !it.isNetwork }.let { if (it == 0) t("没有", "none") else "$it" }) { ui.measure(ui.tracks.filter { it.trackGain == null }) }
             PickRow(t("交叉淡化", "Crossfade"), engine.crossfadeSeconds, listOf(0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = it)) }
+            PickRow(t("播放速度（不变调）", "Playback speed (pitch preserved)"), engine.playbackSpeed, listOf(0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0).map { it to if (it == 1.0) t("1.0x（正常）", "1.0x (normal)") else "${it}x" }) { set(engine.copy(playbackSpeed = it)) }
             GoRow(t("睡眠定时器", "Sleep timer"), ui.sleepText, onClick = ui::sleepMenu)
         }
         Block(t("歌词", "Lyrics"), t("开启在线查找后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。", "With online lookup on, title and artist of the song being played are sent to lrclib.net.")) {
             SwitchRow(t("本地没有歌词时在线查找", "Look online when there are none here"), s.onlineLyrics) { v -> changed { s.onlineLyrics = v; if (v) ui.lyricsAgain() } }
+            SwitchRow(t("专辑没有封面时在线查找封面", "Look up missing album covers online"), s.onlineCovers) { v -> changed { s.onlineCovers = v; if (v) ui.covers.forget() } }
             val hasTrack = ui.track != null
             if (hasTrack) PickRow(t("当前歌曲歌词时间", "Song lyric timing"), ui.lyricOffsetMs, (-6..6).map { it * 250 to if (it == 0) t("不调整", "None") else if (it > 0) t("提前 ${it * 0.25} 秒", "${it * 0.25} s earlier") else t("推后 ${-it * 0.25} 秒", "${-it * 0.25} s later") }) { changed { ui.setLyricOffset(it) } }
             else GoRow(t("歌词时间调整", "Timing"), t("未播放歌曲", "No song"), onClick = null)
@@ -81,8 +83,16 @@ fun SettingsPage() {
             GoRow(t("可视化效果", "Visualisation"), ui.viz.fullName, onClick = ui::vizMenu)
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
         }
+        Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {
+            GoRow(t("新建智能播放列表…", "New smart playlist…")) { ui.windows.add(Window.SmartPlaylistEdit(null)) }
+            GoRow(t("导入 M3U 播放列表…", "Import M3U playlist…")) { ui.wish(Wish.ImportM3u) }
+            GoRow(t("查找重复歌曲…", "Find duplicate songs…")) { ui.windows.add(Window.Duplicates) }
+            GoRow(t("导出备份…", "Export backup…")) { ui.wish(Wish.ExportBackup) }
+            GoRow(t("恢复备份…", "Restore backup…")) { ui.wish(Wish.ImportBackup) }
+        }
         Block(t("关于", "About")) {
             GoRow(t("版本", "Version"), com.oldplayer.app.BuildConfig.VERSION_NAME, onClick = null)
+            GoRow(t("错误日志", "Error log")) { ui.windows.add(Window.ErrorLogView) }
             GoRow(t("检查更新", "Check for updates"), ui.updater.status, onClick = ui.updater::tap)
             GoRow(t("第三方软件许可", "Third-party licences")) { ui.windows.add(Window.Licences) }
         }

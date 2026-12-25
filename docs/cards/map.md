@@ -16,7 +16,7 @@ verified: e85faa1
 | 队列、随机、重复、听歌记录 | `WC/Player.cs` | `AC/Player.kt` |
 | 解码 | `WC/Audio/FFmpegDecoder.cs` | `AC/audio/Decoder.kt`、`android/core/src/main/cpp/decoder.cpp` |
 | 声卡输出 | `WC/Audio/Outputs.cs` | `AC/audio/AndroidOutput.kt` |
-| 均衡器、限幅、ReplayGain | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 均衡器、限幅、ReplayGain、变速不变调 | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
 | 可视化取样 `AudioTap` | `WC/Audio/PlaybackEngine.cs` 末尾 | `AC/audio/Dsp.kt` 末尾 |
 | 响度测量 | `WC/Audio/Loudness.cs` | `AC/audio/Loudness.kt` |
 | 数据库 | `WC/Library/LibraryDb.cs` | `AC/library/LibraryDb.kt` |
@@ -46,6 +46,15 @@ verified: e85faa1
 | 界面状态 | `WA/ViewModels/MainViewModel.cs` | `AA/ui/Ui.kt` |
 | 内核入口 | `WA/ViewModels/MainViewModel.cs` | `AC/Music.kt` |
 | 启动、命令行、换皮肤 | `WA/App.xaml.cs` | `AA/App.kt` |
+| 智能播放列表 | `WC/Library/SmartPlaylist.cs` | `AC/library/SmartPlaylist.kt` |
+| M3U 导入导出 | `WC/Library/M3u.cs` | `AC/library/M3u.kt` |
+| 备份恢复 | `WC/Library/Backup.cs` | `AC/library/Backup.kt` |
+| 重复歌曲查找 | `WC/Library/Duplicates.cs` | `AC/library/Duplicates.kt` |
+| 在线封面 | `WC/Library/OnlineCovers.cs` | `AC/library/OnlineCovers.kt` |
+| 本地错误日志 | `WC/ErrorLog.cs` | `AC/ErrorLog.kt` |
+| SMB 浏览 | `WC/Sources/SmbBrowser.cs`、`WA/Dialogs/SmbBrowseDialog.*` | `AC/sources/SmbSource.kt` |
+| 全局快捷键 | `WA/Services/GlobalHotkeys.cs` | 无 |
+| 桌面小部件 / Auto | 无 | `AA/Widget.kt`、`AC/AutoBrowser.kt` |
 | 系统媒体控制 | `WA/Services/SystemControls.cs` | `AC/PlaybackService.kt` |
 | 音频焦点、拔耳机 | 无 | `AC/FocusKeeper.kt` |
 | 桌面/悬浮歌词 | `WA/Views/DesktopLyrics.cs` | `AA/ui/FloatingLyrics.kt` |

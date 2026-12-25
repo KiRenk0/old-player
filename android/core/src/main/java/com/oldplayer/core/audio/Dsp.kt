@@ -97,6 +97,143 @@ data class ReplayGain(val trackDb: Double? = null, val trackPeak: Double? = null
     }
 }
 
+/**
+ * Pitch-preserving time stretcher (WSOLA) with Hann overlap-add.
+ * Mirrors windows/OldPlayer.Core/Audio/Dsp.cs.
+ */
+class TimeStretcher(sampleRate: Int, private val channels: Int) {
+    private val window = max(64, sampleRate / 25) and 1.inv()
+    private val overlap = window / 2
+    private val search = max(16, sampleRate / 100)
+    private val hann = FloatArray(overlap) { i -> (0.5 * (1.0 - cos(PI * i / overlap))).toFloat() }
+    private val prevTail = FloatArray(overlap * channels)
+    private var input = FloatArray((window * 4 + search * 2) * channels)
+    private var inputFrames = 0
+    private var nextPos = 0.0
+    private var primed = false
+    var speed: Double = 1.0; private set
+    val isBypass: Boolean get() = abs(speed - 1.0) < 1e-4
+
+    fun setSpeed(value: Double) {
+        val clamped = value.coerceIn(0.5, 2.0)
+        if (abs(clamped - speed) < 1e-4) return
+        speed = clamped
+        reset()
+    }
+
+    fun reset() {
+        inputFrames = 0
+        nextPos = 0.0
+        primed = false
+        prevTail.fill(0f)
+    }
+
+    private class OutBuf {
+        var data = FloatArray(8192)
+        var size = 0
+        fun clear() { size = 0 }
+        fun ensure(extra: Int) {
+            if (size + extra > data.size) data = data.copyOf(max(data.size * 2, size + extra))
+        }
+        fun add(v: Float) { ensure(1); data[size++] = v }
+        fun addAll(src: FloatArray, from: Int, count: Int) { ensure(count); src.copyInto(data, size, from, from + count); size += count }
+    }
+
+    private val out = OutBuf()
+
+    fun process(samples: FloatArray, count: Int): Pair<FloatArray, Int> {
+        if (isBypass) return samples to count
+        out.clear()
+        appendInput(samples, count)
+        drain(flush = false)
+        return out.data to out.size
+    }
+
+    fun flush(): Pair<FloatArray, Int> {
+        if (isBypass) return FloatArray(0) to 0
+        out.clear()
+        drain(flush = true)
+        if (primed) out.addAll(prevTail, 0, prevTail.size)
+        else if (inputFrames > 0) out.addAll(input, 0, inputFrames * channels)
+        reset()
+        return out.data to out.size
+    }
+
+    private fun appendInput(samples: FloatArray, count: Int) {
+        val addFrames = count / channels
+        if (addFrames <= 0) return
+        val needed = (inputFrames + addFrames) * channels
+        if (needed > input.size) input = input.copyOf(max(needed, input.size * 2))
+        samples.copyInto(input, inputFrames * channels, 0, addFrames * channels)
+        inputFrames += addFrames
+    }
+
+    private fun drain(flush: Boolean) {
+        if (!primed) {
+            if (inputFrames < window) return
+            out.addAll(input, 0, overlap * channels)
+            input.copyInto(prevTail, 0, overlap * channels, window * channels)
+            nextPos = overlap * speed
+            primed = true
+        }
+        while (true) {
+            val expected = Math.round(nextPos).toInt()
+            val maxStart = inputFrames - window
+            if (!flush && expected + search > maxStart) break
+            if (flush && expected > maxStart) break
+            val lo = max(0, expected - search)
+            val hi = min(maxStart, expected + search)
+            if (lo > hi) break
+            val best = if (expected in lo..hi) findBestOffset(lo, hi) else expected.coerceIn(lo, hi)
+            val base = best * channels
+            out.ensure(overlap * channels)
+            for (i in 0 until overlap) {
+                val wUp = hann[i]
+                val wDown = 1f - wUp
+                for (c in 0 until channels) {
+                    val k = i * channels + c
+                    out.data[out.size++] = prevTail[k] * wDown + input[base + k] * wUp
+                }
+            }
+            input.copyInto(prevTail, 0, (best + overlap) * channels, (best + window) * channels)
+            nextPos += overlap * speed
+
+            val drop = floor(nextPos).toInt() - search - 1
+            if (drop > overlap) {
+                val keep = inputFrames - drop
+                if (keep > 0) input.copyInto(input, 0, drop * channels, inputFrames * channels)
+                inputFrames = max(0, keep)
+                nextPos -= drop
+            }
+        }
+    }
+
+    private fun findBestOffset(lo: Int, hi: Int): Int {
+        var bestOffset = lo
+        var bestScore = Double.NEGATIVE_INFINITY
+        var pos = lo
+        while (pos <= hi) {
+            var corr = 0.0
+            var norm = 1e-9
+            val base = pos * channels
+            var i = 0
+            while (i < overlap) {
+                for (c in 0 until channels) {
+                    val a = prevTail[i * channels + c]
+                    val b = input[base + i * channels + c]
+                    corr += a * b
+                    norm += b * b
+                }
+                i += 2
+            }
+            val score = corr / sqrt(norm)
+            if (score > bestScore) { bestScore = score; bestOffset = pos }
+            pos += 2
+        }
+        return bestOffset
+    }
+}
+
 /** Keeps the last two seconds of what went to the device, for the visuals. */
 class AudioTap {
     private var data = FloatArray(0)

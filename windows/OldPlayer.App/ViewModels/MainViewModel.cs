@@ -22,8 +22,9 @@ public enum Section { Artists, Albums, Songs, Genres, Playlists, Recent, Added, 
 public enum SongSort { Default, Title, Artist, Year, Added, Plays }
 
 /// <summary>A row in an artist, album, genre or playlist list.</summary>
-public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0)
+public sealed record GroupItem(string Title, string Subtitle, IReadOnlyList<Track> Tracks, long PlaylistId = 0, long SmartPlaylistId = 0)
 {
+    public bool IsSmart => SmartPlaylistId > 0;
     public override string ToString() => $"{Title}, {Subtitle}";
     public Track? Cover => Tracks.Count > 0 ? Tracks[0] : null;
 }
@@ -75,7 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         });
         Player.QueueChanged += () => _ui.BeginInvoke(RefreshQueue);
         Player.SleepChanged += () => _ui.BeginInvoke(UpdateSleep);
-        Player.Error += m => _ui.BeginInvoke(() => ShowMessage(m));
+        Player.Error += m => { ErrorLog.Write("player", m); _ui.BeginInvoke(() => ShowMessage(m)); };
 
         Plugins = new PluginBook(Path.Combine(Settings.DataFolder, "plugins"), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "shared", "plugin-api.js")),
             Updates.Show(Updater.Current), new PluginHost(this));
@@ -301,6 +302,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private readonly ConcurrentDictionary<(string, int), Task<ImageSource?>> _covers = new();
 
+    public void ClearCoverCache() => _covers.Clear();
+
+    public void ReloadCurrentCover()
+    {
+        if (Current is { } t) OnTrack(t);
+    }
+
     /// <summary>Decoded once per album and size, off the UI thread.</summary>
     public Task<ImageSource?> CoverOf(Track t, int pixels)
     {
@@ -309,6 +317,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return _covers.GetOrAdd((key, pixels), _ => Task.Run(async () =>
         {
             var bytes = await Player.CoverAsync(t);
+            if ((bytes is null || bytes.Length == 0) && Settings.OnlineCovers && t.Album.Length > 0)
+                bytes = await OnlineCovers.FindAsync(t, Path.Combine(CacheFolder, "online-covers"), CancellationToken.None);
             if (bytes is null || bytes.Length == 0) return null;
             try
             {
@@ -485,7 +495,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             .Select(g => new GroupItem(g.Key.DisplayAlbum, g.Items.Select(t => t.GroupArtist).Distinct(Names).Take(2).Count() > 1 ? Tr("群星", "Various artists") : g.Key.GroupArtist, InAlbumOrder(g.Items)))],
         Section.Genres => [.. from.GroupBy(t => t.Genre.Length > 0 ? t.Genre : Tr("未知流派", "Unknown genre"), Names).OrderBy(g => g.Key, Names)
             .Select(g => new GroupItem(g.Key, Tr($"{g.Count()} 首", $"{Lang.Many(g.Count(), "song")}"), InAlbumOrder(g)))],
-        Section.Playlists => [.. Library.Playlists().Select(p => new GroupItem(p.Name, Tr($"{p.Count} 首", $"{Lang.Many(p.Count, "song")}"), Library.PlaylistTracks(p.Id), p.Id))],
+        Section.Playlists => [
+            .. Library.Playlists().Select(p => new GroupItem(p.Name, Tr($"{p.Count} 首", $"{Lang.Many(p.Count, "song")}"), Library.PlaylistTracks(p.Id), p.Id)),
+            .. Library.SmartPlaylists().Select(sp =>
+            {
+                var matched = SmartPlaylistEngine.Evaluate(_all, SmartSpec.Parse(sp.RulesJson));
+                return new GroupItem(sp.Name, Tr($"智能 · {matched.Count} 首", $"Smart · {Lang.Many(matched.Count, "song")}"), matched, 0, sp.Id);
+            }),
+        ],
         _ => [],
     };
 
@@ -584,7 +601,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ShowMessage(Tr($"自动更新了 {result.Added} 首，移除 {result.Removed} 首", $"{result.Added} updated, {result.Removed} removed"));
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) { ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
+        catch (Exception e) { ErrorLog.Write("scan", e.Message, e); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
         finally
         {
             IsScanning = false;
@@ -621,7 +638,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             else if (byHand) ShowMessage(Tr("曲库已是最新", "The library is up to date"));
         }
         catch (OperationCanceledException) { Reload(); }
-        catch (Exception e) { Reload(); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
+        catch (Exception e) { ErrorLog.Write("scan", e.Message, e); Reload(); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
         finally
         {
             IsScanning = false;
@@ -765,6 +782,117 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Settings.Engine = engine;
         Player.Apply(engine);
+    }
+
+    public void SetSpeed(double speed)
+    {
+        var clamped = Math.Clamp(speed, 0.5, 2.0);
+        ApplyEngine(Settings.Engine with { PlaybackSpeed = clamped });
+        Settings.Save();
+        ShowMessage(Tr($"播放速度：{clamped:0.##}x", $"Playback speed: {clamped:0.##}x"));
+    }
+
+    public void ImportM3u(string path)
+    {
+        try
+        {
+            var entries = M3u.Parse(File.ReadAllBytes(path));
+            var (matched, total) = M3u.Match(entries, _all, Path.GetDirectoryName(path));
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (string.IsNullOrWhiteSpace(name)) name = Tr("导入的列表", "Imported playlist");
+            var id = Library.CreatePlaylist(name);
+            if (matched.Count > 0) Library.SetPlaylist(id, matched.Select(t => t.Id));
+            Reload();
+            ShowMessage(Tr($"已导入“{name}”：{matched.Count} / {total} 首", $"Imported “{name}”: {matched.Count} / {total} songs"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ErrorLog.Write("m3u", e.Message, e);
+            ShowMessage(Tr($"导入失败：{e.Message}", $"Import failed: {e.Message}"));
+        }
+    }
+
+    public void ExportM3u(GroupItem list, string path)
+    {
+        try
+        {
+            var content = M3u.Export(list.Tracks, Path.GetDirectoryName(path));
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, content);
+            File.Move(tmp, path, true);
+            ShowMessage(Tr($"已导出 {list.Tracks.Count} 首到 {Path.GetFileName(path)}", $"Exported {list.Tracks.Count} songs to {Path.GetFileName(path)}"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ErrorLog.Write("m3u", e.Message, e);
+            ShowMessage(Tr($"导出失败：{e.Message}", $"Export failed: {e.Message}"));
+        }
+    }
+
+    public BackupSettings ExportableSettings() => new(
+        Skin: Settings.Skin, Viz: Settings.Viz, Language: Settings.Language,
+        EqEnabled: Settings.EqEnabled, EqPreamp: Settings.EqPreamp, EqGains: Settings.EqGains,
+        ReplayGain: Settings.Engine.ReplayGain.ToString(), ReplayGainPreampDb: Settings.Engine.ReplayGainPreampDb,
+        CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
+        OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
+        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks);
+
+    public void ExportBackup(string path)
+    {
+        try
+        {
+            var json = Backup.ExportJson(Library, ExportableSettings());
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, path, true);
+            ShowMessage(Tr("备份已保存", "Backup saved"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ErrorLog.Write("backup", e.Message, e);
+            ShowMessage(Tr($"备份失败：{e.Message}", $"Backup failed: {e.Message}"));
+        }
+    }
+
+    public void ImportBackup(string path)
+    {
+        try
+        {
+            var data = Backup.Parse(File.ReadAllText(path));
+            var s = data.Settings;
+            if (s.Skin != null && Skins.Any(k => k.Id == s.Skin)) Skin = s.Skin;
+            if (s.Viz != null && AllViz.FirstOrDefault(v => v.Id == s.Viz) is { } viz) CurrentViz = viz;
+            if (s.Language != null) Settings.Language = s.Language;
+            if (s.EqEnabled != null) Settings.EqEnabled = s.EqEnabled.Value;
+            if (s.EqPreamp != null) Settings.EqPreamp = s.EqPreamp.Value;
+            if (s.EqGains is { Length: 10 }) Settings.EqGains = s.EqGains;
+            Player.Engine.SetEqualizer(Settings.EqEnabled, Settings.EqPreamp, Settings.EqGains);
+            var eng = Settings.Engine;
+            if (Enum.TryParse<ReplayGainMode>(s.ReplayGain, out var rg)) eng = eng with { ReplayGain = rg };
+            if (s.ReplayGainPreampDb != null) eng = eng with { ReplayGainPreampDb = s.ReplayGainPreampDb.Value };
+            if (s.CrossfadeSeconds != null) eng = eng with { CrossfadeSeconds = s.CrossfadeSeconds.Value };
+            if (s.PlaybackSpeed != null) eng = eng with { PlaybackSpeed = Math.Clamp(s.PlaybackSpeed.Value, 0.5, 2.0) };
+            ApplyEngine(eng);
+            if (s.OnlineLyrics != null) Settings.OnlineLyrics = s.OnlineLyrics.Value;
+            if (s.OnlineCovers != null) Settings.OnlineCovers = s.OnlineCovers.Value;
+            if (s.LyricOffsetMs != null) Settings.LyricOffsetMs = s.LyricOffsetMs.Value;
+            if (s.Shuffle != null) Shuffle = s.Shuffle.Value;
+            if (Enum.TryParse<RepeatMode>(s.Repeat, out var rep)) Repeat = rep;
+            if (s.WheelClicks != null) Settings.WheelClicks = s.WheelClicks.Value;
+            Settings.Save();
+
+            var res = Backup.Restore(Library, data);
+            Reload();
+            Player.RefreshTracks(_all.ToDictionary(t => t.Id));
+            ShowMessage(Tr(
+                $"已恢复：{res.TracksMatched} 首曲目信息、{res.PlaylistsRestored} 个播放列表、{res.SmartPlaylistsRestored} 个智能列表、{res.HistoryAdded} 条记录",
+                $"Restored: {res.TracksMatched} tracks, {res.PlaylistsRestored} playlists, {res.SmartPlaylistsRestored} smart playlists, {res.HistoryAdded} history rows"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ErrorLog.Write("backup", e.Message, e);
+            ShowMessage(Tr($"恢复失败：{e.Message}", $"Restore failed: {e.Message}"));
+        }
     }
 
     // ---- look ----------------------------------------------------------------------------------

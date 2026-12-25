@@ -32,6 +32,7 @@ public sealed class LibraryDb : IDisposable
               lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
               UNIQUE(uri, cue_start_ms));
             CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlist_items(
               playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
               position INTEGER NOT NULL,
@@ -63,6 +64,13 @@ public sealed class LibraryDb : IDisposable
                     alter.ExecuteNonQuery();
                 }
                 using var bump = Command("PRAGMA user_version = 2");
+                bump.ExecuteNonQuery();
+            }
+            if (version < 3)
+            {
+                using var create = Command("CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL)");
+                create.ExecuteNonQuery();
+                using var bump = Command("PRAGMA user_version = 3");
                 bump.ExecuteNonQuery();
             }
         }
@@ -202,6 +210,23 @@ public sealed class LibraryDb : IDisposable
     public void SetLyricOffset(long id, int offsetMs) =>
         Execute("UPDATE tracks SET lyric_offset_ms=$o WHERE id=$i", ("$o", offsetMs), ("$i", id));
 
+    public void RestoreTrackMeta(long id, int? rating, int? playCount, long? lastPlayedAt, int? lyricOffsetMs)
+    {
+        lock (_lock)
+        {
+            using var c = Command("""
+                UPDATE tracks SET
+                  rating = CASE WHEN $r > 0 THEN $r ELSE rating END,
+                  play_count = MAX(play_count, $pc),
+                  last_played_at = CASE WHEN $lp IS NULL THEN last_played_at WHEN last_played_at IS NULL THEN $lp ELSE MAX(last_played_at, $lp) END,
+                  lyric_offset_ms = CASE WHEN $lo <> 0 THEN $lo ELSE lyric_offset_ms END
+                WHERE id = $i
+                """,
+                ("$r", rating ?? 0), ("$pc", playCount ?? 0), ("$lp", lastPlayedAt), ("$lo", lyricOffsetMs ?? 0), ("$i", id));
+            c.ExecuteNonQuery();
+        }
+    }
+
     // ---- history -------------------------------------------------------------------------------
 
     /// <summary>Counts as a play once half the track, or four minutes, has been heard.</summary>
@@ -256,6 +281,68 @@ public sealed class LibraryDb : IDisposable
             return (r.GetInt32(0), r.GetInt64(1));
         }
     }
+
+    public List<HistoryRow> AllHistory()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT track_id, played_at, listened_ms FROM history ORDER BY played_at ASC");
+            using var r = c.ExecuteReader();
+            var list = new List<HistoryRow>();
+            while (r.Read()) list.Add(new HistoryRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)));
+            return list;
+        }
+    }
+
+    public int ImportHistory(IEnumerable<HistoryRow> rows)
+    {
+        var added = 0;
+        lock (_lock)
+        {
+            using var tx = _db.BeginTransaction();
+            foreach (var h in rows)
+            {
+                using var c = Command("""
+                    INSERT INTO history(track_id, played_at, listened_ms)
+                    SELECT $t, $p, $l WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)
+                      AND NOT EXISTS(SELECT 1 FROM history WHERE track_id=$t AND played_at=$p)
+                    """, ("$t", h.TrackId), ("$p", h.PlayedAt), ("$l", h.ListenedMs));
+                c.Transaction = tx;
+                added += c.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+        return added;
+    }
+
+    // ---- smart playlists -----------------------------------------------------------------------
+
+    public List<SmartPlaylist> SmartPlaylists()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT id, name, rules_json, created_at FROM smart_playlists ORDER BY name");
+            using var r = c.ExecuteReader();
+            var list = new List<SmartPlaylist>();
+            while (r.Read()) list.Add(new SmartPlaylist(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3)));
+            return list;
+        }
+    }
+
+    public long CreateSmartPlaylist(string name, string rulesJson, long? createdAt = null)
+    {
+        lock (_lock)
+        {
+            using var c = Command("INSERT INTO smart_playlists(name,rules_json,created_at) VALUES($n,$r,$t) RETURNING id",
+                ("$n", name), ("$r", rulesJson), ("$t", createdAt ?? Now));
+            return (long)c.ExecuteScalar()!;
+        }
+    }
+
+    public void UpdateSmartPlaylist(long id, string name, string rulesJson) =>
+        Execute("UPDATE smart_playlists SET name=$n, rules_json=$r WHERE id=$i", ("$n", name), ("$r", rulesJson), ("$i", id));
+
+    public void DeleteSmartPlaylist(long id) => Execute("DELETE FROM smart_playlists WHERE id=$i", ("$i", id));
 
     // ---- playlists -----------------------------------------------------------------------------
 

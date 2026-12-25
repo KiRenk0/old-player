@@ -21,6 +21,7 @@ class PlayItem(val tag: Any, val start: Double = 0.0, val end: Double? = null, v
 data class EngineSettings(
     val output: OutputMode = OutputMode.Standard, val crossfadeSeconds: Double = 0.0,
     val replayGain: ReplayGainMode = ReplayGainMode.Off, val replayGainPreampDb: Double = 0.0,
+    val playbackSpeed: Double = 1.0,
 )
 
 data class OutputRequest(val mode: OutputMode, val sampleRate: Int, val channels: Int, val bits: Int)
@@ -69,7 +70,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     }
 
     /** From ring frame [atFrame] on, [item] is what the listener hears. */
-    private class Segment(val atFrame: Long, val itemFrame: Long, val item: PlayItem, val info: SourceInfo, val length: Double)
+    private class Segment(val atFrame: Long, val itemFrame: Long, val item: PlayItem, val info: SourceInfo, val length: Double, val speed: Double = 1.0)
 
     private val control = Any() // serialises play, seek, stop and settings
     private val ringLock = Object() // guards ring indices and segments; held only briefly
@@ -129,7 +130,9 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         synchronized(ringLock) {
             val s = audible ?: return 0.0
             val o = output ?: return 0.0
-            return (max(0, heard(o) - s.atFrame) + s.itemFrame) / o.sampleRate.toDouble()
+            val frame = max(0, heard(o) - s.atFrame) * s.speed + s.itemFrame
+            val limit = if (s.length > 0) s.length else Double.MAX_VALUE
+            return min(limit, frame / o.sampleRate.toDouble())
         }
     }
 
@@ -191,7 +194,8 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                 reopenWith = null
                 segments.clear()
                 val changed = audible?.item !== item
-                audible = Segment(0, (from * o.sampleRate).toLong(), item, info, first.length)
+                val initSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
+                audible = Segment(0, (from * o.sampleRate).toLong(), item, info, first.length, initSpeed)
                 if (changed) events.execute { onItemStarted(item, info) }
             }
             tap.reset(o.sampleRate, o.channels)
@@ -253,6 +257,9 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         val rate = o.sampleRate
         val block = FloatArray(2048 * channels)
         val mix = FloatArray(block.size)
+        val stretcher = TimeStretcher(rate, channels)
+        var activeSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
+        stretcher.setSpeed(activeSpeed)
         var nextAsked = false
         var quiet = false
         var fadeTotal = 0L
@@ -264,6 +271,16 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                     next?.close()
                     next = null
                     nextAsked = false
+                }
+                val wantedSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
+                if (abs(wantedSpeed - activeSpeed) > 1e-4) {
+                    if (!stretcher.isBypass) {
+                        val (data, count) = stretcher.flush()
+                        if (count > 0) writeWaiting(data, count)
+                    }
+                    activeSpeed = wantedSpeed
+                    stretcher.setSpeed(activeSpeed)
+                    synchronized(ringLock) { segments.addLast(Segment(written, current.framesRead, current.item, current.source.info, current.length, activeSpeed)) }
                 }
                 if (!waitForRoom(block.size / channels)) continue
 
@@ -277,7 +294,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                 if (fadeTotal == 0L && fade > 0 && next != null && remaining <= fade && compatible(next, o)) {
                     fadeTotal = max(1, min(fade, remaining))
                     fadeDone = 0
-                    addSegment(next)
+                    addSegment(next, activeSpeed)
                 }
 
                 val frames = current.read(block)
@@ -297,7 +314,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                         }
                     }
                     fadeDone += count
-                    if (count > 0) write(block, count * channels)
+                    if (count > 0) writeStretched(stretcher, block, count * channels)
                     if (fadeDone < fadeTotal && count > 0) continue
                     current.close()
                     current = coming
@@ -307,18 +324,22 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                     continue
                 }
                 if (frames > 0) {
-                    write(block, frames * channels)
+                    writeStretched(stretcher, block, frames * channels)
                     continue
                 }
 
                 // End of this item.
+                if (!stretcher.isBypass) {
+                    val (data, count) = stretcher.flush()
+                    if (count > 0) writeWaiting(data, count)
+                }
                 if (!nextAsked) next = openNext(current.item)
                 val coming = next ?: break
                 if (!compatible(coming, o)) {
                     synchronized(ringLock) { reopenWith = coming.item }
                     break
                 }
-                addSegment(coming)
+                addSegment(coming, activeSpeed)
                 current.close()
                 current = coming
                 next = null
@@ -358,7 +379,34 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
 
     private fun compatible(v: Voice, o: Output) = o.satisfies(request(v.source))
 
-    private fun addSegment(v: Voice) = synchronized(ringLock) { segments.addLast(Segment(written, 0, v.item, v.source.info, v.length)) }
+    private fun writeStretched(stretcher: TimeStretcher, samples: FloatArray, count: Int) {
+        if (stretcher.isBypass) { write(samples, count); return }
+        val (data, outCount) = stretcher.process(samples, count)
+        if (outCount > 0) writeWaiting(data, outCount)
+    }
+
+    private fun writeWaiting(samples: FloatArray, count: Int) {
+        var offset = 0
+        while (offset < count && !stopping) {
+            val take: Int
+            synchronized(ringLock) {
+                val cap = max(1, ring.size / ringChannels)
+                val free = max(0, cap - (written - read).toInt())
+                if (free == 0) { ringLock.wait(20); take = 0 }
+                else {
+                    take = min((count - offset) / ringChannels, free) * ringChannels
+                    val at = (written * ringChannels % ring.size).toInt()
+                    val head = min(take, ring.size - at)
+                    samples.copyInto(ring, at, offset, offset + head)
+                    samples.copyInto(ring, 0, offset + head, offset + take)
+                    written += take / ringChannels
+                }
+            }
+            offset += take
+        }
+    }
+
+    private fun addSegment(v: Voice, speed: Double = 1.0) = synchronized(ringLock) { segments.addLast(Segment(written, 0, v.item, v.source.info, v.length, speed)) }
 
     /** The device side only wakes this thread when half the ring is empty, so a phone can sleep in between. */
     private fun waitForRoom(frames: Int): Boolean = synchronized(ringLock) {
@@ -412,8 +460,10 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         synchronized(ringLock) {
             val heard = heard(o)
             while (segments.isNotEmpty() && segments.first().atFrame <= heard) {
-                started = segments.removeFirst()
-                audible = started
+                val nextSeg = segments.removeFirst()
+                val prevItem = audible?.item
+                audible = nextSeg
+                if (prevItem !== nextSeg.item) started = nextSeg
             }
             if (drained && !endRaised && read >= written) {
                 endRaised = true

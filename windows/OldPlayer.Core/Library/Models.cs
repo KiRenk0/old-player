@@ -65,6 +65,10 @@ public sealed record Album(string Key, string Title, string Artist, int Year, IR
 
 public sealed record Playlist(long Id, string Name, int Count);
 
+public sealed record SmartPlaylist(long Id, string Name, string RulesJson, long CreatedAt);
+
+public sealed record HistoryRow(long TrackId, long PlayedAt, long ListenedMs);
+
 public sealed record PlayStat(string Label, int Plays, long ListenedMs);
 
 public static class AudioFiles

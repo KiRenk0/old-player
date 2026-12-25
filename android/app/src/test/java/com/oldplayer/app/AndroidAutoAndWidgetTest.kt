@@ -1,0 +1,65 @@
+package com.oldplayer.app
+
+import com.oldplayer.core.AutoBrowser
+import com.oldplayer.core.library.LibraryDb
+import com.oldplayer.core.library.SmartPlaylistPresets
+import com.oldplayer.core.library.Track
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class AndroidAutoAndWidgetTest {
+    @Test fun autoBrowserBuildsTreeSearchesAndResolvesQueue() {
+        val context = RuntimeEnvironment.getApplication()
+        LibraryDb(context, null).use { db ->
+            db.upsert(listOf(
+                Track(uri = "/m/a1.flac", title = "Alpha", artist = "Band", album = "First", trackNo = 1, durationMs = 100_000),
+                Track(uri = "/m/a2.flac", title = "Beta", artist = "Band", album = "First", trackNo = 2, durationMs = 120_000),
+            ))
+            val all = db.allTracks()
+            db.setRating(all[0].id, 5)
+            db.recordPlay(all[1].id, 120_000)
+            val pl = db.createPlaylist("Mix")
+            db.setPlaylist(pl, all.map { it.id })
+            db.createSmartPlaylist("Favs", SmartPlaylistPresets.all.first { it.en == "Rated 4+ stars" }.spec.toJson())
+
+            val root = AutoBrowser.children(db, AutoBrowser.ROOT_ID)
+            assertEquals(listOf("recent", "favorites", "albums", "artists", "playlists"), root.map { it.id })
+
+            val albums = AutoBrowser.children(db, AutoBrowser.ALBUMS_ID)
+            assertEquals(1, albums.size)
+            val songs = AutoBrowser.children(db, albums[0].id)
+            assertEquals(2, songs.size)
+            assertEquals("Alpha", songs[0].title)
+
+            val resolved = AutoBrowser.resolveQueue(db, songs[1].id)
+            assertNotNull(resolved)
+            assertEquals(2, resolved!!.first.size)
+            assertEquals(1, resolved.second)
+
+            val found = AutoBrowser.search(db, "alph")
+            assertEquals(1, found.size)
+            assertEquals("Alpha", found[0].title)
+        }
+    }
+
+    @Test fun backupRestoresOnAndroidDb() {
+        val context = RuntimeEnvironment.getApplication()
+        LibraryDb(context, null).use { db ->
+            db.upsert(listOf(Track(uri = "/m/s.flac", title = "Song", artist = "Art", album = "Alb", durationMs = 90_000)))
+            val t = db.allTracks().single()
+            db.setRating(t.id, 5)
+            db.recordPlay(t.id, 90_000)
+            val json = com.oldplayer.core.library.Backup.exportJson(db, com.oldplayer.core.library.BackupSettings(skin = "wmp12", playbackSpeed = 1.5))
+            val data = com.oldplayer.core.library.Backup.parse(json)
+            assertEquals("wmp12", data.settings.skin)
+            assertEquals(1.5, data.settings.playbackSpeed ?: 0.0, 0.001)
+            val res = com.oldplayer.core.library.Backup.restore(db, data)
+            assertEquals(1, res.tracksMatched)
+            assertEquals(0, res.historyAdded) // idempotent
+        }
+    }
+}

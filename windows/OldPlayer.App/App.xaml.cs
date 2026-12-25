@@ -16,10 +16,12 @@ public partial class App
     private const string InstanceName = "OldPlayer-single-instance";
     private Mutex? _instance;
     private SystemControls? _controls;
+    private GlobalHotkeyManager? _hotkeys;
 
     public static MainViewModel? Model { get; private set; }
     /// <summary>The window of the skin in use.</summary>
     public static SkinWindow? Shell { get; private set; }
+    public static List<string> HotkeyConflicts { get; private set; } = [];
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -34,7 +36,18 @@ public partial class App
             return;
         }
 
+        ErrorLog.Init(Path.Combine(Settings.DataFolder, "error.log"));
         DispatcherUnhandledException += OnCrash;
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex) ErrorLog.Write("fatal", ex.Message, ex);
+            else ErrorLog.Write("fatal", args.ExceptionObject?.ToString() ?? "unknown");
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            ErrorLog.Write("task", args.Exception.Message, args.Exception);
+            args.SetObserved();
+        };
         FFmpegDecoder.Initialize(Path.Combine(AppContext.BaseDirectory, "ffmpeg"));
         var settings = Settings.Load();
         Lang.Choose(e.Args.LastOrDefault(a => a.StartsWith("--lang="))?[7..] ?? settings.Language);
@@ -45,11 +58,38 @@ public partial class App
         FileAssociations.RefreshIfRegistered();
         ShowSkin();
         _controls = new SystemControls(Model);
+        _hotkeys = new GlobalHotkeyManager(OnGlobalHotkey);
+        ApplyGlobalHotkeys();
         DesktopLyrics.Update(Model);
         Listen();
         Updater.CleanUp();
         if (files.Length > 0) _ = Model.OpenFilesAsync(files);
         else if (Model.Settings.Folders.Count > 0) _ = Model.ScanAsync(false);
+    }
+
+    public static void ApplyGlobalHotkeys()
+    {
+        if (Current is not App app || Model is not { } model || app._hotkeys is null) return;
+        HotkeyConflicts = app._hotkeys.Apply(model.Settings.GlobalHotkeysEnabled, model.Settings.GlobalHotkeys);
+    }
+
+    private static void OnGlobalHotkey(string action)
+    {
+        if (Model is not { } model) return;
+        switch (action)
+        {
+            case "PlayPause": model.PlayPauseCommand.Execute(null); break;
+            case "Previous": model.PreviousCommand.Execute(null); break;
+            case "Next": model.NextCommand.Execute(null); break;
+            case "VolumeUp": model.Volume = Math.Min(1, model.Volume + 0.05); break;
+            case "VolumeDown": model.Volume = Math.Max(0, model.Volume - 0.05); break;
+            case "Mute": model.ToggleMuteCommand.Execute(null); break;
+            case "DesktopLyrics":
+                model.Settings.DesktopLyrics = !model.Settings.DesktopLyrics;
+                model.Settings.Save();
+                DesktopLyrics.Update(model);
+                break;
+        }
     }
 
     /// <summary>--skin=ipod --viz=scope --page=now --section=Songs --do=next, and --lang=en at the start only. Also reaches a player that is already running.</summary>
@@ -140,6 +180,7 @@ public partial class App
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _hotkeys?.Dispose();
         _controls?.Dispose();
         Model?.Dispose();
         _instance?.Dispose();
@@ -198,7 +239,7 @@ public partial class App
         }
     }
 
-    public static void Log(Exception e) => File.AppendAllText(Path.Combine(Settings.DataFolder, "error.log"), $"{DateTime.Now:s} {e}\n\n");
+    public static void Log(Exception e) => ErrorLog.Write("ui", e.Message, e);
 
     private static void OnCrash(object sender, DispatcherUnhandledExceptionEventArgs e)
     {

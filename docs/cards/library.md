@@ -8,7 +8,7 @@ verified: e85faa1
 
 ## 事实
 
-- 表：`tracks`、`playlists`、`playlist_items`、`history`，两端相同。`tracks` 唯一键 `(uri, cue_start_ms)`，普通歌曲的 `cue_start_ms` 是 0。
+- 表：`tracks`、`playlists`、`smart_playlists`、`playlist_items`、`history`，两端相同。`tracks` 唯一键 `(uri, cue_start_ms)`，普通歌曲的 `cue_start_ms` 是 0。
 - `uri`：本地路径；Android 还有 `content:`；网络歌曲是 `src://{id}/{path}`。
 - 指纹 = 大小 + 修改时间，CUE 计入对应音频的指纹。大小和时间写 0 表示下次扫描再读。
 - `rating` 和 `added_at` 均有界面入口：两端都支持星级评分、“我喜欢的”（评分 ≥ 4）、“最近添加”和列表排序。
@@ -26,7 +26,7 @@ verified: e85faa1
 
 ## 怎样加一列
 
-数据库当前版本是 **2**（v2 新增了 `lyric_offset_ms`）：
+数据库当前版本是 **3**（v2 新增了 `lyric_offset_ms`，v3 新增了 `smart_playlists` 表）：
 
 1. Windows 在 `LibraryDb.Migrate()` 里检查 `PRAGMA user_version`，用 `PRAGMA table_info(tracks)` 判断列是否已存在，执行 `ALTER TABLE` 后更新 `PRAGMA user_version`。
 2. Android 提高 `SQLiteOpenHelper` 版本号并在 `onUpgrade` 里执行 `ALTER TABLE`。

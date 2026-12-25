@@ -37,10 +37,11 @@ class Settings(context: Context) {
     private var crossfade by decimal(0f)
     private var gainMode by text(ReplayGainMode.Off.name)
     private var gainPreamp by decimal(0f)
+    private var speed by decimal(1f)
     var engine: EngineSettings
         get() = EngineSettings(OutputMode.entries.firstOrNull { it.name == outputMode } ?: OutputMode.Standard, crossfade.toDouble(),
-            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble())
-        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat() }
+            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), speed.toDouble().coerceIn(0.5, 2.0))
+        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f) }
 
     var eqOn by flag(false)
     var eqPreamp by decimal(0f)
@@ -51,6 +52,8 @@ class Settings(context: Context) {
 
     /** Sends song names to lrclib.net, so it stays off until asked for. */
     var onlineLyrics by flag(false)
+    /** Sends album and artist names to MusicBrainz / Cover Art Archive, so it stays off until asked for. */
+    var onlineCovers by flag(false)
     var lyricOffsetMs by number(0)
     var floatingLyrics by flag(false)
     /** Touches go through to what is behind. */

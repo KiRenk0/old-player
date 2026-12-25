@@ -19,6 +19,7 @@ public sealed record EngineSettings
     public double CrossfadeSeconds { get; init; }
     public ReplayGainMode ReplayGain { get; init; } = ReplayGainMode.Off;
     public double ReplayGainPreampDb { get; init; }
+    public double PlaybackSpeed { get; init; } = 1.0;
 }
 
 /// <summary>
@@ -52,7 +53,7 @@ public sealed class PlaybackEngine : IDisposable
     }
 
     /// <summary>From ring frame <c>AtFrame</c> on, <c>Voice</c> is what the listener hears.</summary>
-    private sealed record Segment(long AtFrame, long ItemFrame, PlayItem Item, SourceInfo Info, TimeSpan Length);
+    private sealed record Segment(long AtFrame, long ItemFrame, PlayItem Item, SourceInfo Info, TimeSpan Length, double Speed = 1.0);
 
     private readonly Lock _control = new();   // serialises Play/Seek/Stop/settings
     private readonly Lock _ringLock = new();  // guards ring indices and segments; held only briefly
@@ -118,8 +119,8 @@ public sealed class PlaybackEngine : IDisposable
         {
             var old = _settings;
             _settings = settings;
-            var reopen = old with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0 }
-                         != settings with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0 };
+            var reopen = old with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0, PlaybackSpeed = 1.0 }
+                         != settings with { CrossfadeSeconds = 0, ReplayGain = 0, ReplayGainPreampDb = 0, PlaybackSpeed = 1.0 };
             if (!reopen || _audible is not { } current || State == PlaybackState.Stopped) return;
             var (at, wasPaused) = (Position, State == PlaybackState.Paused);
             StartLocked(current.Item, at, wasPaused);
@@ -133,8 +134,9 @@ public sealed class PlaybackEngine : IDisposable
             lock (_ringLock)
             {
                 if (_audible is not { } s || _output is not { } o) return TimeSpan.Zero;
-                var frame = Math.Max(0, HeardFrame(o) - s.AtFrame) + s.ItemFrame;
-                return TimeSpan.FromSeconds(frame / (double)o.SampleRate);
+                var frame = Math.Max(0, HeardFrame(o) - s.AtFrame) * s.Speed + s.ItemFrame;
+                var max = s.Length > TimeSpan.Zero ? s.Length.TotalSeconds : double.MaxValue;
+                return TimeSpan.FromSeconds(Math.Min(max, frame / o.SampleRate));
             }
         }
     }
@@ -217,7 +219,8 @@ public sealed class PlaybackEngine : IDisposable
                 _reopenWith = null;
                 _segments.Clear();
                 var changed = _audible is null || !ReferenceEquals(_audible.Item, item);
-                _audible = new Segment(0, (long)(from.TotalSeconds * rate), item, info, voice.Length);
+                var initSpeed = _dspBypass ? 1.0 : Math.Clamp(_settings.PlaybackSpeed, 0.5, 2.0);
+                _audible = new Segment(0, (long)(from.TotalSeconds * rate), item, info, voice.Length, initSpeed);
                 if (changed) ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(item, info));
             }
             Tap.Reset(_output.SampleRate, _output.Channels);
@@ -291,6 +294,10 @@ public sealed class PlaybackEngine : IDisposable
         var rate = _output.SampleRate;
         var block = new float[2048 * channels];
         var mix = new float[block.Length];
+        var stretcher = new TimeStretcher(rate, channels);
+        var activeSpeed = _dspBypass ? 1.0 : Math.Clamp(_settings.PlaybackSpeed, 0.5, 2.0);
+        stretcher.SetSpeed(activeSpeed);
+        var stretched = new List<float>(block.Length * 2);
         var nextAsked = false;
         var quiet = false;
         long fadeTotal = 0, fadeDone = 0;     // non-zero while crossfading into `next`
@@ -304,6 +311,21 @@ public sealed class PlaybackEngine : IDisposable
                     next?.Dispose();
                     next = null;
                     nextAsked = false;
+                }
+
+                var wantedSpeed = _dspBypass ? 1.0 : Math.Clamp(_settings.PlaybackSpeed, 0.5, 2.0);
+                if (Math.Abs(wantedSpeed - activeSpeed) > 1e-4)
+                {
+                    if (!stretcher.IsBypass)
+                    {
+                        stretched.Clear();
+                        stretcher.Flush(stretched);
+                        if (stretched.Count > 0) WriteWaiting(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stretched), channels);
+                    }
+                    activeSpeed = wantedSpeed;
+                    stretcher.SetSpeed(activeSpeed);
+                    lock (_ringLock)
+                        _segments.Add(new Segment(_written, current.FramesRead, current.Item, current.Decoder.Info, current.Length, activeSpeed));
                 }
 
                 if (!HasRoom(block.Length / channels)) { _wake.WaitOne(20); continue; }
@@ -323,7 +345,7 @@ public sealed class PlaybackEngine : IDisposable
                 {
                     fadeTotal = Math.Max(1, Math.Min(fade, remaining));
                     fadeDone = 0;
-                    AddSegment(next, 0);
+                    AddSegment(next, 0, activeSpeed);
                 }
 
                 var frames = current.Read(block);
@@ -344,7 +366,7 @@ public sealed class PlaybackEngine : IDisposable
                         }
                     }
                     fadeDone += count;
-                    if (count > 0) Write(block.AsSpan(0, count * channels));
+                    if (count > 0) WriteStretched(stretcher, block.AsSpan(0, count * channels), stretched, channels);
                     if (fadeDone < fadeTotal && count > 0) continue;
                     current.Dispose();
                     (current, next) = (next!, null);
@@ -356,11 +378,17 @@ public sealed class PlaybackEngine : IDisposable
 
                 if (frames > 0)
                 {
-                    Write(block.AsSpan(0, frames * channels));
+                    WriteStretched(stretcher, block.AsSpan(0, frames * channels), stretched, channels);
                     continue;
                 }
 
                 // End of this item.
+                if (!stretcher.IsBypass)
+                {
+                    stretched.Clear();
+                    stretcher.Flush(stretched);
+                    if (stretched.Count > 0) WriteWaiting(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stretched), channels);
+                }
                 if (!nextAsked) next = OpenNext(current.Item, ref failing);
                 if (next is null) break;
                 if (!Compatible(next))
@@ -368,7 +396,7 @@ public sealed class PlaybackEngine : IDisposable
                     lock (_ringLock) _reopenWith = next.Item;
                     break;
                 }
-                AddSegment(next, 0);
+                AddSegment(next, 0, activeSpeed);
                 current.Dispose();
                 (current, next) = (next, null);
                 nextAsked = false;
@@ -418,10 +446,34 @@ public sealed class PlaybackEngine : IDisposable
     private static int NativeRate(FFmpegDecoder d) =>
         d.IsDop ? d.OutputRate : d.Info.IsDsd ? 176400 : d.Info.SampleRate;
 
-    private void AddSegment(Voice voice, long itemFrame)
+    private void WriteStretched(TimeStretcher stretcher, ReadOnlySpan<float> input, List<float> scratch, int channels)
+    {
+        if (stretcher.IsBypass) { Write(input); return; }
+        scratch.Clear();
+        stretcher.Process(input, scratch);
+        if (scratch.Count > 0) WriteWaiting(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(scratch), channels);
+    }
+
+    private void WriteWaiting(ReadOnlySpan<float> samples, int channels)
+    {
+        var capacity = Math.Max(1, _ring.Length / channels);
+        var offset = 0;
+        while (offset < samples.Length && !_stopThread)
+        {
+            var remainingFrames = (samples.Length - offset) / channels;
+            int free;
+            lock (_ringLock) free = Math.Max(0, capacity - (int)(_written - _read));
+            if (free == 0) { _wake.WaitOne(20); continue; }
+            var take = Math.Min(remainingFrames, free) * channels;
+            Write(samples.Slice(offset, take));
+            offset += take;
+        }
+    }
+
+    private void AddSegment(Voice voice, long itemFrame, double speed = 1.0)
     {
         lock (_ringLock)
-            _segments.Add(new Segment(_written, itemFrame, voice.Item, voice.Decoder.Info, voice.Length));
+            _segments.Add(new Segment(_written, itemFrame, voice.Item, voice.Decoder.Info, voice.Length, speed));
     }
 
     private bool HasRoom(int frames)
@@ -496,8 +548,11 @@ public sealed class PlaybackEngine : IDisposable
             var heard = HeardFrame(o);
             while (_segments.Count > 0 && _segments[0].AtFrame <= heard)
             {
-                _audible = started = _segments[0];
+                var nextSeg = _segments[0];
                 _segments.RemoveAt(0);
+                var prevItem = _audible?.Item;
+                _audible = nextSeg;
+                if (!ReferenceEquals(prevItem, nextSeg.Item)) started = nextSeg;
             }
             if (_drained && !_endRaised && _read >= _written)
             {

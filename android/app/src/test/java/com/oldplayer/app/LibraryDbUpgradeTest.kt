@@ -61,7 +61,11 @@ class LibraryDbUpgradeTest {
                 assertEquals(3, after.playCount)
                 assertEquals(5, after.rating)
                 assertEquals(-500, after.lyricOffsetMs)
-                assertEquals(2, db.readableDatabase.version)
+                assertEquals(3, db.readableDatabase.version)
+
+                val sp = db.createSmartPlaylist("Loved", """{"matchAll":true,"rules":[{"field":"rating","op":">=","value":"4"}]}""")
+                assertEquals(1, db.smartPlaylists().size)
+                assertEquals(sp, db.smartPlaylists()[0].id)
             }
         } finally {
             file.delete()

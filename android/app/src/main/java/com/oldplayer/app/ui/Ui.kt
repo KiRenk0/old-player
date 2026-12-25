@@ -42,7 +42,7 @@ enum class SongSort(private val zh: String, private val en: String) {
     val title get() = t(zh, en)
 }
 
-class Group(val title: String, val subtitle: String, val tracks: List<Track>, val playlist: Long? = null) { val cover get() = tracks.firstOrNull() }
+class Group(val title: String, val subtitle: String, val tracks: List<Track>, val playlist: Long? = null, val smartPlaylist: Long? = null) { val cover get() = tracks.firstOrNull() }
 class Stats(val week: String, val total: String, val tables: List<Pair<String, List<PlayStat>>>)
 /** A letter for the index at the side and where its rows begin. */
 class Mark(val label: String, val at: Int)
@@ -54,7 +54,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -70,6 +70,9 @@ sealed interface Window {
     class Tags(val songs: List<Track>) : Window
     class Rename(val songs: List<Track>) : Window
     class Name(val title: String, val text: String, val done: (String) -> Unit) : Window
+    class SmartPlaylistEdit(val id: Long?) : Window
+    data object Duplicates : Window
+    data object ErrorLogView : Window
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -78,7 +81,9 @@ class Ui private constructor(val context: Context) {
     val music = Music.of(context)
     val player = music.player
     val settings = music.settings
-    val covers = Covers(context, music.files)
+    val covers = Covers(context, music.files) { settings.onlineCovers }
+    var pendingExportName = ""
+    private var pendingExportTracks: List<Track> = emptyList()
     val book = VizBook.load(context.assets.open("viz-presets.json").use { it.readBytes().decodeToString() })
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
@@ -206,7 +211,11 @@ class Ui private constructor(val context: Context) {
             Group(g[0].displayAlbum, if (g.distinctBy { it.groupArtist.lowercase() }.size > 1) t("群星", "Various artists") else g[0].groupArtist, inAlbumOrder(g)) }.byName { it.title }
         Section.Genres -> from.groupBy { it.genre.ifEmpty { t("未知流派", "Unknown genre") }.lowercase() }.values.map { g ->
             Group(g[0].genre.ifEmpty { t("未知流派", "Unknown genre") }, songCount(g.size), inAlbumOrder(g)) }.byName { it.title }
-        Section.Playlists -> music.db.playlists().map { Group(it.name, songCount(it.count), music.db.playlistTracks(it.id), it.id) }
+        Section.Playlists -> music.db.playlists().map { Group(it.name, songCount(it.count), music.db.playlistTracks(it.id), it.id) } +
+            music.db.smartPlaylists().map { sp ->
+                val list = SmartPlaylistEngine.evaluate(from, SmartSpec.parse(sp.rulesJson))
+                Group(sp.name, t("智能 · ${list.size} 首", "Smart · ${list.size} songs"), list, smartPlaylist = sp.id)
+            }
         else -> emptyList()
     }
 
@@ -239,7 +248,12 @@ class Ui private constructor(val context: Context) {
     private fun build(section: Section, open: Group?, find: String, all: List<Track>, by: SongSort, desc: Boolean): Page {
         fun fits(t: Track) = find.isEmpty() || t.displayTitle.contains(find, true) || t.artist.contains(find, true) || t.album.contains(find, true)
         if (open != null) {
-            val fresh = if (open.playlist != null) music.db.playlistTracks(open.playlist) else { val byId = all.associateBy { it.id }; open.tracks.mapNotNull { byId[it.id] } }
+            val fresh = when {
+                open.playlist != null -> music.db.playlistTracks(open.playlist)
+                open.smartPlaylist != null -> music.db.smartPlaylists().firstOrNull { it.id == open.smartPlaylist }
+                    ?.let { SmartPlaylistEngine.evaluate(all, SmartSpec.parse(it.rulesJson)) } ?: emptyList()
+                else -> { val byId = all.associateBy { it.id }; open.tracks.mapNotNull { byId[it.id] } }
+            }
             return Page(section, open, null, applySort(fresh.filter(::fits), by, desc) { it }, null, emptyList())
         }
         return when (section) {
@@ -401,6 +415,116 @@ class Ui private constructor(val context: Context) {
         })
     }
 
+    fun speedMenu() {
+        val current = settings.engine.playbackSpeed
+        menu = Menu(t("播放速度", "Playback speed"), listOf(0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0).map { v ->
+            val label = if (v == 1.0) t("1.0x（正常）", "1.0x (normal)") else "${v}x"
+            Action(label, on = kotlin.math.abs(current - v) < 0.01) {
+                val next = settings.engine.copy(playbackSpeed = v)
+                settings.engine = next
+                player.apply(next)
+                music.message(t("播放速度：${v}x", "Playback speed: ${v}x"))
+            }
+        })
+    }
+
+    fun importM3u(name: String, bytes: ByteArray) = scope.launch(Dispatchers.IO) {
+        try {
+            val entries = M3u.parse(bytes)
+            val (matched, total) = M3u.match(entries, music.db.allTracks())
+            val title = name.ifBlank { t("导入的列表", "Imported playlist") }
+            val id = music.db.createPlaylist(title)
+            if (matched.isNotEmpty()) music.db.setPlaylist(id, matched.map { it.id })
+            music.changes.update { it + 1 }
+            music.message(t("已导入“$title”：${matched.size} / $total 首", "Imported “$title”: ${matched.size} / $total songs"))
+        } catch (e: IOException) {
+            ErrorLog.write("m3u", e.message ?: "$e", e)
+            music.message(t("导入失败：${e.message}", "Import failed: ${e.message}"))
+        }
+    }
+
+    fun startExportM3u(title: String, tracks: List<Track>) {
+        pendingExportName = "$title.m3u8"
+        pendingExportTracks = tracks
+        wish(Wish.ExportM3u)
+    }
+
+    fun finishExportM3u(open: () -> java.io.OutputStream?) = scope.launch(Dispatchers.IO) {
+        try {
+            val content = M3u.export(pendingExportTracks)
+            (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            music.message(t("已导出 ${pendingExportTracks.size} 首", "Exported ${pendingExportTracks.size} songs"))
+        } catch (e: IOException) {
+            ErrorLog.write("m3u", e.message ?: "$e", e)
+            music.message(t("导出失败：${e.message}", "Export failed: ${e.message}"))
+        }
+    }
+
+    fun exportBackup(open: () -> java.io.OutputStream?) = scope.launch(Dispatchers.IO) {
+        try {
+            val e = settings.engine
+            val bs = BackupSettings(
+                skin = settings.skin, viz = settings.viz, language = settings.language,
+                eqEnabled = settings.eqOn, eqPreamp = settings.eqPreamp.toDouble(), eqGains = settings.eqGains,
+                replayGain = e.replayGain.name, replayGainPreampDb = e.replayGainPreampDb,
+                crossfadeSeconds = e.crossfadeSeconds, playbackSpeed = e.playbackSpeed,
+                onlineLyrics = settings.onlineLyrics, onlineCovers = settings.onlineCovers,
+                lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
+                wheelClicks = settings.wheelClicks,
+            )
+            val json = Backup.exportJson(music.db, bs)
+            (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            music.message(t("备份已保存", "Backup saved"))
+        } catch (e: IOException) {
+            ErrorLog.write("backup", e.message ?: "$e", e)
+            music.message(t("备份失败：${e.message}", "Backup failed: ${e.message}"))
+        }
+    }
+
+    fun importBackup(open: () -> java.io.InputStream?) = scope.launch(Dispatchers.IO) {
+        try {
+            val text = (open() ?: throw IOException(t("无法打开文件", "Cannot open file"))).use { it.readBytes().decodeToString() }
+            val data = Backup.parse(text)
+            val res = Backup.restore(music.db, data)
+            withContext(Dispatchers.Main) {
+                val s = data.settings
+                s.skin?.let { id -> Skin.entries.firstOrNull { it.id == id }?.let(::wear) }
+                s.viz?.let { id -> effects.firstOrNull { it.id == id }?.let(::show) }
+                s.language?.let(::speak)
+                s.eqEnabled?.let { settings.eqOn = it }
+                s.eqPreamp?.let { settings.eqPreamp = it.toFloat() }
+                s.eqGains?.let { settings.eqGains = it }
+                player.engine.setEqualizer(settings.eqOn, settings.eqPreamp.toDouble(), settings.eqGains)
+                var eng = settings.engine
+                s.replayGain?.let { n -> com.oldplayer.core.audio.ReplayGainMode.entries.firstOrNull { it.name == n }?.let { eng = eng.copy(replayGain = it) } }
+                s.replayGainPreampDb?.let { eng = eng.copy(replayGainPreampDb = it) }
+                s.crossfadeSeconds?.let { eng = eng.copy(crossfadeSeconds = it) }
+                s.playbackSpeed?.let { eng = eng.copy(playbackSpeed = it.coerceIn(0.5, 2.0)) }
+                settings.engine = eng
+                player.apply(eng)
+                s.onlineLyrics?.let { settings.onlineLyrics = it }
+                s.onlineCovers?.let { settings.onlineCovers = it }
+                s.lyricOffsetMs?.let { settings.lyricOffsetMs = it }
+                s.shuffle?.let { player.setShuffle(it) }
+                s.repeat?.let { n -> RepeatMode.entries.firstOrNull { it.name == n }?.let { player.setRepeat(it) } }
+                s.wheelClicks?.let { settings.wheelClicks = it }
+            }
+            music.reload()
+            music.message(t(
+                "已恢复：${res.tracksMatched} 首曲目、${res.playlistsRestored} 个列表、${res.smartPlaylistsRestored} 个智能列表、${res.historyAdded} 条记录",
+                "Restored: ${res.tracksMatched} tracks, ${res.playlistsRestored} playlists, ${res.smartPlaylistsRestored} smart playlists, ${res.historyAdded} history rows",
+            ))
+        } catch (e: IOException) {
+            ErrorLog.write("backup", e.message ?: "$e", e)
+            music.message(t("恢复失败：${e.message}", "Restore failed: ${e.message}"))
+        }
+    }
+
+    fun removeFromLibrary(track: Track) = edit {
+        music.db.remove(listOf(track.uri))
+        scope.launch { music.reload() }
+    }
+
     fun setLoudness(v: Float) {
         volume = v.coerceIn(0f, 1f)
         try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(volume * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0) } catch (_: SecurityException) { } // do not disturb
@@ -477,7 +601,10 @@ class Ui private constructor(val context: Context) {
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(own)) }.takeIf { own.isNotEmpty() },
             Action(t("按标签改文件名…", "Rename files from tags…"), Icons.Lyrics) { windows.add(Window.Rename(own)) }.takeIf { own.isNotEmpty() },
             Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(g.tracks) },
+            g.smartPlaylist?.let { id -> Action(t("编辑智能规则…", "Edit smart rules…"), Icons.Tune) { windows.add(Window.SmartPlaylistEdit(id)) } },
+            g.smartPlaylist?.let { id -> Action(t("删除智能列表", "Delete smart playlist"), Icons.Close, danger = true) { edit { music.db.deleteSmartPlaylist(id) } } },
             g.playlist?.let { id -> Action(t("列表改名…", "Rename playlist…"), Icons.List) { windows.add(Window.Name(t("列表改名", "Rename playlist"), g.title) { n -> edit { music.db.renamePlaylist(id, n) } }) } },
+            (g.playlist != null || g.smartPlaylist != null).let { ok -> if (ok) Action(t("导出为 M3U…", "Export as M3U…"), Icons.List) { startExportM3u(g.title, g.tracks) } else null },
             g.playlist?.let { id -> Action(t("删除播放列表", "Delete playlist"), Icons.Close, danger = true) { edit { music.db.deletePlaylist(id) } } },
         ) + commands(g.tracks))
     }

@@ -79,6 +79,7 @@ public partial class SettingsDialog
         Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album)], engine.ReplayGain);
         Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
         Fill(Crossfade, new[] { 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v == 0 ? Tr("关闭（无缝衔接）", "Off (gapless)") : Tr($"{v} 秒", $"{v} s"), (double)v)), engine.CrossfadeSeconds);
+        Fill(SpeedBox, new[] { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0 }.Select(v => new Choice(v == 1.0 ? Tr("1.0x（正常）", "1.0x (normal)") : $"{v:0.##}x", v)), engine.PlaybackSpeed);
         UpdateSound();
     }
 
@@ -97,6 +98,7 @@ public partial class SettingsDialog
         {
             Output = kind, DeviceId = id, BitPerfect = BitPerfect.IsChecked == true, Dop = Dop.IsChecked == true, LatencyMs = Picked<int>(Latency),
             ReplayGain = Picked<ReplayGainMode>(GainMode), ReplayGainPreampDb = Picked<double>(GainPreamp), CrossfadeSeconds = Picked<double>(Crossfade),
+            PlaybackSpeed = Picked<double>(SpeedBox),
         });
         Settings.Save();
     }
@@ -192,8 +194,10 @@ public partial class SettingsDialog
         Fill(LanguageBox, [new("跟随 Windows / Same as Windows", ""), new("中文", "zh"), new("English", "en")], Settings.Language);
         Tray.IsChecked = Settings.CloseToTray;
         UpdateFileAssoc();
+        OnlineCovers.IsChecked = Settings.OnlineCovers;
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
+        LoadHotkeys();
     }
 
     private void OnLyrics(object sender, RoutedEventArgs e)
@@ -217,6 +221,17 @@ public partial class SettingsDialog
             if (!Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)) Settings.Folders.Add(f);
         await FoldersChanged();
     }
+
+    private async void OnBrowseSmb(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SmbBrowseDialog { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedUncPath is not { } path) return;
+        if (!Settings.Folders.Contains(path, StringComparer.OrdinalIgnoreCase)) Settings.Folders.Add(path);
+        await FoldersChanged();
+    }
+
+    private void OnDuplicates(object sender, RoutedEventArgs e) =>
+        new DuplicatesDialog(_model) { Owner = this }.ShowDialog();
 
     private async void OnRemoveFolder(object sender, RoutedEventArgs e)
     {
@@ -399,8 +414,120 @@ public partial class SettingsDialog
             LanguageHint.Text = code == "en" ? "Takes effect at the next start" : "下次启动时生效 / Takes effect at the next start";
             LanguageHint.Visibility = Visibility.Visible;
         }
+        var coversTurnedOn = !Settings.OnlineCovers && OnlineCovers.IsChecked == true;
+        Settings.OnlineCovers = OnlineCovers.IsChecked == true;
         Settings.CloseToTray = Tray.IsChecked == true;
         Settings.CacheLimitMb = Picked<long>(Cache);
         Settings.Save();
+        if (coversTurnedOn) { _model.ClearCoverCache(); _model.ReloadCurrentCover(); }
+    }
+
+    private void OnExportBackup(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = Tr("导出备份", "Export backup"),
+            Filter = "Old Player Backup (*.json)|*.json",
+            FileName = $"oldplayer-backup-{DateTime.Now:yyyyMMdd}.json",
+        };
+        if (dialog.ShowDialog(this) == true) _model.ExportBackup(dialog.FileName);
+    }
+
+    private void OnImportBackup(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = Tr("恢复备份", "Restore backup"),
+            Filter = "Old Player Backup (*.json)|*.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        _model.ImportBackup(dialog.FileName);
+        _loading = true;
+        LoadSound();
+        Online.IsChecked = Settings.OnlineLyrics;
+        OnlineCovers.IsChecked = Settings.OnlineCovers;
+        _loading = false;
+    }
+
+    private void OnErrorLog(object sender, RoutedEventArgs e) =>
+        new ErrorLogDialog { Owner = this }.ShowDialog();
+
+    // ---- global hotkeys ------------------------------------------------------------------------
+
+    private readonly Dictionary<string, TextBox> _hotkeyBoxes = [];
+
+    private void LoadHotkeys()
+    {
+        HotkeysEnabled.IsChecked = Settings.GlobalHotkeysEnabled;
+        HotkeyRows.Children.Clear();
+        _hotkeyBoxes.Clear();
+        foreach (var info in GlobalHotkeyManager.Actions)
+        {
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var label = new TextBlock { Text = Tr(info.Zh, info.En), VerticalAlignment = VerticalAlignment.Center };
+            var value = Settings.GlobalHotkeys.TryGetValue(info.Id, out var v) ? v : info.DefaultKeys;
+            var box = new TextBox { Text = value, IsReadOnly = true };
+            box.SetResourceReference(StyleProperty, "FieldBox");
+            box.PreviewKeyDown += (_, e) =>
+            {
+                e.Handled = true;
+                var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+                if (key is System.Windows.Input.Key.Back or System.Windows.Input.Key.Delete)
+                {
+                    box.Text = "";
+                    Settings.GlobalHotkeys[info.Id] = "";
+                    ApplyHotkeysFromUi();
+                    return;
+                }
+                if (key is System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl
+                    or System.Windows.Input.Key.LeftAlt or System.Windows.Input.Key.RightAlt
+                    or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift
+                    or System.Windows.Input.Key.LWin or System.Windows.Input.Key.RWin) return;
+                var mods = System.Windows.Input.Keyboard.Modifiers;
+                if (mods == System.Windows.Input.ModifierKeys.None) return;
+                var formatted = HotkeySpec.Format(mods, key);
+                box.Text = formatted;
+                Settings.GlobalHotkeys[info.Id] = formatted;
+                ApplyHotkeysFromUi();
+            };
+            Grid.SetColumn(box, 1);
+            row.Children.Add(label);
+            row.Children.Add(box);
+            HotkeyRows.Children.Add(row);
+            _hotkeyBoxes[info.Id] = box;
+        }
+        UpdateHotkeyStatus();
+    }
+
+    private void OnHotkeysToggle(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        Settings.GlobalHotkeysEnabled = HotkeysEnabled.IsChecked == true;
+        ApplyHotkeysFromUi();
+    }
+
+    private void OnResetHotkeys(object sender, RoutedEventArgs e)
+    {
+        Settings.GlobalHotkeys = GlobalHotkeyManager.DefaultMap();
+        foreach (var (id, box) in _hotkeyBoxes) box.Text = Settings.GlobalHotkeys[id];
+        ApplyHotkeysFromUi();
+    }
+
+    private void ApplyHotkeysFromUi()
+    {
+        Settings.Save();
+        App.ApplyGlobalHotkeys();
+        UpdateHotkeyStatus();
+    }
+
+    private void UpdateHotkeyStatus()
+    {
+        HotkeyStatus.Text = !Settings.GlobalHotkeysEnabled
+            ? Tr("全局快捷键已关闭。", "Global hotkeys are off.")
+            : App.HotkeyConflicts.Count == 0
+                ? Tr("全部全局快捷键已生效。", "All global hotkeys are active.")
+                : Tr("以下快捷键未能注册：\n", "These hotkeys could not be registered:\n") + string.Join('\n', App.HotkeyConflicts);
     }
 }

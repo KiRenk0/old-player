@@ -107,3 +107,173 @@ public readonly record struct ReplayGain(double? TrackDb, double? TrackPeak, dou
         return (float)gain;
     }
 }
+
+/// <summary>
+/// Pitch-preserving time stretcher (WSOLA) with Hann overlap-add.
+/// android/core/src/main/java/com/oldplayer/core/audio/Dsp.kt implements the same algorithm.
+/// </summary>
+public sealed class TimeStretcher
+{
+    private readonly int _channels;
+    private readonly int _window;
+    private readonly int _overlap;
+    private readonly int _search;
+    private readonly float[] _hann;
+    private readonly float[] _prevTail;
+    private float[] _input;
+    private int _inputFrames;
+    private double _nextPos;
+    private double _speed = 1.0;
+    private bool _primed;
+
+    public TimeStretcher(int sampleRate, int channels)
+    {
+        _channels = channels;
+        var w = Math.Max(64, sampleRate / 25);
+        _window = (w & ~1);
+        _overlap = _window / 2;
+        _search = Math.Max(16, sampleRate / 100);
+        _hann = new float[_overlap];
+        for (var i = 0; i < _overlap; i++)
+            _hann[i] = (float)(0.5 * (1.0 - Math.Cos(Math.PI * i / _overlap)));
+        _prevTail = new float[_overlap * channels];
+        _input = new float[(_window * 4 + _search * 2) * channels];
+    }
+
+    public double Speed => _speed;
+    public bool IsBypass => Math.Abs(_speed - 1.0) < 1e-4;
+
+    public void SetSpeed(double speed)
+    {
+        var clamped = Math.Clamp(speed, 0.5, 2.0);
+        if (Math.Abs(clamped - _speed) < 1e-4) return;
+        _speed = clamped;
+        Reset();
+    }
+
+    public void Reset()
+    {
+        _inputFrames = 0;
+        _nextPos = 0;
+        _primed = false;
+        Array.Clear(_prevTail);
+    }
+
+    public void Process(ReadOnlySpan<float> samples, List<float> output)
+    {
+        if (IsBypass)
+        {
+            for (var i = 0; i < samples.Length; i++) output.Add(samples[i]);
+            return;
+        }
+        AppendInput(samples);
+        Drain(output, flush: false);
+    }
+
+    public void Flush(List<float> output)
+    {
+        if (IsBypass) return;
+        Drain(output, flush: true);
+        if (_primed)
+        {
+            for (var i = 0; i < _prevTail.Length; i++) output.Add(_prevTail[i]);
+        }
+        else if (_inputFrames > 0)
+        {
+            var n = _inputFrames * _channels;
+            for (var i = 0; i < n; i++) output.Add(_input[i]);
+        }
+        Reset();
+    }
+
+    private void AppendInput(ReadOnlySpan<float> samples)
+    {
+        var addFrames = samples.Length / _channels;
+        if (addFrames <= 0) return;
+        var needed = (_inputFrames + addFrames) * _channels;
+        if (needed > _input.Length)
+        {
+            var next = new float[Math.Max(needed, _input.Length * 2)];
+            Array.Copy(_input, 0, next, 0, _inputFrames * _channels);
+            _input = next;
+        }
+        samples[..(addFrames * _channels)].CopyTo(_input.AsSpan(_inputFrames * _channels));
+        _inputFrames += addFrames;
+    }
+
+    private void Drain(List<float> output, bool flush)
+    {
+        if (!_primed)
+        {
+            if (_inputFrames < _window) return;
+            for (var i = 0; i < _overlap * _channels; i++) output.Add(_input[i]);
+            Array.Copy(_input, _overlap * _channels, _prevTail, 0, _overlap * _channels);
+            _nextPos = _overlap * _speed;
+            _primed = true;
+        }
+
+        while (true)
+        {
+            var expected = (int)Math.Round(_nextPos);
+            var maxStart = _inputFrames - _window;
+            if (!flush && expected + _search > maxStart) break;
+            if (flush && expected > maxStart) break;
+
+            var lo = Math.Max(0, expected - _search);
+            var hi = Math.Min(maxStart, expected + _search);
+            if (lo > hi) break;
+
+            var best = expected >= lo && expected <= hi ? FindBestOffset(lo, hi) : Math.Clamp(expected, lo, hi);
+            var baseIdx = best * _channels;
+            for (var i = 0; i < _overlap; i++)
+            {
+                var wUp = _hann[i];
+                var wDown = 1f - wUp;
+                for (var c = 0; c < _channels; c++)
+                {
+                    var k = i * _channels + c;
+                    output.Add(_prevTail[k] * wDown + _input[baseIdx + k] * wUp);
+                }
+            }
+            Array.Copy(_input, (best + _overlap) * _channels, _prevTail, 0, _overlap * _channels);
+            _nextPos += _overlap * _speed;
+
+            var drop = (int)Math.Floor(_nextPos) - _search - 1;
+            if (drop > _overlap)
+            {
+                var keep = _inputFrames - drop;
+                if (keep > 0) Array.Copy(_input, drop * _channels, _input, 0, keep * _channels);
+                _inputFrames = Math.Max(0, keep);
+                _nextPos -= drop;
+            }
+        }
+    }
+
+    private int FindBestOffset(int lo, int hi)
+    {
+        var bestOffset = lo;
+        var bestScore = double.NegativeInfinity;
+        for (var pos = lo; pos <= hi; pos += 2)
+        {
+            double corr = 0, norm = 1e-9;
+            var baseIdx = pos * _channels;
+            for (var i = 0; i < _overlap; i += 2)
+            {
+                for (var c = 0; c < _channels; c++)
+                {
+                    var a = _prevTail[i * _channels + c];
+                    var b = _input[baseIdx + i * _channels + c];
+                    corr += a * b;
+                    norm += b * b;
+                }
+            }
+            var score = corr / Math.Sqrt(norm);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestOffset = pos;
+            }
+        }
+        return bestOffset;
+    }
+}

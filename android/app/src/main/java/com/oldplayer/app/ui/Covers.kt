@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.oldplayer.core.library.OnlineCovers
 import com.oldplayer.core.library.SongFiles
 import com.oldplayer.core.library.Track
 import kotlinx.coroutines.*
@@ -16,8 +17,9 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Cover pictures in three sizes. The middle one is kept on disk, because digging it out of a song is slow. */
-class Covers(context: Context, private val files: SongFiles) {
+class Covers(context: Context, private val files: SongFiles, private val onlineEnabled: () -> Boolean = { false }) {
     private val folder = File(context.cacheDir, "covers").apply { mkdirs() }
+    private val onlineFolder = File(context.cacheDir, "online-covers")
     private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 6 / 1024).toInt()) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 / 1024 + 1
     }
@@ -33,9 +35,12 @@ class Covers(context: Context, private val files: SongFiles) {
             val saved = File(folder, MessageDigest.getInstance("SHA-1").digest(key(t, 0).toByteArray()).joinToString("") { "%02x".format(it) })
             val image = if (saved.exists() && (size <= MIDDLE || saved.length() == 0L)) saved.readBytes().let { if (it.isEmpty()) null else decode(it, size) }
             else {
-                val data = try { files.cover(t.uri) } catch (_: java.io.IOException) { return@withContext null } // the server is away; ask again another time
+                var data = try { files.cover(t.uri) } catch (_: java.io.IOException) { return@withContext null } // the server is away; ask again another time
+                if (data == null && onlineEnabled() && t.album.isNotEmpty()) data = OnlineCovers.find(t, onlineFolder)
                 val whole = data?.let { decode(it, maxOf(size, MIDDLE)) }
-                if (!saved.exists()) saved.outputStream().use { o -> whole?.let { shrink(it, MIDDLE).compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+                if (whole != null || !onlineEnabled()) {
+                    if (!saved.exists()) saved.outputStream().use { o -> whole?.let { shrink(it, MIDDLE).compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+                }
                 whole?.let { shrink(it, size) }
             }
             image?.asImageBitmap()?.also { put(t, size, it) }

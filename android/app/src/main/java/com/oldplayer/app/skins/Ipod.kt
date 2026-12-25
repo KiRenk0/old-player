@@ -86,6 +86,7 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("随机播放", "Shuffle"), value = { if (ui.shuffle) t("开", "On") else t("关", "Off") }) { ui.player.setShuffle(!ui.shuffle) },
         Entry(t("重复", "Repeat"), value = { when (ui.repeat) { RepeatMode.All -> t("全部", "All"); RepeatMode.One -> t("一首", "One"); else -> t("关", "Off") } }) { ui.cycleRepeat() },
         Entry(t("滴答声", "Clicker"), value = { if (clicks) t("开", "On") else t("关", "Off") }) { clicks = !clicks; ui.settings.wheelClicks = clicks },
+        Entry(t("播放速度", "Playback speed"), value = { "${ui.settings.engine.playbackSpeed}x" }) { ui.speedMenu() },
         Entry(t("睡眠定时器", "Sleep timer"), value = { ui.sleepText }) { ui.sleepMenu() },
         Entry(t("皮肤", "Skin"), true) { screen({ t("皮肤", "Skin") }, true, Skin.entries.map { s -> Entry(s.title) { ui.wear(s) } }) },
         Entry(t("重新扫描音乐", "Scan for Music")) { ui.music.rescan(true) },

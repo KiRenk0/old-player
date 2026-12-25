@@ -80,7 +80,11 @@
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Star}" Content="{c:Tr '我喜欢的', 'Favorites'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Favorites}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Chart}" Content="{c:Tr '听歌统计', 'Statistics'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Stats}"/>
                         <DockPanel Margin="14,14,14,4">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '新建', 'New'}" FontSize="11" Click="OnNewPlaylist"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource LinkButton}" Content="{c:Tr '智能', 'Smart'}" FontSize="11" Click="OnNewSmartPlaylist" Margin="0,0,6,0" ToolTip="{c:Tr '新建智能播放列表', 'New smart playlist'}"/>
+                                <Button Style="{StaticResource LinkButton}" Content="{c:Tr '导入', 'Import'}" FontSize="11" Click="OnImportM3u" Margin="0,0,6,0" ToolTip="{c:Tr '导入 M3U 播放列表', 'Import M3U playlist'}"/>
+                                <Button Style="{StaticResource LinkButton}" Content="{c:Tr '新建', 'New'}" FontSize="11" Click="OnNewPlaylist"/>
+                            </StackPanel>
                             <TextBlock Text="{c:Tr '播放列表', 'Playlists'}" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
                         </DockPanel>
                         <ItemsControl ItemsSource="{Binding Playlists}">
@@ -88,8 +92,10 @@
                                 <DataTemplate>
                                     <Button Click="OnOpenPlaylist" Focusable="False" Cursor="Hand">
                                         <Button.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="{c:Tr '重命名…', 'Rename…'}" Click="OnRenamePlaylist"/>
+                                            <ContextMenu Opened="OnPlaylistMenuOpened">
+                                                <MenuItem Header="{c:Tr '编辑智能规则…', 'Edit smart rules…'}" Click="OnEditSmartPlaylist" Tag="smart"/>
+                                                <MenuItem Header="{c:Tr '重命名…', 'Rename…'}" Click="OnRenamePlaylist" Tag="plain"/>
+                                                <MenuItem Header="{c:Tr '导出为 M3U…', 'Export as M3U…'}" Click="OnExportM3u"/>
                                                 <MenuItem Header="{c:Tr '删除播放列表', 'Delete playlist'}" Click="OnDeletePlaylist"/>
                                             </ContextMenu>
                                         </Button.ContextMenu>

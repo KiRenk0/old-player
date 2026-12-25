@@ -103,9 +103,47 @@ public partial class LibraryPane
         Model.Reload();
     }
 
+    private void OnNewSmartPlaylist(object sender, RoutedEventArgs e) =>
+        new SmartPlaylistDialog(Model) { Owner = Window.GetWindow(this) }.ShowDialog();
+
+    private void OnEditSmartPlaylist(object sender, RoutedEventArgs e)
+    {
+        var list = ListOf(sender);
+        var existing = Model.Library.SmartPlaylists().FirstOrDefault(s => s.Id == list.SmartPlaylistId);
+        if (existing is null) return;
+        new SmartPlaylistDialog(Model, existing) { Owner = Window.GetWindow(this) }.ShowDialog();
+        if (Model.OpenGroup?.SmartPlaylistId == existing.Id)
+            Model.OpenGroup = Model.Playlists.FirstOrDefault(p => p.SmartPlaylistId == existing.Id);
+    }
+
+    private void OnPlaylistMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        var list = ListOf(menu.PlacementTarget);
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.Tag is "smart") item.Visibility = list.IsSmart ? Visibility.Visible : Visibility.Collapsed;
+            else if (item.Tag is "plain") item.Visibility = list.IsSmart ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void OnImportM3u(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = Tr("导入 M3U 播放列表", "Import M3U playlist"), Filter = "M3U (*.m3u;*.m3u8)|*.m3u;*.m3u8" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) Model.ImportM3u(dialog.FileName);
+    }
+
+    private void OnExportM3u(object sender, RoutedEventArgs e)
+    {
+        var list = ListOf(sender);
+        var dialog = new SaveFileDialog { Title = Tr("导出播放列表", "Export playlist"), Filter = "M3U8 (*.m3u8)|*.m3u8|M3U (*.m3u)|*.m3u", FileName = $"{list.Title}.m3u8" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) Model.ExportM3u(list, dialog.FileName);
+    }
+
     private void OnRenamePlaylist(object sender, RoutedEventArgs e)
     {
         var list = ListOf(sender);
+        if (list.IsSmart) return;
         if (Prompt.Ask(Window.GetWindow(this), Tr("重命名播放列表", "Rename playlist"), list.Title) is not { } name) return;
         Model.Library.RenamePlaylist(list.PlaylistId, name);
         Model.Reload();
@@ -116,7 +154,8 @@ public partial class LibraryPane
         var list = ListOf(sender);
         if (MessageBox.Show(Window.GetWindow(this)!, Tr($"删除播放列表“{list.Title}”？歌曲文件不会被删除。", $"Delete the playlist “{list.Title}”? The song files stay."), "Old Player", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
         Model.OpenGroup = null;
-        Model.Library.DeletePlaylist(list.PlaylistId);
+        if (list.IsSmart) Model.Library.DeleteSmartPlaylist(list.SmartPlaylistId);
+        else Model.Library.DeletePlaylist(list.PlaylistId);
         Model.Reload();
     }
 }

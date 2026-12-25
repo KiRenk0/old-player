@@ -52,8 +52,10 @@ class Music private constructor(val context: Context) {
     suspend fun ensureRestored() = restored.await()
 
     init {
+        ErrorLog.init(File(context.filesDir, "error.log"))
         Lang.choose(settings.language)
         messages = merge(_messages, player.messages)
+        scope.launch { player.messages.collect { ErrorLog.write("player", it) } }
         player.engine.setEqualizer(settings.eqOn, settings.eqPreamp.toDouble(), settings.eqGains)
         player.apply(settings.engine)
         player.setShuffle(settings.shuffle)
@@ -142,7 +144,7 @@ class Music private constructor(val context: Context) {
         stopped = AtomicBoolean()
         _scanning.value = text
         job = scope.launch(Dispatchers.IO) {
-            try { act() } catch (e: CancellationException) { throw e } catch (e: Exception) { message(t("已中断：", "Interrupted: ") + (e.message ?: e)) } finally {
+            try { act() } catch (e: CancellationException) { throw e } catch (e: Exception) { ErrorLog.write("work", e.message ?: "$e", e); message(t("已中断：", "Interrupted: ") + (e.message ?: e)) } finally {
                 withContext(NonCancellable) { reload() }
                 _scanning.value = null
             }
@@ -166,7 +168,7 @@ class Music private constructor(val context: Context) {
         if (byHand) for (c in sources.all) {
             say(t("正在读取 ${c.name}…", "Reading ${c.name}…"), true)
             try { scanner.scanSource(sources.source(c.id), stopped) { say(t("正在读取 ${c.name}：$it 首", "Reading ${c.name}: $it songs"), false) }.let { (a, g) -> added += a; removed += g } }
-            catch (e: IOException) { ensureActive(); troubles.add("${c.name}：${e.message}") } // its songs stay, and the others are still asked
+            catch (e: IOException) { ensureActive(); ErrorLog.write("source", "${c.name}: ${e.message}", e); troubles.add("${c.name}：${e.message}") } // its songs stay, and the others are still asked
         }
         if (troubles.isNotEmpty()) message(troubles.joinToString("\n"))
         else if (added + removed + r.failed.size > 0) message(t("更新了 $added 首，移除 $removed 首", "$added updated, $removed removed") + if (r.failed.isEmpty()) "" else t("，${r.failed.size} 个文件无法读取", ", ${r.failed.size} unreadable"))

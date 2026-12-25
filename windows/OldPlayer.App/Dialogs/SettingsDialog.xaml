@@ -35,7 +35,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
@@ -58,6 +58,8 @@
                     </StackPanel>
                     <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
                     <ComboBox x:Name="Crossfade" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <TextBlock Text="{c:Tr '播放速度（不变调）', 'Playback speed (pitch preserved)'}"/>
+                    <ComboBox x:Name="SpeedBox" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <TextBlock Style="{StaticResource Hint}"><Run Text="{c:Tr '当前输出：', 'Output now: '}"/><Run Text="{Binding OutputText, Mode=OneWay}"/></TextBlock>
                 </StackPanel>
             </ScrollViewer>
@@ -89,7 +91,9 @@
                 <TextBlock DockPanel.Dock="Top" Text="{c:Tr '音乐文件夹', 'Music folders'}" Style="{StaticResource Head}"/>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '添加…', 'Add…'}" Click="OnAddFolder" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '浏览共享…', 'Browse SMB…'}" Click="OnBrowseSmb" Margin="0,0,8,0"/>
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '移除', 'Remove'}" Click="OnRemoveFolder" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '查找重复…', 'Duplicates…'}" Click="OnDuplicates" Margin="0,0,8,0"/>
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '重新扫描', 'Scan again'}" Command="{Binding RescanCommand}"/>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{c:Tr '局域网共享按 \\\\服务器\\共享 的形式添加即可。移除文件夹不会删除里面的文件。', 'Add network shares as \\\\server\\share. Removing a folder does not delete its files.'}"/>
@@ -140,16 +144,36 @@
                 <CheckBox x:Name="Tray" Content="{c:Tr '关闭窗口时留在托盘继续播放', 'Keep playing in the tray when the window is closed'}" Checked="OnOther" Unchecked="OnOther"/>
                 <Button x:Name="FileAssocButton" Style="{StaticResource GlossButton}" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OnFileAssoc"/>
                 <TextBlock x:Name="FileAssocHint" Style="{StaticResource Hint}"/>
-                <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,16,0,4"/>
+                <CheckBox x:Name="OnlineCovers" Content="{c:Tr '专辑没有封面时，从 MusicBrainz / Cover Art Archive 在线查找', 'Look up missing album covers on MusicBrainz / Cover Art Archive'}" Margin="0,16,0,0" Checked="OnOther" Unchecked="OnOther"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，缺失封面的专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。', 'When on, album and artist names for missing covers are sent to musicbrainz.org and coverartarchive.org.'}"/>
+                <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,6,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
-                <StackPanel Orientation="Horizontal" Margin="0,18,0,4">
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '导出备份…', 'Export backup…'}" Click="OnExportBackup" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '恢复备份…', 'Restore backup…'}" Click="OnImportBackup" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '错误日志…', 'Error log…'}" Click="OnErrorLog"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
                     <Button x:Name="UpdateButton" Style="{StaticResource GlossButton}" Click="OnUpdate"/>
                     <Button x:Name="UpdatePage" Style="{StaticResource GlossButton}" Content="{c:Tr '查看更新内容', 'What is new'}" Margin="8,0,0,0" Visibility="Collapsed" Click="OnUpdatePage"/>
                 </StackPanel>
                 <TextBlock x:Name="UpdateStatus" Style="{StaticResource Hint}"/>
-                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '第三方软件许可…', 'Third-party licences…'}" HorizontalAlignment="Left" Margin="0,18,0,0" Click="OnLicences"/>
-                <TextBlock x:Name="DataPlace" Style="{StaticResource Hint}" Margin="0,18,0,0"/>
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '第三方软件许可…', 'Third-party licences…'}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="OnLicences"/>
+                <TextBlock x:Name="DataPlace" Style="{StaticResource Hint}" Margin="0,12,0,0"/>
             </StackPanel>
+
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{c:Tr '全局快捷键', 'Global hotkeys'}" Style="{StaticResource Head}"/>
+                    <CheckBox x:Name="HotkeysEnabled" Content="{c:Tr '启用全局快捷键（窗口在后台也能控制播放）', 'Enable global hotkeys (control playback from any app)'}" Checked="OnHotkeysToggle" Unchecked="OnHotkeysToggle"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '点击输入框后按下组合键（需包含 Ctrl / Alt / Shift / Win）；按 Backspace 清除。', 'Click a box and press a key combination (with Ctrl / Alt / Shift / Win). Press Backspace to clear.'}"/>
+                    <StackPanel x:Name="HotkeyRows"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '恢复默认', 'Reset defaults'}" Click="OnResetHotkeys"/>
+                    </StackPanel>
+                    <TextBlock x:Name="HotkeyStatus" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </d:DialogWindow>

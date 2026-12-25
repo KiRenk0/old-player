@@ -74,6 +74,7 @@ private fun Tabs(tab: Tab, wide: Boolean, choose: (Tab) -> Unit) {
         TabItem(t("歌词", "Lyrics"), tab == Tab.Lyrics) { choose(Tab.Lyrics) }
         TabItem(t("效果 ▾", "Effects ▾"), null) { ui.vizMenu() }
         TabItem(t("皮肤 ▾", "Skins ▾"), null) { ui.skinMenu() }
+        TabItem(t("速度 ▾", "Speed ▾"), null) { ui.speedMenu() }
         TabItem(t("定时 ▾", "Sleep ▾"), null) { ui.sleepMenu() }
     }
 }

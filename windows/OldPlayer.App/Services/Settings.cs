@@ -25,6 +25,7 @@ public sealed class Settings
     public double[] EqGains { get; set; } = new double[10];
 
     public bool OnlineLyrics { get; set; } // off by default: it sends song names to lrclib.net
+    public bool OnlineCovers { get; set; } // off by default: it sends album/artist to MusicBrainz & Cover Art Archive
     public int LyricOffsetMs { get; set; }
     public bool DesktopLyrics { get; set; }
     public bool DesktopLyricsLocked { get; set; }
@@ -35,6 +36,8 @@ public sealed class Settings
     public bool CloseToTray { get; set; }
     public double IpodScale { get; set; } = 1;
     public bool WheelClicks { get; set; } = true;
+    public bool GlobalHotkeysEnabled { get; set; }
+    public Dictionary<string, string> GlobalHotkeys { get; set; } = [];
 
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;

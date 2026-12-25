@@ -12,17 +12,16 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-25，基于版本 1.2 的未提交工作区）
+## 当前状态（2026-12-25，版本 1.3）
 
-- 主分支基于 `plugins`（1.2）完成了“正在做：插件”里的示例插件打包，以及“第一步：每天都会碰到的小事”全部 17 项（Windows 与 Android 两端对齐）。
-- 新增数据库迁移机制（两端 `library.db` 升至版本 2，新增 `lyric_offset_ms`）。
-- 自动测试：Windows 137 项全部通过；Android `:core` 35 项（`SmbTest` 因无服务器跳过）、`:app`（`LibraryDbUpgradeTest`、`PlaybackResumptionTest`、`OpenWithTest`、`PhoneShots`、`TabletShots`）全部通过。
-- 示例插件已打包为 `dist/plugin-aurora.zip`、`dist/plugin-web-search.zip`、`dist/plugin-listenbrainz.zip`。
-- **没有验证过**：ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电；ListenBrainz 真实账号；Windows 资源管理器真实注册“打开方式”后的双击效果。
+- 已完成“正在做：插件”示例插件打包、“第一步：每天都会碰到的小事”全部 17 项，以及“第二步：放心地长期使用”全部 11 项（Windows 与 Android 两端对齐）。
+- 数据库 `library.db` 升至版本 3（新增 `lyric_offset_ms` 列与 `smart_playlists` 表）。
+- 自动测试：Windows 146 项全部通过；Android `:core` 与 `:app`（含 `LibraryDbUpgradeTest`、`PlaybackResumptionTest`、`OpenWithTest`、`AndroidAutoAndWidgetTest` 与截图测试）全部通过。
+- **没有验证过**：ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件与 Android Auto 实机；ListenBrainz 真实账号；Windows 资源管理器真实注册“打开方式”后的双击效果。
 
 ## 接下来做什么
 
-按[路线图](docs/roadmap.md)的顺序，下一步是“第二步：放心地长期使用”（备份恢复、M3U 导入导出、智能播放列表、查重、在线封面、变速不变调、本地错误日志、全局快捷键、SMB 浏览、Android 桌面小部件、Android Auto）。
+按[路线图](docs/roadmap.md)的顺序，下一步是“第三步：更有意思的功能”（迷你模式/画中画、听歌年报、参数均衡器/AutoEq、DLNA/Chromecast 投送、WebDAV 同步、更多老皮肤）。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

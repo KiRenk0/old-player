@@ -233,7 +233,7 @@ private fun More(onFlow: () -> Unit, open: (Section) -> Unit) {
             Triple("Cover Flow", Icons.Flow, onFlow), Triple(Section.Genres.title, Icons.Tag) { open(Section.Genres) }, Triple(Section.Recent.title, Icons.Clock) { open(Section.Recent) },
             Triple(Section.Added.title, Icons.Plus) { open(Section.Added) }, Triple(Section.Favorites.title, Icons.Star) { open(Section.Favorites) },
             Triple(Section.Stats.title, Icons.Chart) { open(Section.Stats) }, Triple(t("可视化效果", "Visualisation"), Icons.Full, ui::vizMenu), Triple(t("皮肤", "Skin"), Icons.Disc, ui::skinMenu),
-            Triple(t("声音与设置", "Sound and settings"), Icons.Tune, ui::openSettings), Triple(t("睡眠定时器", "Sleep timer"), Icons.Moon, ui::sleepMenu), Triple(t("重新扫描音乐", "Scan for music"), Icons.Repeat) { ui.music.rescan(true) })) { (text, icon, go) ->
+            Triple(t("声音与设置", "Sound and settings"), Icons.Tune, ui::openSettings), Triple(t("播放速度", "Playback speed"), Icons.Clock, ui::speedMenu), Triple(t("睡眠定时器", "Sleep timer"), Icons.Moon, ui::sleepMenu), Triple(t("重新扫描音乐", "Scan for music"), Icons.Repeat) { ui.music.rescan(true) })) { (text, icon, go) ->
             CellRow(null, go, 47.dp) { down ->
                 Glyph(icon, if (down) Color.White else color(0x5F6871), 22.dp, Modifier.padding(start = 0.dp).padding(horizontal = 12.dp))
                 Words(text, if (down) Color.White else Color.Black, 16.sp, Modifier.weight(1f), bold = true)
