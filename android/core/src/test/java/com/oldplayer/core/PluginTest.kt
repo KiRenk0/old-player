@@ -112,7 +112,7 @@ class PluginTest : PluginHost {
         val p = installTest()
         assertNull(book.lyrics(song.copy(title = "loop")))
         until { p.trouble.isNotEmpty() }
-        assertTrue(p.trouble, "太久" in p.trouble)
+        assertTrue(p.trouble, "太长" in p.trouble)
         assertTrue(p.commands.isEmpty())
         assertNull(book.lyrics(song))
         book.enable(p, true) // starts it again

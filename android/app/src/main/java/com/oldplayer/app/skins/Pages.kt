@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -45,13 +46,16 @@ fun Windows() {
     BackHandler(ui.windows.isNotEmpty() && ui.menu == null) { ui.back() }
     CompositionLocalProvider(LocalDress provides Dress.of(ui.skin)) {
         val stack = ui.windows.toList()
+        // The settings stay where they were scrolled to while a page lies above them, until they are closed.
+        val places = rememberSaveableStateHolder()
+        LaunchedEffect(stack.isEmpty()) { if (stack.isEmpty()) { kotlinx.coroutines.delay(400); places.removeState("settings") } }
         AnimatedContent(stack, Modifier.fillMaxSize(), {
             val deeper = targetState.size > initialState.size
             ContentTransform(if (deeper) slideInHorizontally(tween(300)) { it } else EnterTransition.None, if (deeper) ExitTransition.KeepUntilTransitionsFinished else slideOutHorizontally(tween(260)) { it }, if (deeper) 1f else -1f, null)
         }, contentKey = { it.lastOrNull() ?: 0 }, label = "pages") { shown ->
             when (val w = shown.lastOrNull()) {
                 null -> Box(Modifier)
-                Window.Settings -> SettingsPage()
+                Window.Settings -> places.SaveableStateProvider("settings") { SettingsPage() }
                 Window.Equalizer -> EqualizerPage()
                 Window.AddSource -> AddSourcePage()
                 Window.Licences -> LicencesPage()

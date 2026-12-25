@@ -61,7 +61,7 @@ internal class PluginScript(id: String, private val prelude: String, private val
     private fun live() {
         try { while (!closed) work.take()() } catch (e: Throwable) {
             // Only main.js itself, or a script that had to be stopped, gets here; see __dispatch.
-            if (!closed) { close(); failed(if (overdue) t("脚本运行太久，已停止", "The script ran for too long and was stopped") else e.message ?: "$e", true) }
+            if (!closed) { close(); failed(if (overdue) t("运行时间太长", "it ran for too long") else e.message ?: "$e", true) }
         } finally {
             val js = engine
             engine = null

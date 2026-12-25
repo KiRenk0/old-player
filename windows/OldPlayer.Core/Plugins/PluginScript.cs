@@ -37,7 +37,7 @@ internal sealed class PluginScript : IDisposable
         public override void Check()
         {
             closing.ThrowIfCancellationRequested();
-            if (_clock.Elapsed > longest) throw new TimeoutException(Tr("脚本运行太久，已停止", "The script ran for too long and was stopped"));
+            if (_clock.Elapsed > longest) throw new TimeoutException(Tr("运行时间太长", "it ran for too long"));
         }
         public T Pause<T>(Func<T> act) { _clock.Stop(); try { return act(); } finally { _clock.Start(); } }
     }

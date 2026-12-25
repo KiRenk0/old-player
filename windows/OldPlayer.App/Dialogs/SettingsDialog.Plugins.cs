@@ -22,6 +22,7 @@ public partial class SettingsDialog
         var all = _model.Plugins.All.Select(p => new Choice($"{p.Manifest.Name} {p.Manifest.Version}" + (!p.Enabled ? Tr("（已关闭）", " (off)") : p.Trouble.Length > 0 ? Tr("（出错）", " (failed)") : ""), p)).ToList();
         PluginList.ItemsSource = all;
         PluginList.SelectedItem = all.FirstOrDefault(c => ((Plugin)c.Value!).Manifest.Id == pick) ?? all.FirstOrDefault();
+        if (PluginList.SelectedItem != null) PluginList.ScrollIntoView(PluginList.SelectedItem);
         if (all.Count == 0) ShowPlugin();
     }
 
