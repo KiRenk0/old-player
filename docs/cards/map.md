@@ -1,0 +1,53 @@
+---
+id: map
+title: 功能在哪里
+when: 需要找到某个功能的代码
+files: [windows/OldPlayer.Core, windows/OldPlayer.App, android/core, android/app, shared]
+verified: e85faa1
+---
+
+路径缩写：
+- `WC` = `windows/OldPlayer.Core`，`WA` = `windows/OldPlayer.App`
+- `AC` = `android/core/src/main/java/com/oldplayer/core`，`AA` = `android/app/src/main/java/com/oldplayer/app`
+
+| 功能 | Windows | Android |
+|---|---|---|
+| 播放引擎 | `WC/Audio/PlaybackEngine.cs` | `AC/audio/PlaybackEngine.kt` |
+| 队列、随机、重复、听歌记录 | `WC/Player.cs` | `AC/Player.kt` |
+| 解码 | `WC/Audio/FFmpegDecoder.cs` | `AC/audio/Decoder.kt`、`android/core/src/main/cpp/decoder.cpp` |
+| 声卡输出 | `WC/Audio/Outputs.cs` | `AC/audio/AndroidOutput.kt` |
+| 均衡器、限幅、ReplayGain | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 可视化取样 `AudioTap` | `WC/Audio/PlaybackEngine.cs` 末尾 | `AC/audio/Dsp.kt` 末尾 |
+| 响度测量 | `WC/Audio/Loudness.cs` | `AC/audio/Loudness.kt` |
+| 数据库 | `WC/Library/LibraryDb.cs` | `AC/library/LibraryDb.kt` |
+| 数据类型 `Track` | `WC/Library/Models.cs` | `AC/library/Models.kt` |
+| 扫描 | `WC/Library/LibraryScanner.cs` | `AC/library/LibraryScanner.kt` |
+| 读标签、封面、内嵌歌词 | `WC/Library/TagService.cs` | `AC/library/SongFiles.kt` |
+| 写标签 | `WC/Library/TagService.cs` `Write` | `AC/library/TagWriter.kt` `write` |
+| 批量改名 | `WC/Library/TagService.cs` `BatchRename` | `AC/library/TagWriter.kt` `plan` / `rename` |
+| 歌词解析 | `WC/Lyrics/Lyrics.cs` | `AC/lyrics/Lyrics.kt` |
+| 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |
+| LRCLIB | `WA/Services/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |
+| WebDAV、Subsonic | `WC/Sources/Sources.cs` | `AC/sources/Sources.kt` |
+| SMB | 无（UNC 路径当普通文件夹） | `AC/sources/SmbSource.kt` |
+| 连接信息和密码 | `WC/Sources/Sources.cs` `SourceConfig` | `AC/sources/SourceBook.kt` |
+| HTTP 分块和缓存 | `WC/Sources/HttpRangeStream.cs` | `AC/sources/RangeStream.kt` |
+| 插件 | `WC/Plugins/` | `AC/plugins/` |
+| 插件脚本接口 | `shared/plugin-api.js` | 同左 |
+| 检查和下载更新 | `WC/Updates.cs`、`WA/Services/Updater.cs` | `AC/Updates.kt`、`AA/ui/Updater.kt` |
+| FFT 和节拍 | `WC/Visuals/AudioAnalyzer.cs` | `AC/visuals/AudioAnalyzer.kt` |
+| 可视化预设、炼金术 | `WC/Visuals/VizPreset.cs` | `AC/visuals/VizPreset.kt` |
+| 可视化绘制 | `WA/Visuals/VizRenderer.cs`、`WA/Controls/VizView.cs` | `AA/viz/` |
+| 设置存储 | `WA/Services/Settings.cs` | `AC/Settings.kt` |
+| 设置界面 | `WA/Dialogs/SettingsDialog.*` | `AA/skins/SettingsPages.kt` |
+| 插件界面 | `WA/Dialogs/SettingsDialog.Plugins.cs` | `AA/skins/PluginPages.kt` |
+| 标签和改名界面 | `WA/Dialogs/TagDialog.*`、`RenameDialog.*` | `AA/skins/EditPages.kt` |
+| 歌曲右键/长按菜单 | `WA/Views/SongMenu.cs` | `AA/ui/Ui.kt` `songMenu` / `groupMenu` |
+| 界面状态 | `WA/ViewModels/MainViewModel.cs` | `AA/ui/Ui.kt` |
+| 内核入口 | `WA/ViewModels/MainViewModel.cs` | `AC/Music.kt` |
+| 启动、命令行、换皮肤 | `WA/App.xaml.cs` | `AA/App.kt` |
+| 系统媒体控制 | `WA/Services/SystemControls.cs` | `AC/PlaybackService.kt` |
+| 音频焦点、拔耳机 | 无 | `AC/FocusKeeper.kt` |
+| 桌面/悬浮歌词 | `WA/Views/DesktopLyrics.cs` | `AA/ui/FloatingLyrics.kt` |
+| 界面语言 | `WC/Lang.cs`、`WA/Controls/TrExtension.cs` | `AC/Lang.kt` |
+| adb 测试入口 | 命令行参数 | `android/app/src/debug/java/com/oldplayer/app/TestReceiver.kt` |

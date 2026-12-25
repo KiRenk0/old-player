@@ -1,0 +1,33 @@
+---
+id: playback
+title: 播放内核
+when: 改播放、队列、跳转、淡化、输出设备
+files: [windows/OldPlayer.Core/Audio/PlaybackEngine.cs, windows/OldPlayer.Core/Player.cs, windows/OldPlayer.Core/Audio/Outputs.cs, android/core/src/main/java/com/oldplayer/core/audio/PlaybackEngine.kt, android/core/src/main/java/com/oldplayer/core/Player.kt, android/core/src/main/java/com/oldplayer/core/audio/AndroidOutput.kt]
+verified: e85faa1
+---
+
+## 事实
+
+- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（均衡器 → `AudioTap` → 音量 → 限幅）。
+- 剩余 < 5 秒 + 淡化时长时，用 `next(after)` 要下一首并提前打开，写进同一个缓冲，这就是无缝衔接。
+- 每首歌一个 `Segment`。位置、`ItemStarted`、可视化都按“听到的帧”算：`_read - LatencyFrames`。
+- 下一首的设备格式不合适：设 `_reopenWith`，缓冲放完后重开设备。只发生在跟随歌曲采样率的输出上。
+- `Seek` = 用新位置重新 `StartLocked`，会重新打开文件。
+- 比特完美（非共享输出）绕过 DSP，不淡化。DoP 还要求打开比特完美。
+- `Player` 的慢操作都进命令队列，由一个工作线程执行。`Replace` 取消旧的网络读取，只有最新的一次生效。
+- 听过一次 = 听满一半或 4 分钟。
+
+## 不变式
+
+- 队列、随机、重复有任何变化，都要调用 `Engine.InvalidateNext()`。
+- 界面只调用 `Player` 的方法，不直接调用 `Engine.Play/Seek/Stop`（会在界面线程上打开文件）。
+- `_control` 可以久持；`_ringLock` 只做复制和计算。不要在持有 `_ringLock` 时取 `_control`。
+- 声卡回调里不分配大内存、不做 IO、不等待。
+- 事件在线程池上触发，不在锁内触发。
+- 先打开新歌，再停旧歌（`StartLocked` 的顺序）。
+- `NextItem` 以传入的 `after` 为准，不能用“当前歌曲”，因为短歌会一次预读多首。
+- 设备错误不自动跳歌，只有解码、IO 和网络错误才跳。
+
+## 检查
+
+`EngineTests.cs`、`EngineTest.kt` 用假声卡逐样本比较。改了衔接或淡化，两边都要加用例。

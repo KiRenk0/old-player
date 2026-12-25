@@ -1,0 +1,90 @@
+# Agent 接手文档
+
+先读完这一页（约 5 分钟），再按任务挑一到三张[知识卡片](docs/cards/README.md)。不用通读代码，也不用读完所有文档。
+
+## 这是什么
+
+Old Player：怀旧外观的本地音乐播放器。Windows 版是 C#/.NET 10 + WPF，Android 版是 Kotlin + Compose。两端是**各自手写的平行实现**，只共用 `shared/` 里的着色器、预设、插件接口和测试数据。
+
+```text
+shared/     两端共用的数据          windows/   OldPlayer.Core（内核）App（界面）Tests、VizShots
+plugins/    插件例子                android/   core（内核 + C++ 解码）、app（界面）
+native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
+```
+
+## 当前状态（2026-12-25，版本 1.2）
+
+- 版本 1.2，主分支 `main`，`plugins` 分支已合并进去。
+- 五套皮肤、播放、曲库、网络来源、歌词、应用内更新和插件系统，两端都已实现。
+- 自动测试：Windows 130 项全部通过；Android 32 项，31 通过，`SmbTest` 因没有服务器跳过。
+- **没有验证过**：ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙、锁屏、振动、耗电；ListenBrainz 真实账号。
+
+## 接下来做什么
+
+按[路线图](docs/roadmap.md)的顺序。眼前是“正在做：插件”里没有勾选的几项，然后是“第一步：每天都会碰到的小事”。
+
+适合先修的小问题，原因都已查明，见[坑和已知问题](docs/cards/pitfalls.md)：
+
+- Windows 用方向键快进网络歌曲会卡界面（`SkinWindow.OnKeyDown` 绕过了 `Player.Seek`）。
+- 三处注释指向不存在的文件。
+- 部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试。
+
+## 必须遵守
+
+**对用户和环境**
+
+1. 没有用户明确要求，不提交、不推送、不运行 `native/release.sh`。
+2. `F:\oldplayer-tools\signing` 里的密钥不提交、不外传、不重新生成。
+3. `F:\android\sdk` 和 `F:\android\gradle` 与其他项目共用，只读。
+4. 只结束自己启动的进程。不用 `adb kill-server`、`gradle --stop`，不按名字结束进程。
+5. 在用户的真实手机上安装之前，先告诉用户。
+
+**对代码**
+
+6. 改内核行为时两端一起改，见 [parity](docs/cards/parity.md)。只改一端时，明确告诉用户，并写进路线图。
+7. 界面文字同时写中文和英文：`Tr("中文", "English")` 或 `t("中文", "English")`。
+8. 不能损坏用户的音乐文件：写标签的“副本 → 验证 → 替换”顺序不能省。
+9. 默认不联网。新的联网功能要由用户开启，并说明发送什么。
+10. 插件接口 `api: 1` 只增加，不修改，不删除。
+11. 皮肤图形全部用代码绘制，不使用微软或苹果的素材。
+
+## 常用命令
+
+在 Git Bash 里运行，每个新终端先 `source env.sh`：
+
+```bash
+cd "/f/old player" && source env.sh
+dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false
+cd android && gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :core:testDebugUnitTest
+```
+
+构建、截图、设备调试见 [commands](docs/cards/commands.md)。
+
+## 按任务找卡片
+
+| 任务 | 卡片 |
+|---|---|
+| 找代码在哪里 | [map](docs/cards/map.md) |
+| 写代码之前 | [conventions](docs/cards/conventions.md)、[parity](docs/cards/parity.md) |
+| 播放、队列、声音输出 | [playback](docs/cards/playback.md) |
+| 数据库、扫描、标签 | [library](docs/cards/library.md) |
+| 网络曲库、缓存 | [network](docs/cards/network.md) |
+| 歌词 | [lyrics](docs/cards/lyrics.md) |
+| 可视化、着色器 | [visuals](docs/cards/visuals.md) |
+| 界面 | [ui-windows](docs/cards/ui-windows.md)、[ui-android](docs/cards/ui-android.md) |
+| 插件 | [plugins](docs/cards/plugins.md)、[插件手册](docs/plugins.md) |
+| 打包、发布 | [release](docs/cards/release.md) |
+
+想知道某个设计的原因，看 [wiki](docs/wiki/README.md)。
+
+## 完成一项工作之前
+
+- [ ] 相关测试真的运行过，并看到了结果。没有运行就如实说明。
+- [ ] 界面改动看过截图：涉及的皮肤、中英文、Android 的手机和平板。
+- [ ] 两端都改了，或者说明了为什么只改一端。
+- [ ] 路线图里完成的项目打了勾。
+- [ ] 卡片和 wiki 里不再成立的内容已经更新。
+
+## 交接时更新这一页
+
+只改“当前状态”和“接下来做什么”：换成新的日期、提交和测试结果，写清做到一半的工作停在哪里、改了哪些文件、下一步是什么。长期有效的知识写进卡片，不要堆在这里。

@@ -38,7 +38,8 @@ ASIO 声卡、USB 解码器的比特完美与 DoP，以及真实手机上的插�
 |---|---|
 | `shared/` | 两端共用的着色器、动效预设、均衡器预设、插件接口、测试数据、第三方许可 |
 | `plugins/` | 插件的例子 |
-| `docs/` | [编写插件](docs/plugins.md)、[路线图](docs/roadmap.md) |
+| `docs/` | [项目 wiki](docs/wiki/README.md)、[编写插件](docs/plugins.md)、[路线图](docs/roadmap.md)、[给 agent 的知识卡片](docs/cards/README.md) |
+| `AGENTS.md` | agent 接手文档，`CLAUDE.md` 引用它 |
 | `windows/` | `OldPlayer.Core`（内核）、`OldPlayer.App`（界面）、`OldPlayer.Tests` |
 | `android/` | `core`（内核，含 C++ 解码器）、`app`（界面） |
 | `native/` | 工具下载、FFmpeg 编译、许可清单、打包脚本 |
