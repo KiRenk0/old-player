@@ -74,10 +74,14 @@ public sealed class PlaybackEngine : IDisposable
     private bool _endRaised;
 
     private Equalizer? _eq;
+    private ParametricEqualizer? _peq;
     private Limiter? _limiter;
     private bool _eqEnabled;
     private double _eqPreamp;
     private double[] _eqGains = new double[10];
+    private bool _peqEnabled;
+    private double _peqPreamp;
+    private List<ParametricBand> _peqBands = [];
     private float _volume = 1, _appliedVolume = 1;
     private volatile bool _nextInvalidated;
     private volatile bool _dspBypass;
@@ -111,6 +115,12 @@ public sealed class PlaybackEngine : IDisposable
     {
         (_eqEnabled, _eqPreamp, _eqGains) = (enabled, preampDb, gains.ToArray());
         _eq?.Set(enabled, preampDb, _eqGains);
+    }
+
+    public void SetParametricEq(bool enabled, double preampDb, IReadOnlyList<ParametricBand> bands)
+    {
+        (_peqEnabled, _peqPreamp, _peqBands) = (enabled, preampDb, [.. bands]);
+        _peq?.Set(enabled, preampDb, _peqBands);
     }
 
     public void Apply(EngineSettings settings)
@@ -269,6 +279,8 @@ public sealed class PlaybackEngine : IDisposable
         OutputDescription = _output.Description;
         _eq = new Equalizer(_output.SampleRate, _output.Channels);
         _eq.Set(_eqEnabled, _eqPreamp, _eqGains);
+        _peq = new ParametricEqualizer(_output.SampleRate, _output.Channels);
+        _peq.Set(_peqEnabled, _peqPreamp, _peqBands);
         _limiter = new Limiter(_output.SampleRate, _output.Channels);
         _dspBypass = _settings.BitPerfect && _settings.Output != OutputKind.WasapiShared;
     }
@@ -518,7 +530,7 @@ public sealed class PlaybackEngine : IDisposable
         _wake.Set();
 
         var audio = buffer[..(frames * channels)];
-        if (!_dspBypass) _eq?.Process(audio);
+        if (!_dspBypass) { _eq?.Process(audio); _peq?.Process(audio); }
         // Ahead of the volume, so the visuals look the same however quietly you listen.
         if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(audio);
         if (!_dspBypass && frames > 0)

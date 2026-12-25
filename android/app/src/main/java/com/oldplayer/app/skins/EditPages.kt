@@ -250,3 +250,144 @@ fun ErrorLogPage() {
         }
     }
 }
+
+@Composable
+fun YearReportPage() {
+    val ui = LocalUi.current
+    val d = LocalDress.current
+    val thisYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
+    var years by remember { mutableStateOf(listOf(thisYear)) }
+    var selectedYear by remember { mutableIntStateOf(thisYear) }
+    var preview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+
+    LaunchedEffect(selectedYear) {
+        withContext(Dispatchers.IO) {
+            val av = ui.music.db.availableYears().toMutableList().apply { if (thisYear !in this) add(0, thisYear) }
+            val data = com.oldplayer.core.library.YearReport.build(ui.music.db, selectedYear)
+            val bmp = YearReportRenderer.render(data)
+            withContext(Dispatchers.Main) { years = av; preview = bmp }
+        }
+    }
+
+    PageFrame(t("听歌年报", "Year in Music")) {
+        Block {
+            PickRow(t("年份", "Year"), selectedYear, years.map { it to "$it" }) { selectedYear = it }
+        }
+        preview?.let { bmp ->
+            androidx.compose.foundation.Image(
+                bmp.asImageBitmap(), t("听歌年报预览", "Year in Music preview"),
+                Modifier.fillMaxWidth().padding(vertical = 10.dp).height(460.dp),
+            )
+            BigButton(t("保存为 PNG 图片…", "Save PNG image…")) {
+                ui.saveYearReport(YearReportRenderer.toPng(bmp), selectedYear)
+            }
+        }
+    }
+}
+
+@Composable
+fun CastPage() {
+    val ui = LocalUi.current
+    val d = LocalDress.current
+    var devices by remember { mutableStateOf<List<com.oldplayer.core.cast.CastDevice>>(emptyList()) }
+    var active by remember { mutableStateOf<com.oldplayer.core.cast.CastDevice?>(null) }
+    var status by remember { mutableStateOf(t("点击“搜索设备”查找局域网中的 DLNA 或 Chromecast 设备。", "Tap Scan to find DLNA or Chromecast devices on your LAN.")) }
+    var manualIp by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val server = remember { com.oldplayer.core.cast.CastMediaServer() }
+    val chromecast = remember { com.oldplayer.core.cast.ChromecastCaster() }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) { onDispose { chromecast.close(); server.close() } }
+
+    PageFrame(t("投送到设备", "Cast to device")) {
+        Block(note = t("仅在点击搜索时扫描局域网；会临时开启随机令牌 HTTP 服务供设备读取当前歌曲。", "Scans your LAN only when you tap Scan. Starts a temporary token-protected local HTTP server for the current song.")) {
+            FieldRow(t("手动 IP", "Manual IP"), manualIp, "192.168.1.50") { manualIp = it }
+            if (manualIp.isNotBlank()) GoRow(t("添加 Chromecast", "Add Chromecast"), manualIp.trim()) {
+                val ip = manualIp.trim()
+                devices = devices + com.oldplayer.core.cast.CastDevice("cast:$ip", "Chromecast ($ip)", com.oldplayer.core.cast.CastKind.Chromecast, ip)
+                manualIp = ""
+            }
+        }
+        BigButton(if (scanning) t("正在搜索…", "Scanning…") else t("搜索设备", "Scan"), !scanning) {
+            scanning = true
+            status = t("正在搜索局域网设备…", "Scanning LAN…")
+            scope.launch(Dispatchers.IO) {
+                val found = com.oldplayer.core.cast.DlnaCaster.discover(2500) + com.oldplayer.core.cast.ChromecastCaster.discover(2500)
+                withContext(Dispatchers.Main) {
+                    devices = found
+                    scanning = false
+                    status = if (found.isEmpty()) t("未找到设备，可手动输入 IP。", "No devices found. Try entering an IP manually.") else t("找到 ${found.size} 台设备。", "Found ${found.size} device(s).")
+                }
+            }
+        }
+        Words(status, d.note, 12.5.sp, Modifier.padding(8.dp, 6.dp), lines = 4)
+        if (devices.isNotEmpty()) Block(t("可用设备", "Available devices")) {
+            for (dev in devices) GoRow(dev.name, "${dev.kind.name} · ${dev.address}") {
+                val track = ui.track
+                if (track == null) { status = t("当前没有歌曲", "No song selected"); return@GoRow }
+                if (track.isNetwork) { status = t("目前仅支持投送本地歌曲", "Only local songs can be cast"); return@GoRow }
+                status = t("正在投送到 ${dev.name}…", "Casting to ${dev.name}…")
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val size = try { ui.context.contentResolver.openAssetFileDescriptor(android.net.Uri.parse(track.uri), "r")?.use { it.length } ?: 0L } catch (_: Exception) { java.io.File(track.uri).let { if (it.exists()) it.length() else 0L } }
+                        val url = server.setTrack(Track.nameOf(track.uri), size) {
+                            if (track.uri.startsWith("content:")) ui.context.contentResolver.openInputStream(android.net.Uri.parse(track.uri))!! else java.io.FileInputStream(track.uri)
+                        }
+                        ui.player.pause()
+                        if (dev.kind == com.oldplayer.core.cast.CastKind.Dlna) com.oldplayer.core.cast.DlnaCaster.castTrack(dev, url, track)
+                        else chromecast.castTrack(dev, url, track)
+                        withContext(Dispatchers.Main) { active = dev; status = t("正在 ${dev.name} 上播放", "Playing on ${dev.name}") }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) { status = t("投送失败：${e.message}", "Cast failed: ${e.message}") }
+                    }
+                }
+            }
+        }
+        active?.let { dev ->
+            Block(t("远程控制", "Remote control")) {
+                GoRow(t("暂停", "Pause")) { scope.launch(Dispatchers.IO) { try { if (dev.kind == com.oldplayer.core.cast.CastKind.Dlna) com.oldplayer.core.cast.DlnaCaster.pause(dev) else chromecast.pause() } catch (_: Exception) {} } }
+                GoRow(t("继续播放", "Resume")) { scope.launch(Dispatchers.IO) { try { if (dev.kind == com.oldplayer.core.cast.CastKind.Dlna) com.oldplayer.core.cast.DlnaCaster.resume(dev) else chromecast.resume() } catch (_: Exception) {} } }
+                GoRow(t("停止投送", "Stop"), danger = true) { scope.launch(Dispatchers.IO) { try { if (dev.kind == com.oldplayer.core.cast.CastKind.Dlna) com.oldplayer.core.cast.DlnaCaster.stop(dev) else chromecast.stop() } catch (_: Exception) {}; withContext(Dispatchers.Main) { active = null } } }
+            }
+        }
+    }
+}
+
+@Composable
+fun WebDavSyncPage() {
+    val ui = LocalUi.current
+    val d = LocalDress.current
+    val s = ui.settings
+    var url by remember { mutableStateOf(s.syncUrl) }
+    var user by remember { mutableStateOf(s.syncUser) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf(if (s.lastSyncAt > 0) t("上次同步完成", "Previously synced") else t("将播放列表、喜欢、评分和播放次数同步到你自己的 WebDAV 目录。", "Syncs playlists, favorites, ratings and play counts via your own WebDAV folder.")) }
+    val scope = rememberCoroutineScope()
+
+    PageFrame(t("WebDAV 跨设备同步", "WebDAV sync")) {
+        Block(note = t("密码用手机密钥库加密保存，不经过任何第三方服务器。", "Passwords are stored encrypted with the phone's key store. Nothing passes through our servers.")) {
+            FieldRow(t("目录地址", "Folder URL"), url, "https://server/dav/oldplayer-sync", keys = KeyboardType.Uri) { url = it }
+            FieldRow(t("用户名", "User"), user) { user = it }
+            FieldRow(t("密码", "Password"), password, secret = true) { password = it }
+        }
+        BigButton(if (busy) t("正在同步…", "Syncing…") else t("立即同步", "Sync now"), !busy && url.isNotBlank()) {
+            busy = true
+            status = t("正在同步…", "Syncing…")
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val r = ui.music.syncWebDav(url.trim(), user.trim(), password)
+                    withContext(Dispatchers.Main) {
+                        status = t("同步完成：${r.tracksMerged} 首曲目、${r.playlistsMerged} 个列表、${r.historyAdded} 条记录", "Synced: ${r.tracksMerged} tracks, ${r.playlistsMerged} playlists, ${r.historyAdded} history rows")
+                    }
+                } catch (e: Exception) {
+                    com.oldplayer.core.ErrorLog.write("sync", e.message ?: "$e", e)
+                    withContext(Dispatchers.Main) { status = t("同步失败：${e.message}", "Sync failed: ${e.message}") }
+                } finally {
+                    withContext(Dispatchers.Main) { busy = false }
+                }
+            }
+        }
+        Words(status, d.note, 12.5.sp, Modifier.padding(8.dp, 6.dp), lines = 4)
+    }
+}

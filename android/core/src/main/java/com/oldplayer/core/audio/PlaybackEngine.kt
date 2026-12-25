@@ -92,10 +92,14 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     private var endRaised = false
 
     private var eq: Equalizer? = null
+    private var peq: ParametricEqualizer? = null
     private var limiter: Limiter? = null
     private var eqEnabled = false
     private var eqPreamp = 0.0
     private var eqGains = DoubleArray(Equalizer.BANDS)
+    private var peqEnabled = false
+    private var peqPreamp = 0.0
+    private var peqBands: List<ParametricBand> = emptyList()
     @Volatile private var nextInvalidated = false
     @Volatile private var bypass = false
     private var breaks = 0
@@ -116,6 +120,13 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         eqPreamp = preampDb
         eqGains = gains.copyOf()
         eq?.set(enabled, preampDb, eqGains)
+    }
+
+    fun setParametricEq(enabled: Boolean, preampDb: Double, bands: List<ParametricBand>) {
+        peqEnabled = enabled
+        peqPreamp = preampDb
+        peqBands = bands.toList()
+        peq?.set(enabled, preampDb, peqBands)
     }
 
     fun apply(wanted: EngineSettings): Unit = synchronized(control) {
@@ -233,6 +244,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         output = o
         outputDescription = o.description
         eq = Equalizer(o.sampleRate, o.channels).apply { set(eqEnabled, eqPreamp, eqGains) }
+        peq = ParametricEqualizer(o.sampleRate, o.channels).apply { set(peqEnabled, peqPreamp, peqBands) }
         limiter = Limiter(o.sampleRate, o.channels)
         bypass = o.exact
     }
@@ -445,7 +457,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         val count = frames * channels
         buffer.fill(0f, count, size)
         if (count > 0) {
-            if (!bypass) eq?.process(buffer, count)
+            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count) }
             tap.write(buffer, count)
             if (!bypass) limiter?.process(buffer, count)
         }

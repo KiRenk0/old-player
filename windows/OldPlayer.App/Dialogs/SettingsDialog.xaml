@@ -71,7 +71,21 @@
                     <ComboBox x:Name="EqPreset" DockPanel.Dock="Right" Width="150" DisplayMemberPath="Label" SelectionChanged="OnEqPreset"/>
                     <TextBlock DockPanel.Dock="Right" Text="{c:Tr '预设', 'Preset'}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                 </DockPanel>
-                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="{c:Tr '双击推子归零。提升频段时把前级调低一些可以避免触发限幅。', 'Double-click a fader to centre it. Lower the preamp when you raise bands, so the limiter stays out of it.'}"/>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8" Text="{c:Tr '双击推子归零。提升频段时把前级调低一些可以避免触发限幅。', 'Double-click a fader to centre it. Lower the preamp when you raise bands, so the limiter stays out of it.'}"/>
+                    <Border BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '导入 AutoEq…', 'Import AutoEq…'}" Click="OnImportAutoEq" Margin="0,0,6,0"/>
+                                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '清除', 'Clear'}" Click="OnClearAutoEq"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <CheckBox x:Name="PeqOn" Content="{c:Tr '启用参数均衡器 / AutoEq 耳机校正', 'Enable parametric EQ / AutoEq headphone profile'}" Checked="OnPeqToggle" Unchecked="OnPeqToggle"/>
+                                <TextBlock x:Name="PeqStatus" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
                 <UniformGrid x:Name="Faders" Rows="1"/>
             </DockPanel>
 
@@ -119,6 +133,22 @@
                     <Button x:Name="AddSource" Style="{StaticResource GlossButton}" Content="{c:Tr '连接并添加', 'Connect and add'}" Click="OnAddSource"/>
                     <TextBlock x:Name="SourceStatus" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="330"/>
                 </StackPanel>
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,10,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{c:Tr 'WebDAV 跨设备同步（播放列表、喜欢、播放次数）', 'WebDAV sync (playlists, favorites, play counts)'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="{c:Tr '地址', 'URL'}" VerticalAlignment="Center"/><TextBox x:Name="SyncUrlBox" Grid.Column="1" Margin="0,2" Style="{StaticResource FieldBox}"/>
+                            <TextBlock Grid.Row="1" Text="{c:Tr '用户名', 'User'}" VerticalAlignment="Center"/><TextBox x:Name="SyncUserBox" Grid.Row="1" Grid.Column="1" Margin="0,2" Style="{StaticResource FieldBox}"/>
+                            <TextBlock Grid.Row="2" Text="{c:Tr '密码', 'Password'}" VerticalAlignment="Center"/><PasswordBox x:Name="SyncPasswordBox" Grid.Row="2" Grid.Column="1" Margin="0,2" Padding="4,3"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="70,6,0,0">
+                            <Button x:Name="SyncBtn" Style="{StaticResource GlossButton}" Content="{c:Tr '立即同步', 'Sync now'}" Click="OnWebDavSync"/>
+                            <TextBlock x:Name="SyncStatus" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" MaxWidth="330"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
                 <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Bottom" Text="{c:Tr '密码用 Windows 账户加密后保存在本机。', 'Passwords are stored on this computer, encrypted with your Windows account.'}"/>
             </DockPanel>
 

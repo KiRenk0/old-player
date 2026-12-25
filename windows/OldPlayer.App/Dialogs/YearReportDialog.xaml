@@ -1,0 +1,21 @@
+<d:DialogWindow x:Class="OldPlayer.App.Dialogs.YearReportDialog"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs"
+                xmlns:c="clr-namespace:OldPlayer.App.Controls"
+                Title="{c:Tr '听歌年报', 'Year in Music'}"
+                Width="520" Height="740" MinWidth="420" MinHeight="560">
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="{c:Tr '年份', 'Year'}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox x:Name="YearBox" Width="110" SelectionChanged="OnYearChanged"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '保存图片…', 'Save PNG…'}" Click="OnSave" Margin="0,0,8,0"/>
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '关闭', 'Close'}" IsCancel="True"/>
+            </StackPanel>
+        </DockPanel>
+        <Border BorderBrush="{DynamicResource Pane.Line}" BorderThickness="1" CornerRadius="6" Background="#0A0C14">
+            <Image x:Name="Preview" Stretch="Uniform" Margin="8"/>
+        </Border>
+    </DockPanel>
+</d:DialogWindow>

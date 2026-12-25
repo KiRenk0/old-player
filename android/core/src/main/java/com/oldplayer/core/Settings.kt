@@ -50,6 +50,15 @@ class Settings(context: Context) {
         get() = eqBands.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 10 }?.toDoubleArray() ?: DoubleArray(10)
         set(v) { eqBands = v.joinToString(",") }
 
+    var peqOn by flag(false)
+    var peqName by text("")
+    var peqPreamp by decimal(0f)
+    var peqBandsJson by text("[]")
+    var syncUrl by text("")
+    var syncUser by text("")
+    var syncSecret by text("")
+    var lastSyncAt by longNumber(0L)
+
     /** Sends song names to lrclib.net, so it stays off until asked for. */
     var onlineLyrics by flag(false)
     /** Sends album and artist names to MusicBrainz / Cover Art Archive, so it stays off until asked for. */

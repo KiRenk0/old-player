@@ -23,6 +23,14 @@ public sealed class Settings
     public bool EqEnabled { get; set; }
     public double EqPreamp { get; set; }
     public double[] EqGains { get; set; } = new double[10];
+    public bool ParametricEqEnabled { get; set; }
+    public string ParametricEqName { get; set; } = "";
+    public double ParametricEqPreamp { get; set; }
+    public List<ParametricBand> ParametricEqBands { get; set; } = [];
+    public string SyncUrl { get; set; } = "";
+    public string SyncUser { get; set; } = "";
+    public string SyncProtectedPassword { get; set; } = "";
+    public long LastSyncAt { get; set; }
 
     public bool OnlineLyrics { get; set; } // off by default: it sends song names to lrclib.net
     public bool OnlineCovers { get; set; } // off by default: it sends album/artist to MusicBrainz & Cover Art Archive
@@ -33,6 +41,7 @@ public sealed class Settings
     public double[]? DesktopLyricsPlace { get; set; }
     /// <summary>Left, top, width, height, maximised; one entry for each kind of window.</summary>
     public Dictionary<string, double[]> WindowPlaces { get; set; } = [];
+    public double[]? MiniPlace { get; set; }
     public bool CloseToTray { get; set; }
     public double IpodScale { get; set; } = 1;
     public bool WheelClicks { get; set; } = true;

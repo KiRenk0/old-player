@@ -84,6 +84,10 @@ fun SettingsPage() {
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
         }
         Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {
+            GoRow(t("听歌年报", "Year in Music")) { ui.windows.add(Window.YearReport) }
+            GoRow(t("投送到设备 (DLNA / Chromecast)", "Cast to device (DLNA / Chromecast)")) { ui.windows.add(Window.Cast) }
+            GoRow(t("画中画迷你模式", "Picture-in-picture")) { ui.wish(Wish.EnterPip) }
+            GoRow(t("WebDAV 跨设备同步…", "WebDAV sync…")) { ui.windows.add(Window.WebDavSync) }
             GoRow(t("新建智能播放列表…", "New smart playlist…")) { ui.windows.add(Window.SmartPlaylistEdit(null)) }
             GoRow(t("导入 M3U 播放列表…", "Import M3U playlist…")) { ui.wish(Wish.ImportM3u) }
             GoRow(t("查找重复歌曲…", "Find duplicate songs…")) { ui.windows.add(Window.Duplicates) }
@@ -140,6 +144,23 @@ fun EqualizerPage() {
                         Words(name, d.text, 10.5.sp, align = TextAlign.Center)
                     }
                 }
+            }
+        }
+        val peqChanges by ui.music.changes.collectAsState()
+        var peqOn by remember(peqChanges) { mutableStateOf(s.peqOn) }
+        val peqBands = remember(peqChanges) { ui.music.loadPeqBands() }
+        Block(t("参数均衡器 / AutoEq", "Parametric EQ / AutoEq"),
+            if (peqBands.isEmpty()) t("导入 EqualizerAPO / AutoEq 的 ParametricEQ.txt 耳机校正文件。", "Import an EqualizerAPO / AutoEq ParametricEQ.txt headphone profile.")
+            else t("当前：${s.peqName}（${peqBands.size} 个频段，前级 ${s.peqPreamp} dB）", "Profile: ${s.peqName} (${peqBands.size} bands, preamp ${s.peqPreamp} dB)")) {
+            SwitchRow(t("启用参数均衡器", "Enable parametric EQ"), peqOn) { v ->
+                peqOn = v
+                ui.music.applyPeq(v, s.peqName, s.peqPreamp.toDouble(), peqBands)
+            }
+            GoRow(t("导入 AutoEq 参数文件 (.txt)…", "Import AutoEq file (.txt)…")) { ui.wish(Wish.ImportAutoEq) }
+            if (peqBands.isNotEmpty()) GoRow(t("清除当前参数配置", "Clear profile"), danger = true) {
+                peqOn = false
+                ui.music.applyPeq(false, "", 0.0, emptyList())
+                ui.music.changes.value++
             }
         }
     }

@@ -38,6 +38,7 @@ public sealed class SystemControls : IDisposable
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add(Tr("显示播放器", "Show player"), null, (_, _) => App.ShowShell());
+        menu.Items.Add(Tr("迷你模式", "Mini mode"), null, (_, _) => App.ToggleMiniMode());
         menu.Items.Add(Tr("播放 / 暂停", "Play / Pause"), null, (_, _) => model.PlayPauseCommand.Execute(null));
         menu.Items.Add(Tr("上一首", "Previous"), null, (_, _) => model.PreviousCommand.Execute(null));
         menu.Items.Add(Tr("下一首", "Next"), null, (_, _) => model.NextCommand.Execute(null));

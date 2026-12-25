@@ -294,6 +294,31 @@ public sealed class LibraryDb : IDisposable
         }
     }
 
+    public List<HistoryRow> HistoryBetween(long fromMs, long toMs)
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT track_id, played_at, listened_ms FROM history WHERE played_at >= $a AND played_at < $b ORDER BY played_at ASC",
+                ("$a", fromMs), ("$b", toMs));
+            using var r = c.ExecuteReader();
+            var list = new List<HistoryRow>();
+            while (r.Read()) list.Add(new HistoryRow(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)));
+            return list;
+        }
+    }
+
+    public List<int> AvailableYears()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT DISTINCT played_at FROM history ORDER BY played_at DESC");
+            using var r = c.ExecuteReader();
+            var years = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+            while (r.Read()) years.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)).ToLocalTime().Year);
+            return [.. years];
+        }
+    }
+
     public int ImportHistory(IEnumerable<HistoryRow> rows)
     {
         var added = 0;

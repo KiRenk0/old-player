@@ -27,7 +27,8 @@ import java.util.Locale
 
 enum class Skin(val id: String, private val zh: String, private val en: String) {
     Wmp10("wmp10", "播放器 10 · XP 蓝", "Player 10 · XP blue"), Wmp11("wmp11", "播放器 11 · 黑玻璃", "Player 11 · black glass"),
-    Wmp12("wmp12", "播放器 12 · 浅蓝", "Player 12 · pale blue"), Iphone("iphone", "老手机音乐", "Classic phone"), Ipod("ipod", "转盘播放器", "Click wheel");
+    Wmp12("wmp12", "播放器 12 · 浅蓝", "Player 12 · pale blue"), Winamp("winamp", "经典绿显", "Classic Green LCD"),
+    Zune("zune", "极简暗黑", "Minimal Dark"), Iphone("iphone", "老手机音乐", "Classic phone"), Ipod("ipod", "转盘播放器", "Click wheel");
     val title get() = t(zh, en)
 }
 
@@ -54,7 +55,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -73,6 +74,9 @@ sealed interface Window {
     class SmartPlaylistEdit(val id: Long?) : Window
     data object Duplicates : Window
     data object ErrorLogView : Window
+    data object YearReport : Window
+    data object Cast : Window
+    data object WebDavSync : Window
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -84,6 +88,8 @@ class Ui private constructor(val context: Context) {
     val covers = Covers(context, music.files) { settings.onlineCovers }
     var pendingExportName = ""
     private var pendingExportTracks: List<Track> = emptyList()
+    var pendingYearReportPng: ByteArray = ByteArray(0)
+    var inPip by mutableStateOf(false)
     val book = VizBook.load(context.assets.open("viz-presets.json").use { it.readBytes().decodeToString() })
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
@@ -523,6 +529,33 @@ class Ui private constructor(val context: Context) {
     fun removeFromLibrary(track: Track) = edit {
         music.db.remove(listOf(track.uri))
         scope.launch { music.reload() }
+    }
+
+    fun importAutoEq(name: String, text: String) {
+        val profile = com.oldplayer.core.audio.AutoEqParser.parse(text, name)
+        if (profile.bands.isEmpty()) {
+            music.message(t("未能在这个文件里识别到 Filter 参数", "No Filter entries were found in this file"))
+            return
+        }
+        music.applyPeq(true, profile.name, profile.preampDb, profile.bands)
+        music.changes.update { it + 1 }
+        music.message(t("已导入 ${profile.name}（${profile.bands.size} 个频段）", "Imported ${profile.name} (${profile.bands.size} bands)"))
+    }
+
+    fun saveYearReport(png: ByteArray, year: Int) {
+        pendingYearReportPng = png
+        pendingExportName = "oldplayer-$year.png"
+        wish(Wish.ExportYearReport)
+    }
+
+    fun finishExportYearReport(open: () -> java.io.OutputStream?) = scope.launch(Dispatchers.IO) {
+        try {
+            (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(pendingYearReportPng) }
+            music.message(t("听歌年报图片已保存", "Year-in-review image saved"))
+        } catch (e: IOException) {
+            ErrorLog.write("year-report", e.message ?: "$e", e)
+            music.message(t("保存失败：${e.message}", "Save failed: ${e.message}"))
+        }
     }
 
     fun setLoudness(v: Float) {

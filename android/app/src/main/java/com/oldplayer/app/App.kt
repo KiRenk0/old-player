@@ -13,12 +13,17 @@ import androidx.activity.*
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -94,6 +99,52 @@ class MainActivity : ComponentActivity() {
     private val importBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) ui.importBackup { contentResolver.openInputStream(uri) }
     }
+    private val importAutoEq = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch(Dispatchers.IO) {
+            val name = queryName(uri)?.substringBeforeLast('.') ?: "AutoEq"
+            val text = try { contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } } catch (_: java.io.IOException) { null }
+            if (text != null) ui.importAutoEq(name, text)
+        }
+    }
+    private val exportYearReport = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) ui.finishExportYearReport { contentResolver.openOutputStream(uri) }
+    }
+
+    private val pipReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_PREV -> ui.player.previous()
+                ACTION_PIP_TOGGLE -> ui.player.toggle()
+                ACTION_PIP_NEXT -> ui.player.next()
+            }
+        }
+    }
+
+    private fun buildPipParams(): android.app.PictureInPictureParams {
+        fun action(act: String, iconRes: Int, label: String, code: Int) = android.app.RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, iconRes), label, label,
+            android.app.PendingIntent.getBroadcast(this, code, Intent(act).setPackage(packageName),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+        val toggleIcon = if (ui.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
+        return android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 10))
+            .setActions(listOf(
+                action(ACTION_PIP_PREV, R.drawable.ic_widget_prev, "Prev", 11),
+                action(ACTION_PIP_TOGGLE, toggleIcon, "Play/Pause", 12),
+                action(ACTION_PIP_NEXT, R.drawable.ic_widget_next, "Next", 13),
+            )).build()
+    }
+
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            enterPictureInPictureMode(buildPipParams())
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        ui.inPip = isInPictureInPictureMode
+    }
 
     private var asking: WriteAsk? = null
     private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
@@ -105,12 +156,21 @@ class MainActivity : ComponentActivity() {
         if (closed.isEmpty()) ask.answer.complete(true)
         else change.launch(IntentSenderRequest.Builder(MediaStore.createWriteRequest(contentResolver, closed).intentSender).build())
     }
-    override fun onDestroy() { asking?.answer?.complete(false); super.onDestroy() }
+    override fun onDestroy() {
+        try { unregisterReceiver(pipReceiver) } catch (_: IllegalArgumentException) { }
+        asking?.answer?.complete(false)
+        super.onDestroy()
+    }
     override fun onResume() { super.onResume(); ui.floating.update() } // the user may come back from allowing it
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui.of(this)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, pipReceiver,
+            android.content.IntentFilter().apply { addAction(ACTION_PIP_PREV); addAction(ACTION_PIP_TOGGLE); addAction(ACTION_PIP_NEXT) },
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         lifecycleScope.launch {
             ui.wishes.collect {
                 when (it) {
@@ -121,6 +181,9 @@ class MainActivity : ComponentActivity() {
                     Wish.ExportM3u -> exportM3u.launch(ui.pendingExportName.ifEmpty { "playlist.m3u8" })
                     Wish.ExportBackup -> exportBackup.launch("oldplayer-backup.json")
                     Wish.ImportBackup -> importBackup.launch(arrayOf("application/json", "*/*"))
+                    Wish.ImportAutoEq -> importAutoEq.launch(arrayOf("text/plain", "*/*"))
+                    Wish.ExportYearReport -> exportYearReport.launch(ui.pendingExportName.ifEmpty { "oldplayer-year.png" })
+                    Wish.EnterPip -> enterPip()
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     Wish.ReadMusic -> askToRead()
                 }
@@ -171,17 +234,44 @@ class MainActivity : ComponentActivity() {
     // Being connected keeps the playback service alive and known to the system.
     override fun onStart() { super.onStart(); controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync() }
     override fun onStop() { controller?.let { MediaController.releaseFuture(it) }; super.onStop() }
+
+    private companion object {
+        const val ACTION_PIP_PREV = "com.oldplayer.app.PIP_PREV"
+        const val ACTION_PIP_TOGGLE = "com.oldplayer.app.PIP_TOGGLE"
+        const val ACTION_PIP_NEXT = "com.oldplayer.app.PIP_NEXT"
+    }
+}
+
+@Composable
+fun PipView() {
+    val ui = LocalUi.current
+    val track = ui.track
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF101318))) {
+        if (track != null) Cover(track, Covers.MIDDLE, Modifier.fillMaxSize())
+        androidx.compose.foundation.layout.Column(
+            Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color(0xCC000000))))
+                .padding(8.dp),
+        ) {
+            Words(track?.displayTitle ?: "Old Player", androidx.compose.ui.graphics.Color.White, 13.sp, bold = true)
+            Words(track?.displayArtist ?: "", androidx.compose.ui.graphics.Color(0xCCD0DCE8), 11.sp)
+        }
+    }
 }
 
 @Composable
 fun Skins() {
     val ui = LocalUi.current
     key(ui.english) {
-        Box(Modifier.fillMaxSize()) {
-            when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
-            Windows()
-            if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()) // the skin's own is covered
-            MenuSheet()
+        if (ui.inPip) {
+            PipView()
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
+                Windows()
+                if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()) // the skin's own is covered
+                MenuSheet()
+            }
         }
     }
 }

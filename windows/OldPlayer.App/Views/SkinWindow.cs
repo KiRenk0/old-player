@@ -112,6 +112,7 @@ public class SkinWindow : Window
             case Key.OemPlus when ctrl: Model.Volume = Math.Min(1, Model.Volume + 0.05); break;
             case Key.OemMinus when ctrl: Model.Volume = Math.Max(0, Model.Volume - 0.05); break;
             case Key.O when ctrl: OpenFiles(); break;
+            case Key.M when ctrl: App.ToggleMiniMode(); break;
             case Key.F11: FullScreenViz.Show(Model); break;
             default: e.Handled = false; break;
         }
@@ -197,6 +198,9 @@ public class SkinWindow : Window
         menu.Items.Add(Item(Tr("打开文件夹…", "Open folder…"), OpenFolder));
         menu.Items.Add(Item(Tr("导入 M3U 播放列表…", "Import M3U playlist…"), ImportM3u));
         menu.Items.Add(Item(Tr("查找重复歌曲…", "Find duplicate songs…"), () => new DuplicatesDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("听歌年报…", "Year in Music…"), () => new YearReportDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("投送到设备…", "Cast to device…"), () => new CastDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("迷你模式", "Mini mode"), App.ToggleMiniMode, keys: "Ctrl+M"));
         menu.Items.Add(new Separator());
         var sleepLabel = Model.SleepText.Length > 0 ? Tr($"睡眠定时器（{Model.SleepText}）", $"Sleep timer ({Model.SleepText})") : Tr("睡眠定时器", "Sleep timer");
         var speedLabel = Math.Abs(Model.Settings.Engine.PlaybackSpeed - 1.0) < 0.01

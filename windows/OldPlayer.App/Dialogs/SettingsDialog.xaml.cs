@@ -121,6 +121,49 @@ public partial class SettingsDialog
         var presets = JsonSerializer.Deserialize<EqPresetFile[]>(File.ReadAllText(file), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         _ownPresets = [.. presets.Select(p => new Choice(Tr(p.Zh, p.En), p.Gains))];
         ShowEqPresets();
+        PeqOn.IsChecked = Settings.ParametricEqEnabled;
+        UpdatePeqStatus();
+    }
+
+    private void UpdatePeqStatus()
+    {
+        PeqStatus.Text = Settings.ParametricEqBands.Count == 0
+            ? Tr("尚未导入 AutoEq 参数文件（.txt）。", "No AutoEq parametric file (.txt) imported yet.")
+            : Tr($"当前：{Settings.ParametricEqName}（{Settings.ParametricEqBands.Count} 个频段，前级 {Settings.ParametricEqPreamp:+0.#;-0.#;0} dB）",
+                $"Profile: {Settings.ParametricEqName} ({Settings.ParametricEqBands.Count} bands, preamp {Settings.ParametricEqPreamp:+0.#;-0.#;0} dB)");
+    }
+
+    private void OnPeqToggle(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _model.ApplyParametricEq(PeqOn.IsChecked == true, Settings.ParametricEqName, Settings.ParametricEqPreamp, Settings.ParametricEqBands);
+        UpdatePeqStatus();
+    }
+
+    private void OnImportAutoEq(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Title = Tr("导入 AutoEq 参数文件", "Import AutoEq file"), Filter = "Text (*.txt)|*.txt" };
+        if (dialog.ShowDialog(this) != true) return;
+        var profile = AutoEqParser.Parse(File.ReadAllText(dialog.FileName), Path.GetFileNameWithoutExtension(dialog.FileName));
+        if (profile.Bands.Count == 0)
+        {
+            MessageBox.Show(this, Tr("未能在这个文件里识别到 Filter 参数", "No Filter entries were found in this file"), "Old Player", MessageBoxButton.OK);
+            return;
+        }
+        _loading = true;
+        PeqOn.IsChecked = true;
+        _loading = false;
+        _model.ApplyParametricEq(true, profile.Name, profile.PreampDb, profile.Bands);
+        UpdatePeqStatus();
+    }
+
+    private void OnClearAutoEq(object sender, RoutedEventArgs e)
+    {
+        _loading = true;
+        PeqOn.IsChecked = false;
+        _loading = false;
+        _model.ApplyParametricEq(false, "", 0, []);
+        UpdatePeqStatus();
     }
 
     private List<Choice> _ownPresets = [];
@@ -191,6 +234,11 @@ public partial class SettingsDialog
         Fill(DesktopSize, new[] { 22, 28, 34, 42, 52, 64 }.Select(v => new Choice(v.ToString(), (double)v)), Settings.DesktopLyricsSize);
         FolderList.ItemsSource = Settings.Folders.ToList();
         ShowSources();
+        SyncUrlBox.Text = Settings.SyncUrl;
+        SyncUserBox.Text = Settings.SyncUser;
+        SyncStatus.Text = Settings.LastSyncAt > 0
+            ? Tr($"上次同步：{DateTimeOffset.FromUnixTimeMilliseconds(Settings.LastSyncAt).ToLocalTime():g}", $"Last sync: {DateTimeOffset.FromUnixTimeMilliseconds(Settings.LastSyncAt).ToLocalTime():g}")
+            : "";
         Fill(LanguageBox, [new("跟随 Windows / Same as Windows", ""), new("中文", "zh"), new("English", "en")], Settings.Language);
         Tray.IsChecked = Settings.CloseToTray;
         UpdateFileAssoc();
@@ -319,6 +367,33 @@ public partial class SettingsDialog
         _model.ReloadSources();
         _model.Reload();
         ShowSources();
+    }
+
+    private async void OnWebDavSync(object sender, RoutedEventArgs e)
+    {
+        var url = SyncUrlBox.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            SyncStatus.Text = Tr("地址要以 http:// 或 https:// 开头", "The URL must start with http:// or https://");
+            return;
+        }
+        var user = SyncUserBox.Text.Trim();
+        var password = SyncPasswordBox.Password.Length > 0 ? SyncPasswordBox.Password : SourceConfig.Unprotect(Settings.SyncProtectedPassword);
+        SyncBtn.IsEnabled = false;
+        SyncStatus.Text = Tr("正在同步…", "Syncing…");
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var r = await _model.SyncWebDavAsync(url, user, password, limit.Token);
+            SyncStatus.Text = Tr($"同步完成：{r.TracksMerged} 首曲目、{r.PlaylistsMerged} 个列表、{r.HistoryAdded} 条记录",
+                $"Synced: {r.TracksMerged} tracks, {r.PlaylistsMerged} playlists, {r.HistoryAdded} history rows");
+        }
+        catch (Exception x)
+        {
+            ErrorLog.Write("sync", x.Message, x);
+            SyncStatus.Text = Tr($"同步失败：{x.Message}", $"Sync failed: {x.Message}");
+        }
+        finally { SyncBtn.IsEnabled = true; }
     }
 
     // ---- update --------------------------------------------------------------------------------

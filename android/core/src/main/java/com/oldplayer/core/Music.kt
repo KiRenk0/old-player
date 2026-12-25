@@ -57,6 +57,7 @@ class Music private constructor(val context: Context) {
         messages = merge(_messages, player.messages)
         scope.launch { player.messages.collect { ErrorLog.write("player", it) } }
         player.engine.setEqualizer(settings.eqOn, settings.eqPreamp.toDouble(), settings.eqGains)
+        player.engine.setParametricEq(settings.peqOn, settings.peqPreamp.toDouble(), loadPeqBands())
         player.apply(settings.engine)
         player.setShuffle(settings.shuffle)
         player.setRepeat(RepeatMode.entries.firstOrNull { it.name == settings.repeat } ?: RepeatMode.Off)
@@ -99,6 +100,36 @@ class Music private constructor(val context: Context) {
         }
         scope.launch { player.shuffle.drop(1).collect { settings.shuffle = it } }
         scope.launch { player.repeat.drop(1).collect { settings.repeat = it.name } }
+    }
+
+    fun loadPeqBands(): List<com.oldplayer.core.audio.ParametricBand> = try {
+        val arr = org.json.JSONArray(settings.peqBandsJson)
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val kind = com.oldplayer.core.audio.FilterKind.entries.firstOrNull { it.name == o.optString("kind") } ?: com.oldplayer.core.audio.FilterKind.Peaking
+            com.oldplayer.core.audio.ParametricBand(kind, o.optDouble("freq"), o.optDouble("gain"), o.optDouble("q", 0.707), o.optBoolean("on", true))
+        }
+    } catch (_: org.json.JSONException) { emptyList() }
+
+    fun applyPeq(enabled: Boolean, name: String, preamp: Double, bands: List<com.oldplayer.core.audio.ParametricBand>) {
+        settings.peqOn = enabled
+        settings.peqName = name
+        settings.peqPreamp = preamp.toFloat()
+        settings.peqBandsJson = org.json.JSONArray().also { arr ->
+            for (b in bands) arr.put(org.json.JSONObject().apply { put("kind", b.kind.name); put("freq", b.frequency); put("gain", b.gainDb); put("q", b.q); put("on", b.enabled) })
+        }.toString()
+        player.engine.setParametricEq(enabled, preamp, bands)
+    }
+
+    fun syncWebDav(url: String, user: String, password: String): com.oldplayer.core.sources.SyncSummary {
+        val effective = password.ifEmpty { if (settings.syncSecret.isNotEmpty()) Secrets.show(settings.syncSecret) else "" }
+        val r = com.oldplayer.core.sources.WebDavSync.sync(db, url, user, effective)
+        settings.syncUrl = url
+        settings.syncUser = user
+        settings.syncSecret = if (effective.isNotEmpty()) Secrets.hide(effective) else ""
+        settings.lastSyncAt = System.currentTimeMillis()
+        scope.launch { reload() }
+        return r
     }
 
     fun message(text: String) { _messages.tryEmit(text) }

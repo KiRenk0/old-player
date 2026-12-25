@@ -34,7 +34,9 @@ class Dress(val phone: Boolean, val bar: Brush, val barText: Color, val back: Br
         private val ten = of(WmpLook.Ten)
         private val eleven = of(WmpLook.Eleven)
         private val twelve = of(WmpLook.Twelve)
-        fun of(s: Skin) = when (s) { Skin.Wmp10 -> ten; Skin.Wmp11 -> eleven; Skin.Wmp12 -> twelve; else -> phone }
+        private val winamp = of(WmpLook.Winamp)
+        private val zune = of(WmpLook.Zune)
+        fun of(s: Skin) = when (s) { Skin.Wmp10 -> ten; Skin.Wmp11 -> eleven; Skin.Wmp12 -> twelve; Skin.Winamp -> winamp; Skin.Zune -> zune; else -> phone }
     }
 }
 val LocalDress = staticCompositionLocalOf<Dress> { error("no Dress") }
@@ -67,6 +69,9 @@ fun Windows() {
                 is Window.SmartPlaylistEdit -> SmartPlaylistPage(w.id)
                 Window.Duplicates -> DuplicatesPage()
                 Window.ErrorLogView -> ErrorLogPage()
+                Window.YearReport -> YearReportPage()
+                Window.Cast -> CastPage()
+                Window.WebDavSync -> WebDavSyncPage()
             }
         }
     }

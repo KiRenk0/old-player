@@ -62,4 +62,24 @@ class AndroidAutoAndWidgetTest {
             assertEquals(0, res.historyAdded) // idempotent
         }
     }
+
+    @Test fun yearReportAndNewSkinsWork() {
+        val context = RuntimeEnvironment.getApplication()
+        LibraryDb(context, null).use { db ->
+            db.upsert(listOf(Track(uri = "/m/y.flac", title = "Song", artist = "Art", album = "Alb", genre = "Pop", durationMs = 120_000)))
+            val t = db.allTracks().single()
+            db.recordPlay(t.id, 120_000)
+            val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+            val report = com.oldplayer.core.library.YearReport.build(db, year)
+            assertEquals(1, report.totalPlays)
+            assertEquals("Pop", report.topGenre)
+            val bmp = com.oldplayer.app.ui.YearReportRenderer.render(report)
+            assertEquals(1080, bmp.width)
+            assertEquals(1920, bmp.height)
+            bmp.recycle()
+        }
+        val ids = com.oldplayer.app.ui.Skin.entries.map { it.id }
+        assertTrue("winamp" in ids)
+        assertTrue("zune" in ids)
+    }
 }

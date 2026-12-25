@@ -16,7 +16,11 @@ verified: e85faa1
 | 队列、随机、重复、听歌记录 | `WC/Player.cs` | `AC/Player.kt` |
 | 解码 | `WC/Audio/FFmpegDecoder.cs` | `AC/audio/Decoder.kt`、`android/core/src/main/cpp/decoder.cpp` |
 | 声卡输出 | `WC/Audio/Outputs.cs` | `AC/audio/AndroidOutput.kt` |
-| 均衡器、限幅、ReplayGain、变速不变调 | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 均衡器、参数均衡器、限幅、ReplayGain、变速不变调 | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 投送（DLNA / Chromecast） | `WC/Cast/`、`WA/Dialogs/CastDialog.*` | `AC/cast/`、`AA/skins/EditPages.kt` |
+| WebDAV 跨设备同步 | `WC/Sources/WebDavSync.cs` | `AC/sources/WebDavSync.kt` |
+| 听歌年报 | `WC/Library/YearReport.cs`、`WA/Services/YearReportRenderer.cs` | `AC/library/YearReport.kt`、`AA/ui/YearReportRenderer.kt` |
+| 迷你模式 / 画中画 | `WA/Views/MiniPlayerWindow.*` | `AA/App.kt`（PiP） |
 | 可视化取样 `AudioTap` | `WC/Audio/PlaybackEngine.cs` 末尾 | `AC/audio/Dsp.kt` 末尾 |
 | 响度测量 | `WC/Audio/Loudness.cs` | `AC/audio/Loudness.kt` |
 | 数据库 | `WC/Library/LibraryDb.cs` | `AC/library/LibraryDb.kt` |

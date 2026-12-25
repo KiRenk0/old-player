@@ -69,6 +69,144 @@ public sealed class Equalizer
     }
 }
 
+public enum FilterKind { Peaking, LowShelf, HighShelf }
+
+public sealed record ParametricBand(FilterKind Kind, double Frequency, double GainDb, double Q, bool Enabled = true);
+
+public sealed record ParametricProfile(string Name, double PreampDb, List<ParametricBand> Bands);
+
+/// <summary>Arbitrary-band RBJ cookbook parametric EQ (PK / LSC / HSC) for AutoEq headphone correction.</summary>
+public sealed class ParametricEqualizer
+{
+    private sealed record Coeff(double B0, double B1, double B2, double A1, double A2);
+    private sealed record State(bool Active, float Preamp, Coeff[] Filters);
+
+    private readonly int _rate, _channels;
+    private double[] _z1 = [], _z2 = [];
+    private volatile State _current = new(false, 1f, []);
+
+    public ParametricEqualizer(int sampleRate, int channels) => (_rate, _channels) = (sampleRate, channels);
+
+    public void Set(bool enabled, double preampDb, IReadOnlyList<ParametricBand> bands)
+    {
+        var list = new List<Coeff>(bands.Count);
+        foreach (var b in bands)
+        {
+            if (!b.Enabled || b.Frequency <= 0 || b.Frequency >= _rate * 0.49 || b.Q <= 0 || Math.Abs(b.GainDb) < 0.01) continue;
+            var a = Math.Pow(10, b.GainDb / 40.0);
+            var w = 2.0 * Math.PI * b.Frequency / _rate;
+            var cosW = Math.Cos(w);
+            var sinW = Math.Sin(w);
+            var alpha = sinW / (2.0 * b.Q);
+            double b0, b1, b2, a0, a1, a2;
+            switch (b.Kind)
+            {
+                case FilterKind.LowShelf:
+                {
+                    var sq = 2.0 * Math.Sqrt(a) * alpha;
+                    b0 = a * ((a + 1) - (a - 1) * cosW + sq);
+                    b1 = 2 * a * ((a - 1) - (a + 1) * cosW);
+                    b2 = a * ((a + 1) - (a - 1) * cosW - sq);
+                    a0 = (a + 1) + (a - 1) * cosW + sq;
+                    a1 = -2 * ((a - 1) + (a + 1) * cosW);
+                    a2 = (a + 1) + (a - 1) * cosW - sq;
+                    break;
+                }
+                case FilterKind.HighShelf:
+                {
+                    var sq = 2.0 * Math.Sqrt(a) * alpha;
+                    b0 = a * ((a + 1) + (a - 1) * cosW + sq);
+                    b1 = -2 * a * ((a - 1) + (a + 1) * cosW);
+                    b2 = a * ((a + 1) + (a - 1) * cosW - sq);
+                    a0 = (a + 1) - (a - 1) * cosW + sq;
+                    a1 = 2 * ((a - 1) - (a + 1) * cosW);
+                    a2 = (a + 1) - (a - 1) * cosW - sq;
+                    break;
+                }
+                default:
+                {
+                    b0 = 1 + alpha * a;
+                    b1 = -2 * cosW;
+                    b2 = 1 - alpha * a;
+                    a0 = 1 + alpha / a;
+                    a1 = b1;
+                    a2 = 1 - alpha / a;
+                    break;
+                }
+            }
+            list.Add(new Coeff(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0));
+        }
+        _current = new State(enabled && list.Count > 0, (float)Math.Pow(10, preampDb / 20.0), [.. list]);
+    }
+
+    public void Process(Span<float> samples)
+    {
+        var st = _current;
+        if (!st.Active) return;
+        var count = st.Filters.Length;
+        if (_z1.Length != count * _channels)
+        {
+            _z1 = new double[count * _channels];
+            _z2 = new double[count * _channels];
+        }
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var ch = i % _channels;
+            double x = samples[i] * st.Preamp;
+            for (var f = 0; f < count; f++)
+            {
+                var c = st.Filters[f];
+                var s = ch * count + f;
+                var y = c.B0 * x + _z1[s];
+                _z1[s] = c.B1 * x - c.A1 * y + _z2[s];
+                _z2[s] = c.B2 * x - c.A2 * y;
+                x = y;
+            }
+            samples[i] = (float)x;
+        }
+    }
+}
+
+/// <summary>Parses EqualizerAPO / AutoEq ParametricEQ.txt profiles.</summary>
+public static class AutoEqParser
+{
+    public static ParametricProfile Parse(string text, string fallbackName = "AutoEq")
+    {
+        double preamp = 0;
+        var bands = new List<ParametricBand>();
+        foreach (var raw in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            if (line.StartsWith("Preamp:", StringComparison.OrdinalIgnoreCase))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"[-+]?\d+(?:\.\d+)?");
+                if (m.Success && double.TryParse(m.Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var db))
+                    preamp = db;
+                continue;
+            }
+            if (!line.StartsWith("Filter", StringComparison.OrdinalIgnoreCase)) continue;
+            var fm = System.Text.RegularExpressions.Regex.Match(
+                line,
+                @"Filter\s+\d*\s*:\s*(ON|OFF)\s+(PK|PEQ|LSC|LSQ|LS|HSC|HSQ|HS)\s+Fc\s+([\d.]+)\s*Hz\s+Gain\s+([-+]?[\d.]+)\s*dB(?:\s+Q\s+([\d.]+))?",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!fm.Success) continue;
+            var enabled = fm.Groups[1].Value.Equals("ON", StringComparison.OrdinalIgnoreCase);
+            var kind = fm.Groups[2].Value.ToUpperInvariant() switch
+            {
+                "LS" or "LSC" or "LSQ" => FilterKind.LowShelf,
+                "HS" or "HSC" or "HSQ" => FilterKind.HighShelf,
+                _ => FilterKind.Peaking,
+            };
+            var fc = double.Parse(fm.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var gain = double.Parse(fm.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var q = fm.Groups[5].Success ? double.Parse(fm.Groups[5].Value, System.Globalization.CultureInfo.InvariantCulture) : 0.707;
+            bands.Add(new ParametricBand(kind, fc, gain, q, enabled));
+        }
+        return new ParametricProfile(fallbackName, preamp, bands);
+    }
+}
+
 /// <summary>Instant-attack, slow-release peak limiter. Leaves audio below the ceiling untouched.</summary>
 public sealed class Limiter(int sampleRate, int channels)
 {

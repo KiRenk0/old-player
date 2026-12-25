@@ -140,6 +140,19 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     fun allHistory(): List<HistoryRow> = readableDatabase.rawQuery("SELECT track_id, played_at, listened_ms FROM history ORDER BY played_at ASC", null)
         .use { c -> c.rows { HistoryRow(it.getLong(0), it.getLong(1), it.getLong(2)) } }
 
+    fun historyBetween(fromMs: Long, toMs: Long): List<HistoryRow> =
+        readableDatabase.rawQuery("SELECT track_id, played_at, listened_ms FROM history WHERE played_at >= ? AND played_at < ? ORDER BY played_at ASC", arrayOf(fromMs.toString(), toMs.toString()))
+            .use { c -> c.rows { HistoryRow(it.getLong(0), it.getLong(1), it.getLong(2)) } }
+
+    fun availableYears(): List<Int> {
+        val cal = java.util.Calendar.getInstance()
+        return readableDatabase.rawQuery("SELECT played_at FROM history ORDER BY played_at DESC", null).use { c ->
+            val years = java.util.TreeSet<Int>(compareByDescending { it })
+            while (c.moveToNext()) { cal.timeInMillis = c.getLong(0); years.add(cal.get(java.util.Calendar.YEAR)) }
+            years.toList()
+        }
+    }
+
     fun importHistory(rows: List<HistoryRow>): Int = transaction { db ->
         var added = 0
         for (h in rows) {

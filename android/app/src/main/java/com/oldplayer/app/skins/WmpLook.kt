@@ -44,5 +44,21 @@ class WmpLook(
             track = flat(0xF2F7FB), trackEdge = color(0x8FA9C2), fill = glass(0.0 to 0xBFE4FF, 0.5 to 0x4FA6EA, 1.0 to 0x2B7FCB), thumb = glass(0xFFFFFF, 0xC2D6E8),
             field = Color.White, fieldText = color(0x1E2B38), fieldEdge = color(0xA5BCD2), rim = glass(0xFFFFFF, 0x5F84A8), bezel = glass(0x7FA3C6, 0xF4FAFF),
             body = glass(0.0 to 0xA8D4F8, 0.45 to 0x4796DE, 0.5 to 0x1E6DBE, 1.0 to 0x2E86D8), glow = listOf(color(0xC4F6FF), color(0xB062C8FF), Color(0x003080D0)), now = color(0x1F62AE), darkBars = false)
+        val Winamp = WmpLook(
+            frame = flat(0x1F2227), tabs = glass(0x2B2F36, 0x191B20), tabOn = glass(0x1C3A26, 0x0F2216), tabOnText = color(0x39FF6A), tabLine = color(0x2E6B42),
+            bar = glass(0.0 to 0x343840, 0.5 to 0x22252A, 1.0 to 0x14161A), pill = glass(0x3E434D, 0x1E2127), pillEdge = color(0x0D0E10), pillShine = 20.light,
+            text = color(0xD6E6DA), dim = color(0x6FA67F), back = color(0x121417), alt = color(0x191C21), paneText = color(0xD5F2DA), paneDim = color(0x7BA085), line = color(0x2D333B),
+            header = glass(0x1D2126, 0x14171B), nav = glass(0x181B20, 0x101215), rowOn = glass(0x21422C, 0x162E1F), rowEdge = color(0x39FF6A), accent = color(0x39FF6A),
+            track = flat(0x090B0D), trackEdge = color(0x3F4752), fill = glass(0.0 to 0x88FFA6, 0.5 to 0x39D968, 1.0 to 0x1B8A3C), thumb = glass(0xD8DDE3, 0x7F8894),
+            field = color(0x090C0A), fieldText = color(0x48FF78), fieldEdge = color(0x2E6B42), rim = glass(0x6F7782, 0x1D2024), bezel = glass(0x0F1114, 0x4A525D),
+            body = glass(0.0 to 0x49D972, 0.5 to 0x1E8A3D, 1.0 to 0x0F4D21), glow = listOf(color(0x90FFB0), color(0xB039FF6A), Color(0x0010381C)), now = color(0x39FF6A), darkBars = true)
+        val Zune = WmpLook(
+            frame = flat(0x0E0E10), tabs = glass(0x141418, 0x0E0E10), tabOn = glass(0x3B1829, 0x220F18), tabOnText = Color.White, tabLine = color(0xE52E71),
+            bar = glass(0x1A1A1F, 0x0D0D10), pill = glass(0x26262C, 0x141418), pillEdge = color(0x33333B), pillShine = 12.light,
+            text = color(0xF4F4F6), dim = color(0x9A9AA6), back = color(0x111114), alt = color(0x18181C), paneText = color(0xF2F2F5), paneDim = color(0x8E8E9B), line = color(0x27272E),
+            header = glass(0x17171B, 0x111114), nav = glass(0x131317, 0x0E0E11), rowOn = glass(0x3D1729, 0x2B111D), rowEdge = color(0xE52E71), accent = color(0xE52E71),
+            track = flat(0x232329), trackEdge = color(0x3A3A44), fill = glass(0.0 to 0xFF6FA0, 0.5 to 0xE52E71, 1.0 to 0xA3194D), thumb = glass(0xFFFFFF, 0xD2C2C9),
+            field = color(0x18181D), fieldText = color(0xF4F4F6), fieldEdge = color(0x3A3A44), rim = glass(0x5C5C68, 0x1B1B20), bezel = glass(0x0E0E10, 0x3C3C46),
+            body = glass(0.0 to 0xFF5F96, 0.5 to 0xC92260, 1.0 to 0x7D113A), glow = listOf(color(0xFF9AC0), color(0xB0E52E71), Color(0x00380B1C)), now = color(0xFF5F96), darkBars = true)
     }
 }

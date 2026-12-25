@@ -21,6 +21,7 @@ public partial class App
     public static MainViewModel? Model { get; private set; }
     /// <summary>The window of the skin in use.</summary>
     public static SkinWindow? Shell { get; private set; }
+    private static MiniPlayerWindow? _mini;
     public static List<string> HotkeyConflicts { get; private set; } = [];
 
     protected override void OnStartup(StartupEventArgs e)
@@ -145,13 +146,21 @@ public partial class App
     private void ShowSkin()
     {
         var skin = Model!.Skin;
-        // Dialogs and menus of the phone skins borrow the light colours.
-        var colours = skin is "wmp10" or "wmp11" ? skin[3..] : "12";
-        Resources.MergedDictionaries[0] = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/Wmp{colours}.xaml", UriKind.Relative) };
+        var theme = skin switch
+        {
+            "wmp10" => "Wmp10",
+            "wmp11" => "Wmp11",
+            "winamp" => "Winamp",
+            "zune" => "Zune",
+            _ => "Wmp12",
+        };
+        Resources.MergedDictionaries[0] = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/{theme}.xaml", UriKind.Relative) };
         SkinWindow next = skin switch
         {
             "wmp10" => new Wmp10Window(),
             "wmp12" => new Wmp12Window(),
+            "winamp" => new WinampWindow(),
+            "zune" => new ZuneWindow(),
             "iphone" => new IphoneWindow(),
             "ipod" => new IpodWindow(),
             _ => new Wmp11Window(),
@@ -163,8 +172,26 @@ public partial class App
         old?.CloseForGood();
     }
 
+    public static void ToggleMiniMode()
+    {
+        if (_mini != null) { ExitMiniMode(); return; }
+        if (Model is not { } model) return;
+        _mini = new MiniPlayerWindow(model);
+        Shell?.Hide();
+        _mini.Show();
+    }
+
+    public static void ExitMiniMode()
+    {
+        var m = _mini;
+        _mini = null;
+        m?.ForceClose();
+        ShowShell();
+    }
+
     public static void ShowShell()
     {
+        if (_mini != null) { var m = _mini; _mini = null; m.ForceClose(); }
         if (Shell is not { } shell) return;
         shell.Show();
         if (shell.WindowState == WindowState.Minimized) shell.WindowState = WindowState.Normal;
@@ -173,6 +200,9 @@ public partial class App
 
     public static void Quit()
     {
+        var m = _mini;
+        _mini = null;
+        m?.ForceClose();
         Shell?.CloseForGood();
         Shell = null;
         Current.Shutdown();

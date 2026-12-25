@@ -63,6 +63,115 @@ class Equalizer(private val rate: Int, private val channels: Int) {
     }
 }
 
+enum class FilterKind { Peaking, LowShelf, HighShelf }
+data class ParametricBand(val kind: FilterKind, val frequency: Double, val gainDb: Double, val q: Double, val enabled: Boolean = true)
+data class ParametricProfile(val name: String, val preampDb: Double, val bands: List<ParametricBand>)
+
+/** Arbitrary-band RBJ cookbook parametric EQ (PK / LSC / HSC) for AutoEq headphone correction. */
+class ParametricEqualizer(private val rate: Int, private val channels: Int) {
+    private class Coeff(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double)
+    private class State(val active: Boolean, val preamp: Float, val filters: Array<Coeff>)
+
+    private var z1 = DoubleArray(0)
+    private var z2 = DoubleArray(0)
+    @Volatile private var current = State(false, 1f, emptyArray())
+
+    fun set(enabled: Boolean, preampDb: Double, bands: List<ParametricBand>) {
+        val list = ArrayList<Coeff>(bands.size)
+        for (b in bands) {
+            if (!b.enabled || b.frequency <= 0 || b.frequency >= rate * 0.49 || b.q <= 0 || abs(b.gainDb) < 0.01) continue
+            val a = 10.0.pow(b.gainDb / 40.0)
+            val w = 2.0 * PI * b.frequency / rate
+            val cosW = cos(w)
+            val sinW = sin(w)
+            val alpha = sinW / (2.0 * b.q)
+            val b0: Double; val b1: Double; val b2: Double; val a0: Double; val a1: Double; val a2: Double
+            when (b.kind) {
+                FilterKind.LowShelf -> {
+                    val sq = 2.0 * sqrt(a) * alpha
+                    b0 = a * ((a + 1) - (a - 1) * cosW + sq)
+                    b1 = 2 * a * ((a - 1) - (a + 1) * cosW)
+                    b2 = a * ((a + 1) - (a - 1) * cosW - sq)
+                    a0 = (a + 1) + (a - 1) * cosW + sq
+                    a1 = -2 * ((a - 1) + (a + 1) * cosW)
+                    a2 = (a + 1) + (a - 1) * cosW - sq
+                }
+                FilterKind.HighShelf -> {
+                    val sq = 2.0 * sqrt(a) * alpha
+                    b0 = a * ((a + 1) + (a - 1) * cosW + sq)
+                    b1 = -2 * a * ((a - 1) + (a + 1) * cosW)
+                    b2 = a * ((a + 1) + (a - 1) * cosW - sq)
+                    a0 = (a + 1) - (a - 1) * cosW + sq
+                    a1 = 2 * ((a - 1) - (a + 1) * cosW)
+                    a2 = (a + 1) - (a - 1) * cosW - sq
+                }
+                FilterKind.Peaking -> {
+                    b0 = 1 + alpha * a
+                    b1 = -2 * cosW
+                    b2 = 1 - alpha * a
+                    a0 = 1 + alpha / a
+                    a1 = b1
+                    a2 = 1 - alpha / a
+                }
+            }
+            list.add(Coeff(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0))
+        }
+        current = State(enabled && list.isNotEmpty(), 10.0.pow(preampDb / 20.0).toFloat(), list.toTypedArray())
+    }
+
+    fun process(samples: FloatArray, count: Int) {
+        val st = current
+        if (!st.active) return
+        val n = st.filters.size
+        if (z1.size != n * channels) { z1 = DoubleArray(n * channels); z2 = DoubleArray(n * channels) }
+        var i = 0
+        while (i < count) {
+            val ch = i % channels
+            var x = (samples[i] * st.preamp).toDouble()
+            for (f in 0 until n) {
+                val c = st.filters[f]
+                val s = ch * n + f
+                val y = c.b0 * x + z1[s]
+                z1[s] = c.b1 * x - c.a1 * y + z2[s]
+                z2[s] = c.b2 * x - c.a2 * y
+                x = y
+            }
+            samples[i++] = x.toFloat()
+        }
+    }
+}
+
+/** Parses EqualizerAPO / AutoEq ParametricEQ.txt profiles. */
+object AutoEqParser {
+    private val preampRe = Regex("""[-+]?\d+(?:\.\d+)?""")
+    private val filterRe = Regex("""Filter\s+\d*\s*:\s*(ON|OFF)\s+(PK|PEQ|LSC|LSQ|LS|HSC|HSQ|HS)\s+Fc\s+([\d.]+)\s*Hz\s+Gain\s+([-+]?[\d.]+)\s*dB(?:\s+Q\s+([\d.]+))?""", RegexOption.IGNORE_CASE)
+
+    fun parse(text: String, fallbackName: String = "AutoEq"): ParametricProfile {
+        var preamp = 0.0
+        val bands = ArrayList<ParametricBand>()
+        for (raw in text.split('\r', '\n')) {
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith('#')) continue
+            if (line.startsWith("Preamp:", ignoreCase = true)) {
+                preampRe.find(line)?.value?.toDoubleOrNull()?.let { preamp = it }
+                continue
+            }
+            val m = filterRe.find(line) ?: continue
+            val enabled = m.groupValues[1].equals("ON", ignoreCase = true)
+            val kind = when (m.groupValues[2].uppercase()) {
+                "LS", "LSC", "LSQ" -> FilterKind.LowShelf
+                "HS", "HSC", "HSQ" -> FilterKind.HighShelf
+                else -> FilterKind.Peaking
+            }
+            val fc = m.groupValues[3].toDoubleOrNull() ?: continue
+            val gain = m.groupValues[4].toDoubleOrNull() ?: continue
+            val q = m.groupValues[5].toDoubleOrNull() ?: 0.707
+            bands.add(ParametricBand(kind, fc, gain, q, enabled))
+        }
+        return ParametricProfile(fallbackName, preamp, bands)
+    }
+}
+
 /** Instant-attack, slow-release peak limiter. Leaves audio below the ceiling untouched. */
 class Limiter(rate: Int, private val channels: Int) {
     private val release = exp(-1.0 / (0.15 * rate)).toFloat()

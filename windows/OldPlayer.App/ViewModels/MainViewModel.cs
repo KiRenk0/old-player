@@ -37,6 +37,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public static readonly IReadOnlyList<SkinInfo> Skins =
     [
         new("wmp11", Tr("WMP 11 黑色玻璃", "WMP 11 black glass")), new("wmp10", Tr("WMP 10 XP 蓝", "WMP 10 XP blue")), new("wmp12", Tr("WMP 12 浅蓝", "WMP 12 pale blue")),
+        new("winamp", Tr("经典绿显", "Classic Green LCD")), new("zune", Tr("极简暗黑", "Minimal Dark")),
         new("iphone", Tr("老 iPhone 音乐", "Old iPhone Music")), new("ipod", Tr("iPod 转盘", "iPod click wheel")),
     ];
 
@@ -67,6 +68,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Player.Engine.Volume = settings.Volume;
         Player.Apply(settings.Engine);
         Player.Engine.SetEqualizer(settings.EqEnabled, settings.EqPreamp, settings.EqGains);
+        Player.Engine.SetParametricEq(settings.ParametricEqEnabled, settings.ParametricEqPreamp, settings.ParametricEqBands);
 
         Player.TrackChanged += t => _ui.BeginInvoke(() => OnTrack(t));
         Player.StateChanged += s => _ui.BeginInvoke(() =>
@@ -782,6 +784,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Settings.Engine = engine;
         Player.Apply(engine);
+    }
+
+    public void ApplyParametricEq(bool enabled, string name, double preamp, List<ParametricBand> bands)
+    {
+        Settings.ParametricEqEnabled = enabled;
+        Settings.ParametricEqName = name;
+        Settings.ParametricEqPreamp = preamp;
+        Settings.ParametricEqBands = bands;
+        Player.Engine.SetParametricEq(enabled, preamp, bands);
+        Settings.Save();
+    }
+
+    public async Task<SyncSummary> SyncWebDavAsync(string url, string user, string password, CancellationToken cancel)
+    {
+        var summary = await WebDavSync.SyncAsync(Library, url, user, password, cancel);
+        Settings.SyncUrl = url;
+        Settings.SyncUser = user;
+        Settings.SyncProtectedPassword = password.Length > 0 ? SourceConfig.Protect(password) : "";
+        Settings.LastSyncAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Settings.Save();
+        Reload();
+        Player.RefreshTracks(_all.ToDictionary(t => t.Id));
+        return summary;
     }
 
     public void SetSpeed(double speed)

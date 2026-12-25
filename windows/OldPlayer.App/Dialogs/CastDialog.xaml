@@ -1,0 +1,30 @@
+<d:DialogWindow x:Class="OldPlayer.App.Dialogs.CastDialog"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs"
+                xmlns:c="clr-namespace:OldPlayer.App.Controls"
+                Title="{c:Tr '投送到设备 (DLNA / Chromecast)', 'Cast to device (DLNA / Chromecast)'}"
+                Width="520" Height="420" MinWidth="440" MinHeight="340">
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" Foreground="{DynamicResource Pane.Dim}" FontSize="11.5" Margin="0,0,0,8" TextWrapping="Wrap"
+                   Text="{c:Tr '仅在你打开并点击搜索时扫描局域网设备；会在本地临时开启随机令牌 HTTP 服务供设备读取当前歌曲。', 'Scans your LAN only when you click Scan. Opens a temporary token-protected local HTTP server so the device can read the current song.'}"/>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Button x:Name="ScanBtn" Style="{StaticResource GlossButton}" Content="{c:Tr '搜索设备', 'Scan'}" Click="OnScan" Margin="0,0,8,0"/>
+            <TextBox x:Name="ManualIp" Width="150" Style="{StaticResource FieldBox}" ToolTip="{c:Tr '手动输入 Chromecast IP', 'Manual Chromecast IP'}" Margin="0,0,6,0"/>
+            <Button Style="{StaticResource GlossButton}" Content="{c:Tr '添加 IP', 'Add IP'}" Click="OnAddIp"/>
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="CastBtn" Style="{StaticResource GlossButton}" Content="{c:Tr '投送当前歌曲', 'Cast current'}" Click="OnCast" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '暂停', 'Pause'}" Click="OnPause" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '继续', 'Resume'}" Click="OnResume" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '停止', 'Stop'}" Click="OnStop"/>
+            </StackPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '关闭', 'Close'}" IsCancel="True" HorizontalAlignment="Right"/>
+        </DockPanel>
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Foreground="{DynamicResource Pane.Dim}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+        <Border BorderBrush="{DynamicResource Pane.Line}" BorderThickness="1" CornerRadius="3">
+            <ListBox x:Name="DeviceList" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}" DisplayMemberPath="Label"/>
+        </Border>
+    </DockPanel>
+</d:DialogWindow>
