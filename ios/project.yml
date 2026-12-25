@@ -17,7 +17,6 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: OldPlayerApp
-    resources:
       - path: ../shared/viz-presets.json
         buildPhase: resources
       - path: ../shared/eq-presets.json
