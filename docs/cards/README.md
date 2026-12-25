@@ -17,6 +17,7 @@
 | 可视化效果、着色器 | [visuals](visuals.md) |
 | Windows 界面 | [ui-windows](ui-windows.md) |
 | Android 界面 | [ui-android](ui-android.md) |
+| iOS 客户端、Metal 可视化、侧载打包 | [ios](ios.md) |
 | 插件接口 | [plugins](plugins.md) |
 | 打包、发布、更新 | [release](release.md) |
 | 遇到奇怪的现象，或改动之前查坑 | [pitfalls](pitfalls.md) |

@@ -97,6 +97,13 @@
 - [ ] Last.fm 用真实账号登录、记录并拉取统计一次
 - [ ] 在真实硬件上验证 ASIO、USB 比特完美、DoP，以及手机上的蓝牙、锁屏和耗电
 
+## iOS 客户端（阶段一核心版）
+
+- [x] 新增原生 Swift/SwiftUI iOS 工程（`ios/`，iOS 17.0+，兼容 iOS 27.4 / iPhone 12 `arm64e`）：`OldPlayerCore` SwiftPM 内核包（SQLite v3、CUE/编码/歌词/DSP/响度/FFT/队列，附带对齐 `shared/testdata/core.json` 的测试）、`AVAudioEngine` 播放（10 段 EQ/变速/无缝/后台锁屏）、4 套纯代码怀旧皮肤（含 Cover Flow 3D 双面翻转）、Metal 可视化（高清/低清与暂停冻结）、中英双语设置与本地统计
+- [x] 新增 GitHub Actions macOS 云端构建工作流（`.github/workflows/ios.yml`），产出无签名 `.ipa` 供 Windows 侧载
+- [ ] 首次推送触发 GitHub Actions macOS 编译与 `swift test` 验证，并在已连接的 iPhone 12（iOS 27.4）上完成侧载安装与真机验证
+- [ ] 后续阶段：WebDAV/Subsonic/SMB、Last.fm、WebDAV 跨设备同步、JavaScriptCore 插件、智能播放列表、备份恢复与听歌年报
+
 ## 不打算做
 
 - 解密音乐平台的加密缓存

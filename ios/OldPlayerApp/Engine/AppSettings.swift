@@ -1,0 +1,130 @@
+import Foundation
+import OldPlayerCore
+
+/// Persisted iOS settings using `UserDefaults`. Online features default to OFF.
+@MainActor
+final class AppSettings: ObservableObject {
+    private let defaults = UserDefaults.standard
+
+    @Published var skin: SkinId {
+        didSet { defaults.set(skin.rawValue, forKey: Keys.skin) }
+    }
+    @Published var isEnglish: Bool {
+        didSet {
+            AppLang.isEnglish = isEnglish
+            defaults.set(isEnglish, forKey: Keys.english)
+        }
+    }
+    @Published var vizPresetId: String {
+        didSet { defaults.set(vizPresetId, forKey: Keys.vizPresetId) }
+    }
+    @Published var vizLowRes: Bool {
+        didSet { defaults.set(vizLowRes, forKey: Keys.vizLowRes) }
+    }
+    @Published var eqEnabled: Bool {
+        didSet { defaults.set(eqEnabled, forKey: Keys.eqEnabled) }
+    }
+    @Published var eqPresetId: String {
+        didSet { defaults.set(eqPresetId, forKey: Keys.eqPresetId) }
+    }
+    @Published var eqPreampDb: Double {
+        didSet { defaults.set(eqPreampDb, forKey: Keys.eqPreampDb) }
+    }
+    @Published var eqGains: [Double] {
+        didSet { defaults.set(eqGains, forKey: Keys.eqGains) }
+    }
+    @Published var replayGainMode: ReplayGainMode {
+        didSet { defaults.set(replayGainMode.rawValue, forKey: Keys.replayGainMode) }
+    }
+    @Published var playbackSpeed: Double {
+        didSet { defaults.set(playbackSpeed, forKey: Keys.playbackSpeed) }
+    }
+    @Published var crossfadeSeconds: Double {
+        didSet { defaults.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds) }
+    }
+    @Published var volume: Float {
+        didSet { defaults.set(volume, forKey: Keys.volume) }
+    }
+    @Published var wheelClicks: Bool {
+        didSet { defaults.set(wheelClicks, forKey: Keys.wheelClicks) }
+    }
+    /// Strictly OFF by default (rule: no automatic network calls without user opt-in).
+    @Published var onlineLyricsEnabled: Bool {
+        didSet { defaults.set(onlineLyricsEnabled, forKey: Keys.onlineLyricsEnabled) }
+    }
+    @Published var sortOrder: SortOrder {
+        didSet { defaults.set(sortOrder.rawValue, forKey: Keys.sortOrder) }
+    }
+    @Published var importedBookmarks: [Data] {
+        didSet { defaults.set(importedBookmarks, forKey: Keys.importedBookmarks) }
+    }
+
+    var lastQueueUris: [String] {
+        get { defaults.stringArray(forKey: Keys.lastQueueUris) ?? [] }
+        set { defaults.set(newValue, forKey: Keys.lastQueueUris) }
+    }
+    var lastQueueIndex: Int {
+        get { defaults.integer(forKey: Keys.lastQueueIndex) }
+        set { defaults.set(newValue, forKey: Keys.lastQueueIndex) }
+    }
+    var lastPositionMs: Int64 {
+        get { Int64(defaults.integer(forKey: Keys.lastPositionMs)) }
+        set { defaults.set(Int(newValue), forKey: Keys.lastPositionMs) }
+    }
+    var shuffle: Bool {
+        get { defaults.bool(forKey: Keys.shuffle) }
+        set { defaults.set(newValue, forKey: Keys.shuffle) }
+    }
+    var repeatMode: RepeatMode {
+        get { RepeatMode(rawValue: defaults.string(forKey: Keys.repeatMode) ?? "") ?? .off }
+        set { defaults.set(newValue.rawValue, forKey: Keys.repeatMode) }
+    }
+
+    private enum Keys {
+        static let skin = "op.skin"
+        static let english = "op.english"
+        static let vizPresetId = "op.vizPresetId"
+        static let vizLowRes = "op.vizLowRes"
+        static let eqEnabled = "op.eqEnabled"
+        static let eqPresetId = "op.eqPresetId"
+        static let eqPreampDb = "op.eqPreampDb"
+        static let eqGains = "op.eqGains"
+        static let replayGainMode = "op.replayGainMode"
+        static let playbackSpeed = "op.playbackSpeed"
+        static let crossfadeSeconds = "op.crossfadeSeconds"
+        static let volume = "op.volume"
+        static let wheelClicks = "op.wheelClicks"
+        static let onlineLyricsEnabled = "op.onlineLyricsEnabled"
+        static let sortOrder = "op.sortOrder"
+        static let importedBookmarks = "op.importedBookmarks"
+        static let lastQueueUris = "op.lastQueueUris"
+        static let lastQueueIndex = "op.lastQueueIndex"
+        static let lastPositionMs = "op.lastPositionMs"
+        static let shuffle = "op.shuffle"
+        static let repeatMode = "op.repeatMode"
+    }
+
+    init() {
+        let english = defaults.object(forKey: Keys.english) as? Bool ?? !(Locale.preferredLanguages.first?.hasPrefix("zh") ?? true)
+        AppLang.isEnglish = english
+        self.isEnglish = english
+        self.skin = SkinId(rawValue: defaults.string(forKey: Keys.skin) ?? "") ?? .iphone
+        self.vizPresetId = defaults.string(forKey: Keys.vizPresetId) ?? "alchemy"
+        self.vizLowRes = defaults.bool(forKey: Keys.vizLowRes)
+        self.eqEnabled = defaults.bool(forKey: Keys.eqEnabled)
+        self.eqPresetId = defaults.string(forKey: Keys.eqPresetId) ?? "flat"
+        self.eqPreampDb = defaults.double(forKey: Keys.eqPreampDb)
+        let savedGains = (defaults.array(forKey: Keys.eqGains) as? [Double]) ?? []
+        self.eqGains = savedGains.count == Equalizer.bands ? savedGains : [Double](repeating: 0.0, count: Equalizer.bands)
+        self.replayGainMode = ReplayGainMode(rawValue: defaults.string(forKey: Keys.replayGainMode) ?? "") ?? .off
+        let speed = defaults.double(forKey: Keys.playbackSpeed)
+        self.playbackSpeed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0
+        self.crossfadeSeconds = min(8.0, max(0.0, defaults.double(forKey: Keys.crossfadeSeconds)))
+        let vol = defaults.object(forKey: Keys.volume) as? Float ?? 0.9
+        self.volume = min(1.0, max(0.0, vol))
+        self.wheelClicks = defaults.object(forKey: Keys.wheelClicks) as? Bool ?? true
+        self.onlineLyricsEnabled = defaults.bool(forKey: Keys.onlineLyricsEnabled)
+        self.sortOrder = SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
+        self.importedBookmarks = (defaults.array(forKey: Keys.importedBookmarks) as? [Data]) ?? []
+    }
+}
