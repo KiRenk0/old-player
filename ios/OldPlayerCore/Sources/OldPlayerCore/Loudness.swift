@@ -71,7 +71,16 @@ public final class LoudnessMeter {
 
     private func blocks() -> [Double] {
         guard steps.count >= 4 else { return [] }
-        return (3..<steps.count).map { (steps[$0] + steps[$0 - 1] + steps[$0 - 2] + steps[$0 - 3]) / 4.0 }
+        var out: [Double] = []
+        out.reserveCapacity(steps.count - 3)
+        for i in 3..<steps.count {
+            let s0 = steps[i]
+            let s1 = steps[i - 1]
+            let s2 = steps[i - 2]
+            let s3 = steps[i - 3]
+            out.append((s0 + s1 + s2 + s3) * 0.25)
+        }
+        return out
     }
 
     private static func lufs(_ energy: Double) -> Double {
