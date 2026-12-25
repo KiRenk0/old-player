@@ -21,12 +21,12 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 - 优化 **可视化效果暂停行为**（Windows & Android）：`PlaybackState.Paused` 时立即冻结当前帧与 `AudioAnalyzer` 状态并停止绘制（切换预设、清晰度或改变尺寸时仍重绘一帧静止画面），恢复播放后无缝继续；`Stopped` 仍保留安静约 4 秒淡出到 `Idle`。
 - 数据库 `library.db` 版本 3（`lyric_offset_ms` + `smart_playlists` 表）。
 - 自动测试：Windows 158 项全部通过（含 `Step2Tests`–`Step5Tests`），`OldPlayer.App` 干净构建 0 警告 0 错误；Android `:core` 51 项通过（1 项跳过 `SmbTest`）、`:app` 11 项全部通过（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与 WMP 9 截图测试），`:app:assembleDebug` 构建通过；`VizShots` 高清与 `--low` 低清对比渲染通过。
-- 新增 **iOS 客户端（阶段一核心版，`ios/`）**：原生 Swift/SwiftUI（iOS 17.0+，目标兼容已连接的 iPhone 12 / iOS 27.4 `arm64e`），含纯 SwiftPM 内核包 `OldPlayerCore`（SQLite v3 与 v1→v2→v3 迁移、歌词/CUE/编码/DSP/响度/FFT/队列，含对齐 `shared/testdata/core.json` 的 XCTest）、`AVAudioEngine` 播放（10 段 EQ、变速、无缝、后台锁屏）、4 套纯代码皮肤（`iphone`/`ipod`/`wmp11`/`wmp9`，含 3D Cover Flow 双面翻转）、Metal 可视化（高清/低清切换与暂停冻结）、中英双语设置与本地统计，并添加 [.github/workflows/ios.yml](.github/workflows/ios.yml) 在 `macos-15` 上自动构建无签名 `.ipa` 供 Windows 侧载（说明见 [docs/cards/ios.md](docs/cards/ios.md)）。
+- 新增 **iOS 客户端（阶段一核心版，`ios/`）**：原生 Swift/SwiftUI（iOS 17.0+，目标兼容已连接的 iPhone 12 / iOS 27.4 `arm64e`），含纯 SwiftPM 内核包 `OldPlayerCore`（SQLite v3 与 v1→v2→v3 迁移、歌词/CUE/编码/DSP/响度/FFT/队列，含对齐 `shared/testdata/core.json` 的 XCTest）、`AVAudioEngine` 播放（10 段 EQ、变速、无缝、后台锁屏）、4 套纯代码皮肤（`iphone`/`ipod`/`wmp11`/`wmp9`，含 3D Cover Flow 双面翻转）、Metal 可视化（高清/低清切换与暂停冻结）、中英双语设置与本地统计，并添加 [.github/workflows/ios.yml](.github/workflows/ios.yml) 在 `macos-latest` 上自动构建无签名 `.ipa` 供 Windows 侧载（说明见 [docs/cards/ios.md](docs/cards/ios.md)）。
 - **没有验证过 / 需人工验证**：iOS 客户端尚未在 macOS/Xcode 上编译及跑 `swift test`（当前开发机为 Windows，需推送后通过 GitHub Actions 验证并在 iPhone 12 上侧载实测）；Last.fm 真实账号登录/记录/统计拉取；ListenBrainz 真实账号；ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件、画中画与 Android Auto 实机；真实 DLNA/Chromecast 投送设备；Windows 资源管理器真实注册“打开方式”后的双击效果。
 
 ## 接下来做什么
 
-1. 经用户确认提交并推送后，在 GitHub Actions 运行 `iOS Build`（`macos-15`），验证 `OldPlayerCore` 单元测试与无签名 `.ipa` 构建，下载并通过爱思助手 / Sideloadly / AltServer / SideStore 侧载到 iPhone 12（iOS 27.4）实测。
+1. 经用户确认提交并推送后，在 GitHub Actions 运行 `iOS Build`（`macos-latest`），验证 `OldPlayerCore` 单元测试与无签名 `.ipa` 构建，下载并通过爱思助手 / Sideloadly / AltServer / SideStore 侧载到 iPhone 12（iOS 27.4）实测。
 2. 在真实硬件、手机和账号上完成路线图剩余验证项（Last.fm、ListenBrainz、ASIO、USB 比特完美/DoP、蓝牙/耗电、DLNA/Chromecast）。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。

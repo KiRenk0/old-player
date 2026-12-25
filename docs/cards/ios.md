@@ -44,7 +44,7 @@ ios/
 
 ## 构建（GitHub Actions macOS）
 
-Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15` Runner 上完成：
+Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-latest` Runner 上完成：
 
 1. `swift test --package-path ios/OldPlayerCore`（运行跨端一致测试）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
