@@ -1,61 +1,5 @@
 import Foundation
 
-public enum LyricStyle: String, CaseIterable, Identifiable, Codable, Sendable {
-    case appleMusic = "apple"
-    case retroKaraoke = "retro"
-    case standard = "standard"
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .appleMusic: return "Apple Music"
-        case .retroKaraoke: return Tr("老式 KTV", "Retro KTV")
-        case .standard: return Tr("标准", "Standard")
-        }
-    }
-
-    public var next: LyricStyle {
-        switch self {
-        case .appleMusic: return .retroKaraoke
-        case .retroKaraoke: return .standard
-        case .standard: return .appleMusic
-        }
-    }
-
-    public static func from(_ raw: String?) -> LyricStyle {
-        switch raw?.lowercased() {
-        case "retro": return .retroKaraoke
-        case "standard": return .standard
-        default: return .appleMusic
-        }
-    }
-}
-
-public enum SelfieFilter: String, CaseIterable, Identifiable, Codable, Sendable {
-    case natural = "natural"
-    case stageNeon = "stage"
-    case retroKtv = "retro"
-    case noir = "noir"
-    case warmConcert = "warm"
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .natural: return Tr("自然", "Natural")
-        case .stageNeon: return Tr("霓虹舞台", "Neon Stage")
-        case .retroKtv: return Tr("复古 KTV", "Retro KTV")
-        case .noir: return Tr("黑白", "Noir")
-        case .warmConcert: return Tr("暖光", "Warm")
-        }
-    }
-
-    public static func from(_ raw: String?) -> SelfieFilter {
-        Self.allCases.first { $0.rawValue == raw?.lowercased() } ?? .natural
-    }
-}
-
 public struct LyricWord: Equatable, Sendable {
     public let startMs: Int
     public let endMs: Int
@@ -84,20 +28,6 @@ public struct KaraokeToken: Equatable, Sendable {
     }
 }
 
-public struct ActiveWordState: Equatable, Sendable {
-    public let tokenIndex: Int
-    public let progress: Double
-    public let charStart: Int
-    public let charLength: Int
-
-    public init(tokenIndex: Int, progress: Double, charStart: Int, charLength: Int) {
-        self.tokenIndex = tokenIndex
-        self.progress = progress
-        self.charStart = charStart
-        self.charLength = charLength
-    }
-}
-
 public struct CountdownState: Equatable, Sendable {
     public let active: Bool
     public let nextLineIndex: Int
@@ -118,13 +48,20 @@ public struct LyricLine: Equatable, Sendable {
     public let text: String
     public let words: [LyricWord]
     public let translation: String?
+    /// Sung by the second voice of a duet, which stands on the right.
+    public let right: Bool
+    private let backing: [LyricLine] // none or one; a struct cannot hold itself
+    /// What the backing singers sing meanwhile.
+    public var background: LyricLine? { backing.first }
 
-    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?) {
+    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil) {
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
         self.words = words
         self.translation = translation
+        self.right = right
+        self.backing = background.map { [$0] } ?? []
     }
 
     public var hasWords: Bool { words.count > 1 }
@@ -212,9 +149,9 @@ public struct LyricLine: Equatable, Sendable {
         var acc = 0.0
         for i in 0..<pieces.count {
             let p = pieces[i]
-            let t0 = startMs + Int((Double(span) * acc / totalWeight).rounded())
+            let t0 = startMs + Int((Double(span) * acc / totalWeight).rounded(.toNearestOrEven))
             acc += weights[i]
-            let t1 = i == pieces.count - 1 ? effEnd : startMs + Int((Double(span) * acc / totalWeight).rounded())
+            let t1 = i == pieces.count - 1 ? effEnd : startMs + Int((Double(span) * acc / totalWeight).rounded(.toNearestOrEven))
             tokens.append(KaraokeToken(startMs: t0, endMs: max(t0 + 1, t1), text: p.2, charStart: p.0, charLength: p.1))
         }
         return tokens
@@ -238,20 +175,6 @@ public struct LyricLine: Equatable, Sendable {
             break
         }
         return min(1.0, max(0.0, done / total))
-    }
-
-    public func activeWordState(ms: Int) -> ActiveWordState? {
-        let tokens = karaokeWords()
-        guard let first = tokens.first, let last = tokens.last, ms >= first.startMs, ms <= last.endMs else { return nil }
-        for i in 0..<tokens.count {
-            let t = tokens[i]
-            if ms < t.startMs { return nil }
-            if ms <= t.endMs || i == tokens.count - 1 {
-                let p = min(1.0, max(0.0, Double(ms - t.startMs) / Double(max(1, t.endMs - t.startMs))))
-                return ActiveWordState(tokenIndex: i, progress: p, charStart: t.charStart, charLength: t.charLength)
-            }
-        }
-        return nil
     }
 
     private static func isCjk(_ c: Character) -> Bool {
@@ -312,6 +235,7 @@ public struct LyricDocument: Equatable, Sendable {
     public let synced: Bool
 
     public static let empty = LyricDocument(lines: [], synced: false)
+    private static let leastRestMs = 4000
 
     public init(lines: [LyricLine], synced: Bool) {
         self.lines = lines
@@ -335,10 +259,10 @@ public struct LyricDocument: Equatable, Sendable {
         return found
     }
 
-    /// Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`).
+    /// The rest before the first line or between two lines, shown as three dots.
     public func countdownState(ms: Int) -> CountdownState {
         guard synced, !lines.isEmpty else { return CountdownState(active: false, nextLineIndex: -1, remainingMs: 0, progress: 0) }
-        if ms < lines[0].startMs && lines[0].startMs >= 2400 {
+        if ms < lines[0].startMs && lines[0].startMs >= Self.leastRestMs {
             let gap = Double(max(1, lines[0].startMs))
             return CountdownState(active: true, nextLineIndex: 0, remainingMs: lines[0].startMs - ms, progress: min(1.0, max(0.0, Double(ms) / gap)))
         }
@@ -346,7 +270,7 @@ public struct LyricDocument: Equatable, Sendable {
         if cur >= 0 && cur + 1 < lines.count {
             let next = lines[cur + 1]
             let curEnd = lines[cur].effectiveEndMs
-            if ms > curEnd && ms < next.startMs && next.startMs - curEnd >= 2400 {
+            if ms > curEnd && ms < next.startMs && next.startMs - curEnd >= Self.leastRestMs {
                 let gap = Double(max(1, next.startMs - curEnd))
                 return CountdownState(active: true, nextLineIndex: cur + 1, remainingMs: next.startMs - ms, progress: min(1.0, max(0.0, Double(ms - curEnd) / gap)))
             }
@@ -362,6 +286,8 @@ public enum LyricParser {
     private static let offsetRegex = try! NSRegularExpression(pattern: #"^\s*\[offset:\s*([+-]?\d+)\s*\]"#, options: [.caseInsensitive, .anchorsMatchLines])
     private static let metaRegex = try! NSRegularExpression(pattern: #"^\s*\[[a-zA-Z#]+:.*\]\s*$"#)
     private static let srtRegex = try! NSRegularExpression(pattern: #"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})"#)
+    private static let singerRegex = try! NSRegularExpression(pattern: #"^\s*v([12]):\s*"#, options: [.caseInsensitive])
+    private static let backingRegex = try! NSRegularExpression(pattern: #"^\s*\[bg:\s*(.*)\]\s*$"#, options: [.caseInsensitive])
     private static let markupRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
 
     private final class Draft {
@@ -370,6 +296,8 @@ public enum LyricParser {
         var text: String
         var words: [LyricWord]
         var translation: String?
+        var right = false
+        var background: Draft?
 
         init(start: Int, end: Int? = nil, text: String = "", words: [LyricWord] = [], translation: String? = nil) {
             self.start = start
@@ -430,6 +358,11 @@ public enum LyricParser {
             }
             let nsLine = line as NSString
             let range = NSRange(location: 0, length: nsLine.length)
+            if let m = backingRegex.firstMatch(in: line, range: range) {
+                let inner = nsLine.substring(with: m.range(at: 1))
+                for d in previous { d.background = backingLine(inner, shift: d.start - (previous.last?.start ?? 0)) }
+                continue
+            }
             let stamps = stampRegex.matches(in: line, range: range)
             if stamps.isEmpty {
                 if metaRegex.firstMatch(in: line, range: range) == nil {
@@ -451,10 +384,20 @@ public enum LyricParser {
                 next += 1
             }
 
+            // "v1:" and "v2:" name the singers of a duet.
+            var right = false
+            let rest = nsLine.substring(from: cursor)
+            if let m = singerRegex.firstMatch(in: rest, range: fullRange(rest)) {
+                right = (rest as NSString).substring(with: m.range(at: 1)) == "2"
+                cursor += m.range.length
+                if next < stamps.count && stamps[next].range.location < cursor { cursor = stamps[next].range.location }
+            }
+
             let lastLead = lead.last ?? 0
             var newPrev: [Draft] = []
             for start in lead {
                 let d = Draft(start: start)
+                d.right = right
                 let shift = start - lastLead
                 var at = cursor
                 var currentTime = start
@@ -484,6 +427,38 @@ public enum LyricParser {
         return finish(drafts, shift: -offset)
     }
 
+    /// [bg:<00:12.00>ooh <00:12.50>yeah<00:13.00>]
+    private static func backingLine(_ line: String, shift: Int) -> Draft? {
+        let ns = line as NSString
+        let stamps = stampRegex.matches(in: line, range: fullRange(line))
+        guard let first = stamps.first, first.range.location == 0 else { return nil }
+        let d = Draft(start: time(ns: ns, match: first) + shift)
+        for (i, s) in stamps.enumerated() {
+            let at = s.range.location + s.range.length
+            let following = i + 1 < stamps.count ? stamps[i + 1] : nil
+            let piece = ns.substring(with: NSRange(location: at, length: (following?.range.location ?? ns.length) - at))
+            if !piece.isEmpty {
+                d.words.append(LyricWord(startMs: time(ns: ns, match: s) + shift, endMs: following.map { time(ns: ns, match: $0) + shift } ?? -1, text: piece))
+            } else if following == nil {
+                d.end = time(ns: ns, match: s) + shift
+            }
+        }
+        return unwrap(d) ? d : nil
+    }
+
+    /// Backing vocals are written in brackets, which the smaller letters replace. False when nothing is left.
+    private static func unwrap(_ d: Draft) -> Bool {
+        guard let first = d.words.first else { return false }
+        d.words[0] = LyricWord(startMs: first.startMs, endMs: first.endMs, text: String(first.text.drop { $0 == "(" || $0 == "（" }))
+        let last = d.words[d.words.count - 1]
+        var end = last.text[...]
+        while let c = end.last, c.isWhitespace { end.removeLast() }
+        while let c = end.last, c == ")" || c == "）" { end.removeLast() }
+        d.words[d.words.count - 1] = LyricWord(startMs: last.startMs, endMs: last.endMs, text: String(end))
+        d.text = d.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        return !d.text.isEmpty
+    }
+
     private static func finish(_ drafts: [Draft], shift: Int) -> LyricDocument {
         // Stable sort so file order survives for identical timestamps (second line becomes translation).
         let indexed = drafts.enumerated().sorted { a, b in
@@ -508,27 +483,24 @@ public enum LyricParser {
         for (i, d) in merged.enumerated() {
             let end = d.end ?? (i + 1 < merged.count ? merged[i + 1].start : d.start + lastLineMs)
             if d.text.isEmpty { continue }
-            let words: [LyricWord]
-            if d.words.count > 1 || d.end != nil {
-                words = d.words.map { w in
-                    LyricWord(
-                        startMs: max(0, w.startMs + shift),
-                        endMs: max(0, (w.endMs < 0 ? end : w.endMs) + shift),
-                        text: w.text
-                    )
-                }
-            } else {
-                words = []
-            }
-            lines.append(LyricLine(
-                startMs: max(0, d.start + shift),
-                endMs: max(0, end + shift),
-                text: d.text,
-                words: words,
-                translation: d.translation
-            ))
+            lines.append(line(d, end: end, shift: shift))
         }
         return LyricDocument(lines: lines, synced: !lines.isEmpty)
+    }
+
+    private static func line(_ d: Draft, end: Int, shift: Int) -> LyricLine {
+        let words = d.words.count > 1 || d.end != nil
+            ? d.words.map { LyricWord(startMs: max(0, $0.startMs + shift), endMs: max(0, ($0.endMs < 0 ? end : $0.endMs) + shift), text: $0.text) }
+            : []
+        return LyricLine(
+            startMs: max(0, d.start + shift),
+            endMs: max(0, end + shift),
+            text: d.text,
+            words: words,
+            translation: d.translation,
+            right: d.right,
+            background: d.background.map { line($0, end: $0.end ?? max($0.start, end), shift: shift) }
+        )
     }
 
     private static func parseSrt(_ text: String) -> LyricDocument {
@@ -567,95 +539,41 @@ public enum LyricParser {
         return finish(drafts, shift: 0)
     }
 
-    private final class TtmlDelegate: NSObject, XMLParserDelegate {
-        var drafts: [Draft] = []
-        private var currentDraft: Draft?
-        private var currentPBegin: Int?
-        private var currentPEnd: Int?
-        private var spanDepth = 0
-        private var activeSpanRole: String?
-        private var activeSpanBegin: Int?
-        private var activeSpanEnd: Int?
-        private var activeSpanText = ""
+    /// An element of a TTML file with what is in it, in order.
+    private final class Node {
+        enum Part { case text(String), element(Node) }
+        let name: String
+        let attributes: [String: String] // by local name
+        var parts: [Part] = []
 
-        private func localName(_ name: String) -> String {
-            if let colon = name.lastIndex(of: ":") {
-                return String(name[name.index(after: colon)...])
-            }
-            return name
+        init(name: String, attributes: [String: String]) {
+            self.name = name
+            self.attributes = attributes
         }
 
-        private func attr(_ dict: [String: String], _ local: String) -> String? {
-            for (k, v) in dict {
-                if localName(k) == local { return v }
-            }
-            return nil
-        }
+        var elements: [Node] { parts.compactMap { if case .element(let e) = $0 { return e } else { return nil } } }
+        var text: String { parts.map { part in switch part { case .text(let s): return s; case .element(let e): return e.text } }.joined() }
+        func all(_ wanted: String) -> [Node] { elements.flatMap { ($0.name == wanted ? [$0] : []) + $0.all(wanted) } }
+    }
+
+    private final class TreeBuilder: NSObject, XMLParserDelegate {
+        let root = Node(name: "", attributes: [:])
+        private lazy var open = [root]
+
+        private func local(_ name: String) -> String { name.split(separator: ":").last.map(String.init) ?? name }
 
         func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-            let name = localName(elementName)
-            if name == "p" {
-                currentDraft = Draft(start: 0)
-                currentPBegin = clock(attr(attributeDict, "begin"))
-                currentPEnd = clock(attr(attributeDict, "end"))
-                spanDepth = 0
-            } else if currentDraft != nil {
-                spanDepth += 1
-                if spanDepth == 1 {
-                    activeSpanRole = attr(attributeDict, "role")
-                    activeSpanBegin = clock(attr(attributeDict, "begin"))
-                    activeSpanEnd = clock(attr(attributeDict, "end"))
-                    activeSpanText = ""
-                }
-            }
+            let node = Node(name: local(elementName), attributes: Dictionary(attributeDict.map { (local($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }))
+            open[open.count - 1].parts.append(.element(node))
+            open.append(node)
         }
 
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) { open.removeLast() }
+
+        // One text may come in several pieces.
         func parser(_ parser: XMLParser, foundCharacters string: String) {
-            guard let d = currentDraft else { return }
-            if spanDepth > 0 {
-                activeSpanText.append(string)
-            } else {
-                // Spaces between spans separate words; indentation does not.
-                if !d.words.isEmpty && !string.isEmpty && !string.contains("\n") {
-                    let idx = d.words.count - 1
-                    let w = d.words[idx]
-                    d.words[idx] = LyricWord(startMs: w.startMs, endMs: w.endMs, text: w.text + string)
-                } else if !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    d.text += string.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-            }
-        }
-
-        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-            let name = localName(elementName)
-            if name == "p", let d = currentDraft {
-                if let start = currentPBegin ?? d.words.first?.startMs {
-                    d.start = start
-                    d.end = currentPEnd ?? d.words.last?.endMs
-                    if !d.words.isEmpty {
-                        d.text = d.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
-                    drafts.append(d)
-                }
-                currentDraft = nil
-                currentPBegin = nil
-                currentPEnd = nil
-                spanDepth = 0
-            } else if currentDraft != nil && spanDepth > 0 {
-                if spanDepth == 1 {
-                    if activeSpanRole == "x-translation" {
-                        currentDraft?.translation = activeSpanText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    } else if activeSpanRole != "x-roman" && activeSpanRole != "x-bg",
-                              let b = activeSpanBegin, let e = activeSpanEnd {
-                        currentDraft?.words.append(LyricWord(startMs: b, endMs: e, text: activeSpanText))
-                    }
-                    activeSpanRole = nil
-                    activeSpanBegin = nil
-                    activeSpanEnd = nil
-                    activeSpanText = ""
-                }
-                spanDepth -= 1
-            }
+            let node = open[open.count - 1]
+            if case .text(let before)? = node.parts.last { node.parts[node.parts.count - 1] = .text(before + string) } else { node.parts.append(.text(string)) }
         }
     }
 
@@ -664,10 +582,59 @@ public enum LyricParser {
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
         parser.shouldResolveExternalEntities = false
-        let delegate = TtmlDelegate()
-        parser.delegate = delegate
+        let tree = TreeBuilder()
+        parser.delegate = tree
         guard parser.parse() else { return .empty }
-        return finish(delegate.drafts, shift: 0)
+
+        // The first person to sing stands on the left, everyone else on the right; a group sings from the left.
+        let agents = Dictionary(tree.root.all("agent").map { ($0.attributes["id"] ?? "", $0.attributes["type"] ?? "") }, uniquingKeysWith: { a, _ in a })
+        var first: String?
+        var drafts: [Draft] = []
+        for p in tree.root.all("p") {
+            let d = spans(p)
+            for span in p.elements where span.attributes["role"] == "x-bg" {
+                let b = spans(span)
+                guard let begins = b.words.first?.startMs, let ends = b.words.last?.endMs else { continue }
+                b.start = clock(span.attributes["begin"]) ?? begins
+                b.end = clock(span.attributes["end"]) ?? ends
+                if unwrap(b) { d.background = b }
+            }
+            guard let start = clock(p.attributes["begin"]) ?? d.words.first?.startMs else { continue }
+            d.start = start
+            d.end = clock(p.attributes["end"]) ?? d.words.last?.endMs
+            if !d.words.isEmpty { d.text = d.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines) }
+            if let agent = p.attributes["agent"], agents[agent] != "group", agents[agent] != "other" {
+                if first == nil { first = agent }
+                d.right = agent != first
+            }
+            drafts.append(d)
+        }
+        return finish(drafts, shift: 0)
+    }
+
+    /// The timed words right inside `p`, with its translation.
+    private static func spans(_ p: Node) -> Draft {
+        let d = Draft(start: 0)
+        for part in p.parts {
+            switch part {
+            case .text(let gap):
+                // Spaces between spans separate words; indentation does not.
+                let bare = gap.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let w = d.words.last, !gap.isEmpty, !gap.contains("\n") {
+                    d.words[d.words.count - 1] = LyricWord(startMs: w.startMs, endMs: w.endMs, text: w.text + gap)
+                } else if !bare.isEmpty {
+                    d.text += bare
+                }
+            case .element(let span):
+                let role = span.attributes["role"]
+                if role == "x-translation" {
+                    d.translation = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if role != "x-roman", role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {
+                    d.words.append(LyricWord(startMs: b, endMs: e, text: span.text))
+                }
+            }
+        }
+        return d
     }
 
     /// TTML clock: "12.5", "12.5s", "1:02.5" or "1:02:03.5".

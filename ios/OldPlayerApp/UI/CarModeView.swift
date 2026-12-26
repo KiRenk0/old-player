@@ -390,7 +390,7 @@ struct CarModeView: View {
                 }
                 .padding(16)
                 Divider().background(Color.white.opacity(0.08))
-                LyricsScrollView(primaryColor: textPrimary, secondaryColor: textDim.opacity(0.6), fontSize: 21)
+                LyricsView(color: textPrimary, fontSize: 28, tools: false)
 
             case .queue:
                 paneHeader(title: Tr("播放队列 (\(store.queueItems.count))", "Queue (\(store.queueItems.count))"))

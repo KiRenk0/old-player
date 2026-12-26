@@ -351,7 +351,7 @@ struct IpodSkin: View {
                 backCardCompact: true
             )
         case .lyrics:
-            LyricsScrollView(primaryColor: .white, secondaryColor: .white.opacity(0.55), fontSize: 15)
+            LyricsView(fontSize: 18, tools: false)
                 .background(Color.black)
         case .viz:
             VizStageView()
@@ -999,6 +999,14 @@ struct IpodSkin: View {
                     WheelHaptics.shared.fireTick(intensity: next)
                 }
             },
+            PodItem(title: Tr("唱歌", "Sing"), value: { store.singEnabled ? Tr("开", "On") : Tr("关", "Off") }) {
+                store.setSing(enabled: !store.singEnabled)
+            },
+            PodItem(title: Tr("人声音量", "Vocals"), value: { "\(Int((store.settings.singVocalLevel * 100).rounded()))%" }) {
+                let level = store.settings.singVocalLevel
+                store.setSing(enabled: store.singEnabled, vocalLevel: level > 0.95 ? 0 : ((level * 5).rounded() + 1) / 5)
+            },
+            PodItem(title: "Selfie Sing") { store.showSelfieSing = true },
             PodItem(title: Tr("播放速度", "Playback Speed"), value: { String(format: "%.2gx", store.settings.playbackSpeed) }) {
                 let speeds: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
                 let cur = store.settings.playbackSpeed

@@ -137,10 +137,47 @@ final class AudioEngineController {
         observeNotifications()
     }
 
+    /// The microphone is wanted beside the music.
+    var recordsVoice = false {
+        didSet {
+            guard recordsVoice != oldValue else { return }
+            configureAudioSession()
+            if state == .playing, !isUsingSystemMusicPlayer { ensureEngineRunning() }
+        }
+    }
+
+    var hasHeadphones: Bool {
+        let own: Set<AVAudioSession.Port> = [.builtInSpeaker, .builtInReceiver, .airPlay, .HDMI]
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains { !own.contains($0.portType) }
+    }
+
+    /// Of what `listen` hands out.
+    var sampleRate: Int { stream.rate }
+
+    /// Hands out the song as it is heard, in stereo, with the time its last sample sounds. On a thread of its own.
+    func listen(_ heard: @escaping ([Float], TimeInterval) -> Void) {
+        updatePositionFromNode()
+        ensureEngineRunning()
+        Self.tap(parametricEqNode, latency: outputLatency, heard)
+    }
+
+    func stopListening() { parametricEqNode.removeTap(onBus: 0) }
+
+    private nonisolated static func tap(_ node: AVAudioNode, latency: Double, _ heard: @escaping ([Float], TimeInterval) -> Void) {
+        node.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, time in
+            guard let data = buffer.floatChannelData, time.isHostTimeValid else { return }
+            let frames = Int(buffer.frameLength), right = buffer.format.channelCount > 1 ? 1 : 0
+            var stereo = [Float](repeating: 0, count: frames * 2)
+            for i in 0..<frames { (stereo[2 * i], stereo[2 * i + 1]) = (data[0][i], data[right][i]) }
+            heard(stereo, AVAudioTime.seconds(forHostTime: time.hostTime) + Double(frames) / buffer.format.sampleRate + latency)
+        }
+    }
+
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default, options: [])
+            if recordsVoice { try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay]) }
+            else { try session.setCategory(.playback, mode: .default, options: []) }
             try session.setActive(true)
         } catch {
             // Non-fatal in simulator/headless checks.

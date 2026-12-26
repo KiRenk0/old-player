@@ -97,7 +97,9 @@ final class PlayerStore: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = .off
 
     @Published var lyrics: LyricDocument = .empty
-    @Published var singEnabled: Bool = false
+    @Published private(set) var singEnabled = false
+    /// Singing is on, but the first seconds are not separated yet.
+    @Published private(set) var singPreparing = false
     @Published var showSelfieSing: Bool = false
     private(set) var lastPositionTimestamp: Date = Date()
     @Published var searchQuery: String = ""
@@ -213,6 +215,7 @@ final class PlayerStore: ObservableObject {
     }
 
     private func wireAudioCallbacks() {
+        audio.onSingState = { [weak self] state in self?.singChanged(state) }
         audio.onStateChange = { [weak self] st in
             guard let self else { return }
             self.playbackState = st
@@ -729,14 +732,34 @@ final class PlayerStore: ObservableObject {
     }
 
     func setSing(enabled: Bool, vocalLevel: Float? = nil) {
-        let level = min(1.0, max(0.0, vocalLevel ?? settings.singVocalLevel))
-        let turnedOn = !singEnabled && enabled
-        singEnabled = enabled
-        settings.singVocalLevel = level
-        audio.applySing(enabled: enabled, vocalLevel: level)
-        if turnedOn {
-            toast(Tr("唱歌模式已开启（人声 \(Int((level * 100).rounded()))%）", "Sing mode on (vocals \(Int((level * 100).rounded()))%)"))
+        if enabled, !audio.canSing {
+            singEnabled = false
+            toast(Tr("受保护的 Apple Music 歌曲由系统播放，无法分离人声", "Protected Apple Music songs are played by the system, so their vocals cannot be separated"))
+            return
         }
+        settings.singVocalLevel = min(1.0, max(0.0, vocalLevel ?? settings.singVocalLevel))
+        if singEnabled != enabled { singEnabled = enabled }
+        if !enabled { singPreparing = false }
+        audio.applySing(enabled: enabled, vocalLevel: settings.singVocalLevel)
+    }
+
+    private func singChanged(_ state: SingState) {
+        singPreparing = state == .preparing
+        guard state == .tooSlow || state == .failed else { return }
+        singEnabled = false
+        toast(state == .tooSlow
+            ? Tr("这台设备来不及实时分离人声，已关闭唱歌", "This device is too slow to separate the vocals while playing. Sing is off.")
+            : Tr("无法分离人声：缺少模型文件或内存不足", "Cannot separate the vocals: the model file is missing or there is too little memory."))
+    }
+
+    /// For the lyrics of a recording.
+    func takeScene() -> TakeRecorder.Scene {
+        TakeRecorder.Scene(
+            lyrics: lyrics,
+            ms: Double(interpolatedPositionMs(at: Date())) + Double(currentTrack?.lyricOffsetMs ?? 0),
+            speed: playbackState == .playing ? settings.playbackSpeed : 0,
+            singing: singEnabled
+        )
     }
 
     func interpolatedPositionMs(at date: Date) -> Int64 {
@@ -988,8 +1011,7 @@ final class PlayerStore: ObservableObject {
             repeatMode: settings.repeatMode.rawValue,
             wheelClicks: settings.wheelClicks,
             vizLowRes: settings.vizLowRes,
-            wheelHapticIntensity: settings.wheelHapticIntensity,
-            lyricStyle: settings.lyricStyle.rawValue
+            wheelHapticIntensity: settings.wheelHapticIntensity
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1016,7 +1038,6 @@ final class PlayerStore: ObservableObject {
             if let wc = s.wheelClicks { settings.wheelClicks = wc }
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
-            if let ls = s.lyricStyle { settings.lyricStyle = LyricStyle.from(ls) }
             updateEq()
             reloadFromDb()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))

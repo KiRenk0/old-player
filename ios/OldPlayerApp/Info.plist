@@ -70,7 +70,11 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Old Player accesses your Apple Music and Media Library to sync and play music stored on your iPhone.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Old Player uses your front camera for Selfie Sing karaoke mode with live lyrics.</string>
+	<string>Selfie Sing shows you with the lyrics while you sing. Clips stay on your device until you share them.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Selfie Sing records your voice into the clips you make. They stay on your device until you share them.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Lets you save Selfie Sing clips to your photo library from the share sheet.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

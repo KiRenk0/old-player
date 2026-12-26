@@ -600,7 +600,7 @@ struct IphoneSkin: View {
                     }
                     .background(RadialGradient(colors: [Color.white.opacity(0.16), Color.black.opacity(0.8)], center: .center, startRadius: 10, endRadius: 280))
                 case .lyrics:
-                    LyricsScrollView(primaryColor: .white, secondaryColor: .white.opacity(0.45), fontSize: 19)
+                    LyricsView()
                 case .viz:
                     VizStageView()
                 case .queue:

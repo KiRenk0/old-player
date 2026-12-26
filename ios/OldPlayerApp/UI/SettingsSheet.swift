@@ -352,19 +352,23 @@ struct SettingsSheet: View {
 
                 // Lyrics (Opt-in Online)
                 Section(Tr("歌词与唱歌", "Lyrics & Sing")) {
-                    Picker(Tr("卡拉OK歌词样式", "Karaoke Lyric Style"), selection: Binding(
-                        get: { store.settings.lyricStyle },
-                        set: { store.settings.lyricStyle = $0 }
-                    )) {
-                        ForEach(LyricStyle.allCases) { st in
-                            Text(st.title).tag(st)
-                        }
+                    Toggle(Tr("唱歌：实时分离人声", "Sing: separate the vocals while playing"), isOn: Binding(
+                        get: { store.singEnabled },
+                        set: { store.setSing(enabled: $0) }
+                    ))
+                    HStack {
+                        Text(Tr("人声音量", "Volume of the vocals"))
+                        Slider(value: Binding(
+                            get: { Double(store.settings.singVocalLevel) },
+                            set: { store.setSing(enabled: store.singEnabled, vocalLevel: Float($0)) }
+                        ), in: 0...1)
+                        Text("\(Int((store.settings.singVocalLevel * 100).rounded()))%").monospacedDigit().foregroundColor(.secondary)
                     }
                     Button {
                         dismiss()
                         store.showSelfieSing = true
                     } label: {
-                        Label(Tr("打开 Selfie Sing（唱歌模式）", "Open Selfie Sing (Karaoke Stage)"), systemImage: "music.mic")
+                        Label(Tr("Selfie Sing：对着镜头唱，录成短片", "Selfie Sing: sing to the camera and record a clip"), systemImage: "camera")
                     }
                     Toggle(Tr("启用在线歌词查找（LRCLIB）", "Online Lyrics Lookup (LRCLIB)"), isOn: Binding(
                         get: { store.settings.onlineLyricsEnabled },

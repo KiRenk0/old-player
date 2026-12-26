@@ -315,12 +315,8 @@ final class Phase3Tests: XCTestCase {
         XCTAssertEqual(cd.nextLineIndex, 0)
         XCTAssertEqual(cd.remainingMs, 3800)
 
-        // BackupSettings round-trip
-        let dbUrl = tempUrl("db")
-        defer { try? FileManager.default.removeItem(at: dbUrl) }
-        let db = try LibraryDb(path: dbUrl.path)
-        let json = try Backup.exportJson(db: db, settings: BackupSettings(lyricStyle: LyricStyle.retroKaraoke.rawValue))
-        let parsed = try Backup.parse(json)
-        XCTAssertEqual(parsed.settings.lyricStyle, LyricStyle.retroKaraoke.rawValue)
+        // A backup that still names a lyric style can be read.
+        let parsed = try Backup.parse(#"{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricStyle":"retro","shuffle":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}"#)
+        XCTAssertEqual(parsed.settings.shuffle, true)
     }
 }

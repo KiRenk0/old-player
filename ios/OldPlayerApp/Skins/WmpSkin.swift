@@ -476,7 +476,7 @@ struct WmpSkin: View {
             .background(p.paneBack)
 
         case .lyrics:
-            LyricsScrollView(primaryColor: p.lcdHighlight, secondaryColor: .white.opacity(0.45), fontSize: 18)
+            LyricsView(fontSize: 26)
                 .background(style == .nine ? Color(hex: 0x121F36) : Color.black)
 
         case .viz:

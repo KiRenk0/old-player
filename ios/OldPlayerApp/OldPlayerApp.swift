@@ -10,6 +10,7 @@ struct OldPlayerApp: App {
         WindowGroup {
             RootSkinHost(store: store, settings: store.settings)
                 .environmentObject(store)
+                .task { await SelfieTest.begin(store) }
         }
     }
 }
