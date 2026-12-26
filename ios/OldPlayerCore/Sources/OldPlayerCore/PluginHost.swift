@@ -189,13 +189,14 @@ public protocol PluginRuntimeHost: AnyObject {
 /// Mirrors Windows `Jint` and Android `QuickJS` plugin hosts with host-whitelist & library-permission checks.
 public final class PluginSandbox {
     public let manifest: PluginManifest
-    public let description: PluginDescription
+    public private(set) var description: PluginDescription
     private let context: JSContext
     private let host: PluginRuntimeHost
     private let lock = NSRecursiveLock()
 
     public init(manifest: PluginManifest, apiScript: String, mainScript: String, host: PluginRuntimeHost) throws {
         self.manifest = manifest
+        self.description = PluginDescription(lyrics: false, covers: false, events: [], commands: [], timers: [])
         self.host = host
         guard let ctx = JSContext() else {
             throw NSError(domain: "PluginSandbox", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create JSContext"])

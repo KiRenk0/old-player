@@ -322,18 +322,22 @@ public final class LastFmScrobbler: @unchecked Sendable {
                 }
                 guard sent > 0 else { break }
                 submitted += sent
-                lock.lock()
-                var items = loadLocked()
-                let dropCount = min(sent, items.count)
-                items.removeFirst(dropCount)
-                saveLocked(items)
-                lock.unlock()
+                dropFirst(sent)
             } catch {
                 ErrorLog.shared.record("LastFm", "Flush failed: \(error.localizedDescription)")
                 return LastFmFlushResult(submitted: submitted, remaining: pendingCount, error: error.localizedDescription)
             }
         }
         return LastFmFlushResult(submitted: submitted, remaining: pendingCount, error: nil)
+    }
+
+    private func dropFirst(_ count: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        var items = loadLocked()
+        let dropCount = min(count, items.count)
+        items.removeFirst(dropCount)
+        saveLocked(items)
     }
 
     private func loadLocked() -> [LastFmScrobble] {
