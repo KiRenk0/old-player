@@ -458,6 +458,13 @@ struct SettingsSheet: View {
                         Spacer()
                         Text("v\(curVer)").foregroundColor(.secondary)
                     }
+                    Toggle(Tr("启动时自动检查更新", "Auto-Check for Updates on Launch"), isOn: Binding(
+                        get: { store.settings.autoCheckUpdates },
+                        set: { store.settings.autoCheckUpdates = $0 }
+                    ))
+                    Text(Tr("默认关闭。开启后，每次启动时仅向 api.github.com 查询最新版本号，不发送个人或曲库信息。", "Off by default. When enabled, queries api.github.com on launch for the latest version number; no personal or library data is sent."))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                     Button {
                         Task { await store.checkForUpdates() }
                     } label: {

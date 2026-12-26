@@ -78,6 +78,9 @@ class Settings(context: Context) {
     var floatingSize by number(22)
     var floatingY by number(-1)
     var wheelClicks by flag(true)
+    /** Off by default: queries api.github.com on launch for the latest version number. */
+    var autoCheckUpdates by flag(false)
+    var ignoredUpdateVersion by text("")
     var cacheLimitMb by number(1024)
     var shuffle by flag(false)
     var repeat by text(RepeatMode.Off.name)

@@ -28,6 +28,7 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
   - **修复切换皮肤不立即响应**：`PlayerStore` 同步转发 `settings.objectWillChange` 与 `pluginManager.objectWillChange`；`OldPlayerApp` 抽离 `RootSkinHost` 同时观察 `store`/`settings`，`skinView` 绑定 `.id("\(settings.skin.rawValue)-\(settings.isEnglish)")`（仅作用于皮肤视图，不影响外部弹窗）。
   - **重做 Cover Flow 3D 连续动效**：`CoverFlowView` 新增 `CoverFlowPhysics`（弱引用 `DisplayLinkProxy` 驱动 60–120 Hz `CADisplayLink`）与统一连续槽位（消除 `center`/`side` 拆分重建、C¹ 连续水平间距、Smoothstep `0° ↔ ∓68°` 旋转、一致变换顺序、浮点 `zIndex`、边缘渐隐、橡皮筋回弹与临界阻尼弹簧）；`TrackArtworkView` 新增 `resolvedImage` 消除缓存封面首帧闪烁；`IpodSkin` 移除转盘外层多余 `withAnimation`。
   - **新增可调节转盘震动强度**：`AppSettings.wheelHapticIntensity`（`0.0...1.0`，默认 `0.65`）与 `BackupSettings` 可选字段同步；`IpodSkin` 新增 `WheelHaptics`（`.light`/`.rigid`/`.medium` 连续强度映射）并在内置设置菜单提供 25/50/75/100% 档位切换，`SettingsSheet` 提供 5%–100% 实时预览滑块；`Phase2Tests` 新增备份往返断言。
+  - **三端新增自动检查更新并弹窗提示（默认关闭）**：Windows / Android / iOS 设置页新增“启动时自动检查更新”开关（遵循默认不联网规则，开启后启动延迟查询 `api.github.com` 最新版本且不发送个人/曲库信息）；发现新版本时弹窗提供下载/更新、查看更新内容、忽略此版本与稍后提醒。
 - **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么

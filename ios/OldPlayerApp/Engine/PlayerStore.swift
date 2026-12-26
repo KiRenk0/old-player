@@ -114,6 +114,7 @@ final class PlayerStore: ObservableObject {
     @Published var isDiscoveringCast: Bool = false
     @Published var catalogEntries: [PluginCatalogEntry] = []
     @Published var latestRelease: ReleaseInfo? = nil
+    @Published var promptedUpdateRelease: ReleaseInfo? = nil
     @Published var updateStatusMessage: String? = nil
     @Published var isMeasuringLoudness: Bool = false
     @Published var infoTrack: Track? = nil
@@ -174,6 +175,12 @@ final class PlayerStore: ObservableObject {
         if settings.mediaLibrarySyncEnabled && MediaLibrarySync.authorizationStatus() == .authorized {
             startMediaLibraryObserver()
             Task { await syncMediaLibrary() }
+        }
+        if settings.autoCheckUpdates {
+            Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                await checkForUpdates(automatic: true)
+            }
         }
     }
 
@@ -637,6 +644,12 @@ final class PlayerStore: ObservableObject {
         if settings.mediaLibrarySyncEnabled && MediaLibrarySync.authorizationStatus() == .authorized {
             startMediaLibraryObserver()
             Task { await syncMediaLibrary() }
+        }
+        if settings.autoCheckUpdates {
+            Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                await checkForUpdates(automatic: true)
+            }
         }
     }
 
@@ -1336,21 +1349,33 @@ final class PlayerStore: ObservableObject {
         }
     }
 
-    func checkForUpdates() async {
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9"
-        updateStatusMessage = Tr("正在检查更新…", "Checking for updates…")
+    func checkForUpdates(automatic: Bool = false) async {
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
+        if !automatic {
+            updateStatusMessage = Tr("正在检查更新…", "Checking for updates…")
+        }
         do {
             let rel = try await Updates.find(ending: "-ios-arm64-unsigned.ipa")
             if Updates.isNewer(rel.version, than: current) {
                 latestRelease = rel
                 updateStatusMessage = Tr("发现新版本 \(rel.version)（当前 \(current)）", "New version \(rel.version) available (current \(current))")
-            } else {
+                if automatic && rel.version != settings.ignoredUpdateVersion {
+                    promptedUpdateRelease = rel
+                }
+            } else if !automatic {
                 latestRelease = nil
                 updateStatusMessage = Tr("已是最新版本 (\(current))", "Up to date (\(current))")
             }
         } catch {
-            updateStatusMessage = error.localizedDescription
+            if !automatic {
+                updateStatusMessage = error.localizedDescription
+            }
         }
+    }
+
+    func ignoreUpdate(version: String) {
+        settings.ignoredUpdateVersion = version
+        promptedUpdateRelease = nil
     }
 
     func toast(_ message: String) {

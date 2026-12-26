@@ -1,12 +1,16 @@
-using System.Threading.Channels;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
+using System.Net.Http;
+using System.Threading.Channels;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using OldPlayer.App.Services;
 using OldPlayer.App.ViewModels;
 using OldPlayer.App.Views;
+using OldPlayer.Core;
 using OldPlayer.Core.Audio;
 
 namespace OldPlayer.App;
@@ -66,6 +70,7 @@ public partial class App
         DesktopLyrics.Update(Model);
         Listen();
         Updater.CleanUp();
+        if (TakesFocus && Model.Settings.AutoCheckUpdates) _ = CheckUpdatesOnStartupAsync(Model);
         if (files.Length > 0) _ = Model.OpenFilesAsync(files);
         else if (Model.Settings.Folders.Count > 0) _ = Model.ScanAsync(false);
     }
@@ -285,6 +290,66 @@ public partial class App
                 Model?.ShowMessage(Tr($"出错了：{e.Message}", $"Something went wrong: {e.Message}"));
             }
         }
+    }
+
+    private static async Task CheckUpdatesOnStartupAsync(MainViewModel model)
+    {
+        await Task.Delay(2500);
+        Release found;
+        try { found = await Updater.FindAsync(); }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidDataException) { return; }
+        if (found.Version <= Updater.Current || string.Equals(found.Name, model.Settings.IgnoredUpdateVersion, StringComparison.OrdinalIgnoreCase)) return;
+
+        await (Current?.Dispatcher.InvokeAsync(() =>
+        {
+            if (Shell is not { IsLoaded: true } owner || Current is null) return;
+            var btnStyle = Current.FindResource("GlossButton") as Style;
+            var dialog = new Dialogs.DialogWindow
+            {
+                Title = Tr("发现新版本", "Update available"),
+                Owner = owner,
+                Width = 440,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+            };
+            var text = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 14),
+                Text = Tr($"有新版本 {found.Name} 可用（当前 {Updates.Show(Updater.Current)}，约 {found.Size / 1e6:0} MB）。\n更新后播放器会自动重新启动，设置与曲库都会保留。",
+                    $"Version {found.Name} is available (current {Updates.Show(Updater.Current)}, about {found.Size / 1e6:0} MB).\nThe player restarts automatically afterwards; settings and library stay."),
+            };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "Pane.Text");
+
+            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            Button MakeButton(string label, Action onClick, double rightMargin = 8)
+            {
+                var b = new Button { Content = label, Style = btnStyle, Margin = new Thickness(0, 0, rightMargin, 0), Padding = new Thickness(12, 4, 12, 4) };
+                b.Click += (_, _) => onClick();
+                return b;
+            }
+            buttons.Children.Add(MakeButton(Tr("下载并更新", "Download and update"), () =>
+            {
+                dialog.Close();
+                var settingsDialog = new Dialogs.SettingsDialog { Owner = owner, StartPage = 6 };
+                settingsDialog.ShowFoundUpdate(found);
+                settingsDialog.ShowDialog();
+            }));
+            buttons.Children.Add(MakeButton(Tr("查看更新内容", "What is new"), () =>
+            {
+                Process.Start(new ProcessStartInfo(found.Page) { UseShellExecute = true })?.Dispose();
+            }));
+            buttons.Children.Add(MakeButton(Tr("忽略此版本", "Ignore this version"), () =>
+            {
+                model.Settings.IgnoredUpdateVersion = found.Name;
+                model.Settings.Save();
+                dialog.Close();
+            }));
+            buttons.Children.Add(MakeButton(Tr("稍后提醒", "Later"), () => dialog.Close(), 0));
+
+            dialog.Content = new StackPanel { Margin = new Thickness(18), Children = { text, buttons } };
+            dialog.ShowDialog();
+        }).Task ?? Task.CompletedTask);
     }
 
     public static void Log(Exception e) => ErrorLog.Write("ui", e.Message, e);

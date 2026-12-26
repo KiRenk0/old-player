@@ -31,6 +31,27 @@ class Updater(private val ui: Ui) {
         }
     }
 
+    fun checkAutomatically() {
+        if (job?.isActive == true) return
+        job = ui.forever.launch {
+            delay(2500)
+            val found = try {
+                withContext(Dispatchers.IO) { Updates.find() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                return@launch
+            }
+            if (!Updates.isNewer(found.version, BuildConfig.VERSION_NAME) || found.version == ui.settings.ignoredUpdateVersion) return@launch
+            status = t("有新版本 ${found.version}", "${found.version} is out")
+            ui.menu = Menu(t("发现新版本 ${found.version}", "Version ${found.version} is available"), listOf(
+                Action(t("下载并安装（${found.size / 1_000_000} MB）", "Download and install (${found.size / 1_000_000} MB)")) { fetch(found) },
+                Action(t("查看更新内容", "What is new")) { ui.music.openPage(found.page) },
+                Action(t("忽略此版本", "Ignore this version")) { ui.settings.ignoredUpdateVersion = found.version },
+            ))
+        }
+    }
+
     private fun work(first: String, act: suspend CoroutineScope.() -> Unit) {
         status = first
         job = ui.forever.launch {

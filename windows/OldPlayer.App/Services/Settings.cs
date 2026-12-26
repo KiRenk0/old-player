@@ -35,6 +35,8 @@ public sealed class Settings
 
     public bool OnlineLyrics { get; set; } // off by default: it sends song names to lrclib.net
     public bool OnlineCovers { get; set; } // off by default: it sends album/artist to MusicBrainz & Cover Art Archive
+    public bool AutoCheckUpdates { get; set; } // off by default: queries api.github.com for latest version
+    public string IgnoredUpdateVersion { get; set; } = "";
     public bool LastFmEnabled { get; set; } // off by default: sends plays to ws.audioscrobbler.com
     public bool LastFmNowPlaying { get; set; } = true;
     public string LastFmApiKey { get; set; } = "";

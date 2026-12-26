@@ -111,6 +111,15 @@ final class AppSettings: ObservableObject {
     @Published var syncMediaLibraryPlaylists: Bool {
         didSet { defaults.set(syncMediaLibraryPlaylists, forKey: Keys.syncMediaLibraryPlaylists) }
     }
+    /// Strictly OFF by default (rule: no automatic network calls without user opt-in).
+    @Published var autoCheckUpdates: Bool {
+        didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
+    }
+
+    var ignoredUpdateVersion: String {
+        get { defaults.string(forKey: Keys.ignoredUpdateVersion) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.ignoredUpdateVersion) }
+    }
 
     var lastQueueUris: [String] {
         get { defaults.stringArray(forKey: Keys.lastQueueUris) ?? [] }
@@ -166,6 +175,8 @@ final class AppSettings: ObservableObject {
         static let mediaLibrarySyncEnabled = "op.mediaLibrarySyncEnabled"
         static let includeCloudMediaItems = "op.includeCloudMediaItems"
         static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
+        static let autoCheckUpdates = "op.autoCheckUpdates"
+        static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
         static let lastPositionMs = "op.lastPositionMs"
@@ -217,5 +228,6 @@ final class AppSettings: ObservableObject {
         self.mediaLibrarySyncEnabled = defaults.bool(forKey: Keys.mediaLibrarySyncEnabled)
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
+        self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
     }
 }

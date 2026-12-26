@@ -243,6 +243,7 @@ public partial class SettingsDialog
         Tray.IsChecked = Settings.CloseToTray;
         UpdateFileAssoc();
         OnlineCovers.IsChecked = Settings.OnlineCovers;
+        AutoUpdateOn.IsChecked = Settings.AutoCheckUpdates;
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
         Fill(VizQualityBox, [new(Tr("高清 (HD)", "High definition (HD)"), false), new(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), true)], Settings.VizLowRes);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
@@ -406,6 +407,14 @@ public partial class SettingsDialog
     private void ShowUpdate(string button, string status) { UpdateButton.Content = button; UpdateStatus.Text = status; }
     private static string Version => Tr("当前版本 ", "This is version ") + Updates.Show(Updater.Current);
 
+    public void ShowFoundUpdate(Release found)
+    {
+        _update = found;
+        UpdatePage.Visibility = Visibility.Visible;
+        ShowUpdate(Tr("下载并更新", "Download and update"), $"{Version}\n" + Tr($"有新版本 {found.Name}（{found.Size / 1e6:0} MB）。更新后播放器会重新启动，设置和曲库都会保留。",
+            $"Version {found.Name} is out ({found.Size / 1e6:0} MB). The player starts again afterwards; settings and library stay."));
+    }
+
     private void ResetUpdate(string? status = null)
     {
         _update = null;
@@ -493,6 +502,7 @@ public partial class SettingsDialog
         }
         var coversTurnedOn = !Settings.OnlineCovers && OnlineCovers.IsChecked == true;
         Settings.OnlineCovers = OnlineCovers.IsChecked == true;
+        Settings.AutoCheckUpdates = AutoUpdateOn.IsChecked == true;
         Settings.CloseToTray = Tray.IsChecked == true;
         Settings.CacheLimitMb = Picked<long>(Cache);
         _model.VizLowRes = Picked<bool>(VizQualityBox);
@@ -524,6 +534,7 @@ public partial class SettingsDialog
         LoadSound();
         Online.IsChecked = Settings.OnlineLyrics;
         OnlineCovers.IsChecked = Settings.OnlineCovers;
+        AutoUpdateOn.IsChecked = Settings.AutoCheckUpdates;
         Fill(VizQualityBox, [new(Tr("高清 (HD)", "High definition (HD)"), false), new(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), true)], Settings.VizLowRes);
         _loading = false;
     }

@@ -187,7 +187,9 @@
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '恢复备份…', 'Restore backup…'}" Click="OnImportBackup" Margin="0,0,8,0"/>
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '错误日志…', 'Error log…'}" Click="OnErrorLog"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
+                <CheckBox x:Name="AutoUpdateOn" Content="{c:Tr '启动时自动检查更新', 'Automatically check for updates on launch'}" Margin="0,14,0,0" Checked="OnOther" Unchecked="OnOther"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '默认关闭。开启后，启动时仅向 api.github.com 查询最新版本号，不发送个人或曲库信息。', 'Off by default. When enabled, queries api.github.com on startup for the latest version number; no personal or library data is sent.'}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
                     <Button x:Name="UpdateButton" Style="{StaticResource GlossButton}" Click="OnUpdate"/>
                     <Button x:Name="UpdatePage" Style="{StaticResource GlossButton}" Content="{c:Tr '查看更新内容', 'What is new'}" Margin="8,0,0,0" Visibility="Collapsed" Click="OnUpdatePage"/>
                 </StackPanel>

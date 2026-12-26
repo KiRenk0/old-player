@@ -206,6 +206,7 @@ class MainActivity : ComponentActivity() {
             if (intent?.action == Intent.ACTION_VIEW) openFrom(intent)
             if (ui.mayRead) ui.music.rescan(false)
             askToRead()
+            if (ui.settings.autoCheckUpdates) ui.updater.checkAutomatically()
         }
     }
 

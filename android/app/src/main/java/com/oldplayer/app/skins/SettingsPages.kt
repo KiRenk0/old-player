@@ -97,9 +97,10 @@ fun SettingsPage() {
             GoRow(t("导出备份…", "Export backup…")) { ui.wish(Wish.ExportBackup) }
             GoRow(t("恢复备份…", "Restore backup…")) { ui.wish(Wish.ImportBackup) }
         }
-        Block(t("关于", "About")) {
+        Block(t("关于", "About"), note = t("自动检查更新默认关闭。开启后，启动时仅向 api.github.com 查询最新版本号，不发送个人或曲库信息。", "Auto update check is off by default. When enabled, queries api.github.com on startup for the latest version number; no personal or library data is sent.")) {
             GoRow(t("版本", "Version"), com.oldplayer.app.BuildConfig.VERSION_NAME, onClick = null)
             GoRow(t("错误日志", "Error log")) { ui.windows.add(Window.ErrorLogView) }
+            SwitchRow(t("启动时自动检查更新", "Auto-check for updates on launch"), s.autoCheckUpdates) { v -> changed { s.autoCheckUpdates = v } }
             GoRow(t("检查更新", "Check for updates"), ui.updater.status, onClick = ui.updater::tap)
             GoRow(t("第三方软件许可", "Third-party licences")) { ui.windows.add(Window.Licences) }
         }

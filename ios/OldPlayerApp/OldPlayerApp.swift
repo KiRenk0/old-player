@@ -17,6 +17,7 @@ struct OldPlayerApp: App {
 private struct RootSkinHost: View {
     @ObservedObject var store: PlayerStore
     @ObservedObject var settings: AppSettings
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -36,6 +37,27 @@ private struct RootSkinHost: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .alert(
+            Tr("发现新版本", "Update Available"),
+            isPresented: Binding(
+                get: { store.promptedUpdateRelease != nil },
+                set: { if !$0 { store.promptedUpdateRelease = nil } }
+            ),
+            presenting: store.promptedUpdateRelease
+        ) { rel in
+            Button(Tr("前往下载", "Download")) {
+                if let url = URL(string: rel.page) { openURL(url) }
+            }
+            Button(Tr("忽略此版本", "Ignore This Version")) {
+                store.ignoreUpdate(version: rel.version)
+            }
+            Button(Tr("稍后提醒", "Later"), role: .cancel) {
+                store.promptedUpdateRelease = nil
+            }
+        } message: { rel in
+            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
+            Text(Tr("有新版本 v\(rel.version) 可用（当前 v\(curVer)）。可前往 GitHub Release 页面下载新版安装包。", "Version v\(rel.version) is available (current v\(curVer)). Visit the GitHub Release page to download the update."))
+        }
         .sheet(isPresented: $store.showSettingsSheet) {
             SettingsSheet()
                 .environmentObject(store)
