@@ -52,6 +52,8 @@ final class AudioEngineController {
     private(set) var state: PlaybackState = .stopped
     private(set) var positionMs: Int64 = 0
     private(set) var durationMs: Int64 = 0
+    private var queueIndex: Int?
+    private var queueCount: Int?
 
     var onStateChange: ((PlaybackState) -> Void)?
     var onProgress: ((Int64, Int64) -> Void)?
@@ -62,7 +64,7 @@ final class AudioEngineController {
     var onNextTrackQuery: (() -> Track?)?
 
     enum RemoteAction {
-        case play, pause, toggle, next, previous, seek(Int64)
+        case play, pause, toggle, next, previous, seek(Int64), toggleShuffle, cycleRepeat
     }
 
     init() {
@@ -583,6 +585,30 @@ final class AudioEngineController {
         positionMs = min(durationMs, max(0, ms))
     }
 
+    func updateNowPlayingQueue(index: Int?, count: Int?) {
+        queueIndex = index
+        queueCount = count
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        if let index, let count, count > 0 {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = index
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = count
+        } else {
+            info.removeValue(forKey: MPNowPlayingInfoPropertyPlaybackQueueIndex)
+            info.removeValue(forKey: MPNowPlayingInfoPropertyPlaybackQueueCount)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    func updateRemoteModes(shuffle: Bool, repeatMode: RepeatMode) {
+        let cc = MPRemoteCommandCenter.shared()
+        cc.changeShuffleModeCommand.currentShuffleType = shuffle ? .items : .off
+        switch repeatMode {
+        case .off: cc.changeRepeatModeCommand.currentRepeatType = .off
+        case .all: cc.changeRepeatModeCommand.currentRepeatType = .all
+        case .one: cc.changeRepeatModeCommand.currentRepeatType = .one
+        }
+    }
+
     func updateNowPlaying(track: Track) {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.displayTitle,
@@ -592,6 +618,10 @@ final class AudioEngineController {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(positionMs) / 1000.0,
             MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? Double(timePitch.rate) : 0.0
         ]
+        if let idx = queueIndex, let cnt = queueCount, cnt > 0 {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = idx
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = cnt
+        }
         if let cached = ArtworkCache.shared.cached(for: track.uri) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cached.size) { _ in cached }
         } else if let pid = MediaLibraryUri.parse(track.uri) {
@@ -615,7 +645,9 @@ final class AudioEngineController {
                 }
             }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        center.playbackState = state == .playing ? .playing : (state == .paused ? .paused : .stopped)
     }
 
     private func updateNowPlayingTimeOnly(track: Track) {
@@ -625,7 +657,13 @@ final class AudioEngineController {
         }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(positionMs) / 1000.0
         info[MPNowPlayingInfoPropertyPlaybackRate] = state == .playing ? Double(timePitch.rate) : 0.0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        if let idx = queueIndex, let cnt = queueCount, cnt > 0 {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = idx
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = cnt
+        }
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        center.playbackState = state == .playing ? .playing : (state == .paused ? .paused : .stopped)
     }
 
     private func configureRemoteCommands() {
@@ -654,6 +692,16 @@ final class AudioEngineController {
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let ms = Int64(e.positionTime * 1000.0)
             Task { @MainActor in self?.onRemoteCommand?(.seek(ms)) }
+            return .success
+        }
+        cc.changeShuffleModeCommand.isEnabled = true
+        cc.changeShuffleModeCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.onRemoteCommand?(.toggleShuffle) }
+            return .success
+        }
+        cc.changeRepeatModeCommand.isEnabled = true
+        cc.changeRepeatModeCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.onRemoteCommand?(.cycleRepeat) }
             return .success
         }
     }

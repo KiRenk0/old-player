@@ -92,6 +92,10 @@ class Ui private constructor(val context: Context) {
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
+    var carMode by mutableStateOf(false); private set
+    var systemCarMode by mutableStateOf(false); private set
+    private var carModeDismissed by mutableStateOf(false)
+    val inCarMode: Boolean get() = carMode || (systemCarMode && settings.autoCarMode && !carModeDismissed)
     var statsMode by mutableStateOf("local")
     var localStatsRange by mutableStateOf(StatsRange.Days30); private set
     var lastFmPeriod by mutableStateOf("1month"); private set
@@ -666,10 +670,26 @@ class Ui private constructor(val context: Context) {
     fun setVizLowRes(low: Boolean) { vizLowRes = low; settings.vizLowRes = low }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
+    fun enterCarMode() { carMode = true; carModeDismissed = false }
+    fun exitCarMode() { carMode = false; if (systemCarMode) carModeDismissed = true }
+    fun updateSystemCarMode(isCar: Boolean) {
+        systemCarMode = isCar
+        if (!isCar) carModeDismissed = false
+    }
+    fun toggleFavoriteCurrent() {
+        val cur = track ?: return
+        if (cur.id > 0) setRating(listOf(cur), if (cur.rating >= 4) 0 else 5)
+    }
+
     fun skinMenu() {
-        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin) { wear(s) } }
-        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id) { wearTheme(th) } }
-        menu = Menu(t("皮肤", "Skin"), base + extra)
+        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin && !inCarMode) { exitCarMode(); wear(s) } }
+        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id && !inCarMode) { exitCarMode(); wearTheme(th) } }
+        val car = Action(
+            if (inCarMode) t("退出车载界面 (CarLife)", "Exit Car Mode (CarLife)") else t("进入车载界面 (CarLife)", "Enter Car Mode (CarLife)"),
+            Icons.Full,
+            on = inCarMode,
+        ) { if (inCarMode) exitCarMode() else enterCarMode() }
+        menu = Menu(t("皮肤", "Skin"), base + extra + car)
     }
     fun vizMenu() {
         val quality = Action(

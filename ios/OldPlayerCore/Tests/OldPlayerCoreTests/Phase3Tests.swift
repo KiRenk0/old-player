@@ -212,4 +212,92 @@ final class Phase3Tests: XCTestCase {
         let remaining = try db.allTracks().map(\.uri)
         XCTAssertEqual(Set(remaining), ["file:///local.flac", "src://srv/remote.mp3"])
     }
+
+    func testCarPlayBrowserTreeSearchAndQueue() throws {
+        let prevLang = AppLang.isEnglish
+        defer { AppLang.isEnglish = prevLang }
+
+        let dbUrl = tempUrl("db")
+        defer { try? FileManager.default.removeItem(at: dbUrl) }
+        let db = try LibraryDb(path: dbUrl.path)
+        try db.upsert([
+            Track(uri: "file:///a1.flac", title: "Alpha", artist: "Band", album: "First LP", genre: "Rock", trackNo: 1, discNo: 1, durationMs: 100_000),
+            Track(uri: "file:///a2.flac", title: "Beta", artist: "Band", album: "First LP", genre: "Rock", trackNo: 2, discNo: 1, durationMs: 120_000),
+            Track(uri: "file:///b1.mp3", title: "Gamma", artist: "Solo", album: "Second", genre: "", trackNo: 1, discNo: 1, durationMs: 90_000)
+        ])
+        let all = try db.allTracks()
+        let alpha = try XCTUnwrap(all.first { $0.title == "Alpha" })
+        let beta = try XCTUnwrap(all.first { $0.title == "Beta" })
+        try db.setRating(id: alpha.id, rating: 5)
+        try db.recordPlay(id: beta.id, listenedMs: 120_000)
+        let pid = try db.createPlaylist(name: "Drive Mix")
+        try db.setPlaylistTracks(playlistId: pid, trackIds: [beta.id, alpha.id])
+        let favRule = SmartSpec(matchAll: true, rules: [SmartRule(field: "rating", op: ">=", value: "4")]).toJson()
+        _ = try db.createSmartPlaylist(name: "Top Rated", rulesJson: favRule)
+
+        // Bilingual root labels
+        AppLang.isEnglish = true
+        let rootEn = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.rootId)
+        XCTAssertEqual(rootEn.map(\.id), ["recent", "favorites", "albums", "artists", "songs", "genres", "playlists"])
+        XCTAssertEqual(rootEn.first?.title, "Recently Played")
+
+        AppLang.isEnglish = false
+        let rootZh = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.rootId)
+        XCTAssertEqual(rootZh.first?.title, "最近播放")
+
+        // Recent & Favorites
+        let recent = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.recentId)
+        XCTAssertEqual(recent.map(\.title), ["Beta"])
+        let favs = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.favoritesId)
+        XCTAssertEqual(favs.map(\.title), ["Alpha"])
+
+        // Songs with limit clamping
+        let songsAll = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.songsId)
+        XCTAssertEqual(songsAll.map(\.title), ["Alpha", "Beta", "Gamma"])
+        let songsLimited = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.songsId, limit: 2)
+        XCTAssertEqual(songsLimited.count, 2)
+
+        // Albums drill-down and queue resolution
+        let albums = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.albumsId)
+        XCTAssertEqual(albums.count, 2)
+        let firstAlbum = try XCTUnwrap(albums.first { $0.title == "First LP" })
+        XCTAssertNotNil(firstAlbum.coverTrack)
+        let albumSongs = CarPlayBrowser.children(db: db, parentId: firstAlbum.id)
+        XCTAssertEqual(albumSongs.map(\.title), ["Alpha", "Beta"])
+        let resolved = try XCTUnwrap(CarPlayBrowser.resolveQueue(db: db, mediaId: albumSongs[1].id))
+        XCTAssertEqual(resolved.tracks.map(\.title), ["Alpha", "Beta"])
+        XCTAssertEqual(resolved.startIndex, 1)
+
+        // Artists & Genres
+        let artists = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.artistsId)
+        XCTAssertEqual(artists.count, 2)
+        let band = try XCTUnwrap(artists.first { $0.title == "Band" })
+        XCTAssertEqual(CarPlayBrowser.children(db: db, parentId: band.id).count, 2)
+
+        let genres = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.genresId)
+        XCTAssertEqual(genres.count, 2)
+        let unknownGenre = try XCTUnwrap(genres.first { $0.title == "未知流派" })
+        XCTAssertEqual(CarPlayBrowser.children(db: db, parentId: unknownGenre.id).map(\.title), ["Gamma"])
+
+        // Playlists & Smart Playlists
+        let pls = CarPlayBrowser.children(db: db, parentId: CarPlayBrowser.playlistsId)
+        XCTAssertEqual(pls.count, 2)
+        let mixNode = try XCTUnwrap(pls.first { $0.kind == .playlist })
+        XCTAssertEqual(CarPlayBrowser.children(db: db, parentId: mixNode.id).map(\.title), ["Beta", "Alpha"])
+        let smartNode = try XCTUnwrap(pls.first { $0.kind == .smartPlaylist })
+        XCTAssertEqual(CarPlayBrowser.children(db: db, parentId: smartNode.id).map(\.title), ["Alpha"])
+
+        // Search & search queue resolution
+        let found = CarPlayBrowser.search(db: db, query: "alph")
+        XCTAssertEqual(found.map(\.title), ["Alpha"])
+        let searchQueue = try XCTUnwrap(CarPlayBrowser.resolveQueue(db: db, mediaId: found[0].id))
+        XCTAssertEqual(searchQueue.tracks.map(\.title), ["Alpha"])
+        XCTAssertEqual(searchQueue.startIndex, 0)
+        XCTAssertEqual(CarPlayBrowser.search(db: db, query: "   ").count, 0)
+
+        // Direct numeric fallback
+        let direct = try XCTUnwrap(CarPlayBrowser.resolveQueue(db: db, mediaId: "\(beta.id)"))
+        XCTAssertEqual(direct.tracks.map(\.title), ["Beta"])
+        XCTAssertEqual(direct.startIndex, 0)
+    }
 }

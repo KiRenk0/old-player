@@ -105,6 +105,10 @@
 - [x] 阶段二功能对齐：智能播放列表、备份/恢复（`oldplayer-backup` v1）、M3U 导入导出、重复歌曲查找、听歌年报（含图片分享）、AutoEq 参数均衡器、WebDAV/Subsonic 网络曲库（Keychain + 1024 MB LRU 缓存）、WebDAV 跨设备同步、Last.fm（默认关闭 + 离线队列）、JavaScriptCore 插件系统（`api: 1`）与本地错误日志
 - [x] 阶段三 / v1.9 全功能对齐：全部 8 套纯代码皮肤（`iphone`/`ipod`/`wmp9`/`wmp10`/`wmp11`/`wmp12`/`winamp`/`zune` + 插件主题配色）、双卡座 Crossfade 交叉淡入淡出与 ReplayGain 前级增益、EBU R128 曲库响度扫描、在线封面（MusicBrainz + Cover Art Archive，默认关闭）、AirPlay 2 与 DLNA/UPnP 局域网投送、官方插件目录浏览安装、GitHub 更新检查、增强多时间范围本地统计、多选批量操作栏、A–Z 索引条与歌曲技术信息页
 - [x] iOS 系统媒体库同步与播放（本地已实现，待 macOS CI 构建与真机验证）：支持授权同步 iPhone「音乐」/ Finder / 爱思助手同步曲目及播放列表（`media://item/<persistentID>`）；非 DRM 本地曲目走 `AVAudioEngine` 保留全部音效与可视化，受保护 Apple Music / iCloud 曲目自动回退系统音乐引擎播放（默认关闭，云端曲目默认关闭）
+- [x] 移动端车载界面（CarPlay / CarLife，Windows 端无车载投屏场景故不涉及）：
+  - iOS：原生 Apple CarPlay（`CarPlayBrowser` + `CarPlaySceneDelegate` 4 标签模板 + `CPNowPlayingTemplate` 喜欢/随机/循环与队列联动 + `Info.plist` 场景清单 + `OldPlayer.carplay.entitlements`）及应用内驾驶安全车载大屏模式（`CarModeView`）
+  - Android：增强 `AutoBrowser` 与 `PlaybackService`（封面缩略图缓存、语音搜索 `resolveSearchQueue`、CarLife/Auto/HiCar 媒体类型与喜欢/随机/循环自定义按钮）、Manifest 车载兼容声明（`resizeableActivity`、`com.baidu.carlife.media_support`、`android.car.app.car_compatibility`）、`CarMode.kt` 大按钮高对比度车载大屏界面（含 `UI_MODE_TYPE_CAR` 自动切换开关）
+- [ ] 在真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书或 Xcode CarPlay 模拟器）与真实百度 CarLife / Android Auto 车机上实测
 - [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、系统媒体库同步播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
 
 ## 不打算做

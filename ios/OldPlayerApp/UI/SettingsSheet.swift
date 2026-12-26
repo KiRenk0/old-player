@@ -39,6 +39,24 @@ struct SettingsSheet: View {
                     }
                 }
 
+                // CarPlay / CarLife
+                Section(Tr("车载界面 (CarPlay / CarLife)", "Car Interface (CarPlay / CarLife)")) {
+                    Button {
+                        store.isCarModeActive.toggle()
+                        dismiss()
+                    } label: {
+                        Label(
+                            store.isCarModeActive
+                                ? Tr("退出车载大屏模式", "Exit In-App Car Mode")
+                                : Tr("进入车载大屏模式", "Enter In-App Car Mode"),
+                            systemImage: "car.fill"
+                        )
+                    }
+                    Text(Tr("已内置原生 Apple CarPlay（CarPlay.framework）场景与模板支持。连接真车 CarPlay 需使用获批 com.apple.developer.carplay-audio 权限的签名证书（配置文件位于 ios/OldPlayerApp/OldPlayer.carplay.entitlements）；Xcode CarPlay 模拟器可直接运行；车载大屏模式可在所有设备上立即使用（含 CarLife 投屏/车载支架场景）。", "Native Apple CarPlay (CarPlay.framework) scene and templates are built in. Real-vehicle CarPlay requires signing with Apple's com.apple.developer.carplay-audio entitlement (see ios/OldPlayerApp/OldPlayer.carplay.entitlements). Xcode's CarPlay Simulator works directly, and In-App Car Mode works immediately on all devices (including CarLife mirroring and dashboard mounts)."))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 // Music Library
                 Section(Tr("音乐曲库", "Music Library")) {
                     HStack {
@@ -452,7 +470,7 @@ struct SettingsSheet: View {
 
                 // Updates & About
                 Section(Tr("版本与更新", "Version & Updates")) {
-                    let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
+                    let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.2"
                     HStack {
                         Text(Tr("当前版本", "Current Version"))
                         Spacer()

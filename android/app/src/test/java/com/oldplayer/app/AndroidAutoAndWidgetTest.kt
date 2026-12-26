@@ -46,6 +46,87 @@ class AndroidAutoAndWidgetTest {
         }
     }
 
+    @Test fun autoBrowserEnhancedCarLifeNodesAndVoiceSearch() {
+        val context = RuntimeEnvironment.getApplication()
+        LibraryDb(context, null).use { db ->
+            db.upsert(listOf(
+                Track(uri = "/m/c1.flac", title = "Dawn", artist = "Band", album = "Morning", genre = "Pop", trackNo = 1, durationMs = 100_000),
+                Track(uri = "/m/c2.flac", title = "Dusk", artist = "Band", album = "Morning", genre = "", trackNo = 2, durationMs = 120_000),
+            ))
+            val all = db.allTracks()
+            db.setRating(all[0].id, 5)
+            db.recordPlay(all[1].id, 120_000)
+
+            val songs = AutoBrowser.children(db, AutoBrowser.SONGS_ID)
+            assertEquals(listOf("Dawn", "Dusk"), songs.map { it.title })
+
+            val albums = AutoBrowser.children(db, AutoBrowser.ALBUMS_ID)
+            assertEquals(AutoBrowser.NodeKind.Album, albums[0].kind)
+            assertNotNull(albums[0].coverTrack)
+
+            val genres = AutoBrowser.children(db, AutoBrowser.GENRES_ID)
+            assertEquals(2, genres.size)
+            val popNode = genres.first { it.title == "Pop" }
+            assertEquals(AutoBrowser.NodeKind.Genre, popNode.kind)
+            assertEquals(listOf("Dawn"), AutoBrowser.children(db, popNode.id).map { it.title })
+
+            val recentRoot = AutoBrowser.children(db, AutoBrowser.CAR_RECENT_ID)
+            assertEquals(listOf("Dusk"), recentRoot.map { it.title })
+
+            val suggested = AutoBrowser.children(db, AutoBrowser.SUGGESTED_ID)
+            assertEquals(listOf("Dawn", "Dusk"), suggested.map { it.title })
+
+            val voiceMatch = AutoBrowser.resolveSearchQueue(db, "dusk")
+            assertNotNull(voiceMatch)
+            assertEquals("Dusk", voiceMatch!!.first[voiceMatch.second].title)
+
+            val voiceFallback = AutoBrowser.resolveSearchQueue(db, "")
+            assertNotNull(voiceFallback)
+            assertTrue(voiceFallback!!.first.isNotEmpty())
+        }
+    }
+
+    @Test fun carModeStateMachineAndFavoriteToggle() {
+        val context = RuntimeEnvironment.getApplication()
+        val ui = com.oldplayer.app.ui.Ui.of(context)
+        val prevAuto = ui.settings.autoCarMode
+        try {
+            ui.exitCarMode()
+            ui.updateSystemCarMode(false)
+            assertFalse(ui.inCarMode)
+
+            ui.enterCarMode()
+            assertTrue(ui.inCarMode)
+            ui.exitCarMode()
+            assertFalse(ui.inCarMode)
+
+            // Auto-enter when system switches to UI_MODE_TYPE_CAR
+            ui.settings.autoCarMode = true
+            ui.updateSystemCarMode(true)
+            assertTrue(ui.inCarMode)
+
+            // Dismissing while still connected keeps it closed until disconnected
+            ui.exitCarMode()
+            assertFalse(ui.inCarMode)
+            ui.updateSystemCarMode(false)
+            ui.updateSystemCarMode(true)
+            assertTrue(ui.inCarMode)
+
+            // With autoCarMode disabled, system car mode does not force UI switch
+            ui.updateSystemCarMode(false)
+            ui.settings.autoCarMode = false
+            ui.updateSystemCarMode(true)
+            assertFalse(ui.inCarMode)
+
+            ui.updateSystemCarMode(false)
+            ui.exitCarMode()
+        } finally {
+            ui.settings.autoCarMode = prevAuto
+            ui.updateSystemCarMode(false)
+            ui.exitCarMode()
+        }
+    }
+
     @Test fun backupRestoresOnAndroidDb() {
         val context = RuntimeEnvironment.getApplication()
         LibraryDb(context, null).use { db ->

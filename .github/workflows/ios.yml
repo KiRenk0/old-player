@@ -57,6 +57,7 @@ jobs:
             test -f "ios/payload/Payload/OldPlayer.app/$required" || { echo "Missing $required in OldPlayer.app"; exit 1; }
           done
           plutil -extract CFBundleIcons raw ios/payload/Payload/OldPlayer.app/Info.plist >/dev/null || { echo "Missing CFBundleIcons in Info.plist"; exit 1; }
+          plutil -extract UIApplicationSceneManifest.UISceneConfigurations.CPTemplateApplicationSceneSessionRoleApplication raw ios/payload/Payload/OldPlayer.app/Info.plist >/dev/null || { echo "Missing CarPlay scene configuration in Info.plist"; exit 1; }
           (cd ios/payload && zip -qry "$OLDPWD/$IPA" Payload)
           shasum -a 256 "$IPA" > "${IPA}.sha256"
           ls -lh "$IPA" "${IPA}.sha256"

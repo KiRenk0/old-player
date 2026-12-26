@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @main
 struct OldPlayerApp: App {
-    @StateObject private var store = PlayerStore()
+    @ObservedObject private var store = PlayerStore.shared
 
     var body: some Scene {
         WindowGroup {
@@ -21,8 +21,12 @@ private struct RootSkinHost: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            skinView
-                .id("\(settings.skin.rawValue)-\(settings.isEnglish)")
+            if store.isCarModeActive {
+                CarModeView()
+            } else {
+                skinView
+                    .id("\(settings.skin.rawValue)-\(settings.isEnglish)")
+            }
 
             if let msg = store.toastMessage {
                 Text(msg)
@@ -55,7 +59,7 @@ private struct RootSkinHost: View {
                 store.promptedUpdateRelease = nil
             }
         } message: { rel in
-            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
+            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.2"
             Text(Tr("有新版本 v\(rel.version) 可用（当前 v\(curVer)）。可前往 GitHub Release 页面下载新版安装包。", "Version v\(rel.version) is available (current v\(curVer)). Visit the GitHub Release page to download the update."))
         }
         .sheet(isPresented: $store.showSettingsSheet) {

@@ -85,6 +85,14 @@ fun SettingsPage() {
             PickRow(t("可视化画质", "Visualisation quality"), ui.vizLowRes, listOf(false to t("高清", "High definition (HD)"), true to t("低清（复古 / 省电）", "Low definition (retro / light)"))) { changed { ui.setVizLowRes(it) } }
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
         }
+        Block(t("车载界面 (CarLife / Android Auto)", "Car interface (CarLife / Android Auto)"),
+            t("连接 Android Auto / 百度 CarLife / HiCar 等车机时会自动提供媒体库与语音搜索服务；开启下方开关可在车机模式 (UI_MODE_TYPE_CAR) 下自动切换为大按钮车载界面。",
+              "Media library browsing and voice search are exposed automatically to Android Auto, Baidu CarLife, and HiCar. Toggle auto-switch to launch the large-button Car Mode UI when Android enters car mode (UI_MODE_TYPE_CAR).")) {
+            GoRow(t("车载大屏界面 (CarLife)", "Car mode UI (CarLife)"), if (ui.inCarMode) t("开启", "On") else t("进入", "Open")) {
+                if (ui.inCarMode) ui.exitCarMode() else { ui.enterCarMode(); ui.back() }
+            }
+            SwitchRow(t("连接车机时自动切换车载界面", "Auto-switch when connected to a car"), s.autoCarMode) { v -> changed { s.autoCarMode = v } }
+        }
         Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {
             GoRow(t("听歌年报", "Year in Music")) { ui.windows.add(Window.YearReport) }
             GoRow(t("投送到设备 (DLNA / Chromecast)", "Cast to device (DLNA / Chromecast)")) { ui.windows.add(Window.Cast) }

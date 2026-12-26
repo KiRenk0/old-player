@@ -66,6 +66,8 @@ enum StatsRange: String, CaseIterable, Identifiable {
 /// Central @MainActor state store coordinating LibraryDb, Scanner, AudioEngineController, Queue, VizBook, and UI sheets.
 @MainActor
 final class PlayerStore: ObservableObject {
+    static let shared = PlayerStore()
+
     let settings = AppSettings()
     let audio = AudioEngineController()
     let queue = PlaybackQueue()
@@ -120,6 +122,7 @@ final class PlayerStore: ObservableObject {
     @Published var infoTrack: Track? = nil
     @Published var isSyncingMediaLibrary: Bool = false
     @Published var mediaLibraryStatusText: String? = nil
+    @Published var isCarModeActive: Bool = false
 
     let vizBook: VizBook
     let eqPresets: [EqPreset]
@@ -154,6 +157,7 @@ final class PlayerStore: ObservableObject {
         audio.applyVolume(settings.volume)
         audio.applyCrossfade(seconds: settings.crossfadeSeconds)
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
+        audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
         lastFmPendingCount = lastFmScrobbler.pendingCount
 
         wireAudioCallbacks()
@@ -265,6 +269,8 @@ final class PlayerStore: ObservableObject {
             case .next: self.nextTrack()
             case .previous: self.previousTrack()
             case .seek(let ms): self.seek(toMs: ms)
+            case .toggleShuffle: self.toggleShuffle()
+            case .cycleRepeat: self.cycleRepeat()
             }
         }
     }
@@ -407,12 +413,14 @@ final class PlayerStore: ObservableObject {
         shuffle.toggle()
         queue.shuffle = shuffle
         settings.shuffle = shuffle
+        audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
     }
 
     func cycleRepeat() {
         repeatMode = repeatMode.next
         queue.repeatMode = repeatMode
         settings.repeatMode = repeatMode
+        audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
     }
 
     func setVolume(_ value: Float) {
@@ -536,6 +544,31 @@ final class PlayerStore: ObservableObject {
     private func syncQueuePublished() {
         queueItems = queue.items
         currentKey = queue.current?.key
+        audio.updateNowPlayingQueue(index: queue.currentIndex, count: queue.items.count)
+    }
+
+    func toggleFavoriteCurrentTrack() {
+        guard let cur = currentTrack else { return }
+        let nextRating = cur.rating >= 4 ? 0 : 5
+        setRating(track: cur, rating: nextRating)
+        toast(nextRating >= 4 ? Tr("已加入我喜欢", "Added to Favorites") : Tr("已取消喜欢", "Removed from Favorites"))
+    }
+
+    func carPlayChildren(parentId: String, limit: Int = 100) -> [CarPlayNode] {
+        guard let db else { return [] }
+        return CarPlayBrowser.children(db: db, parentId: parentId, limit: limit)
+    }
+
+    @discardableResult
+    func playCarPlayMedia(id: String) -> Bool {
+        if id == CarPlayBrowser.shuffleAllId {
+            guard !tracks.isEmpty else { return false }
+            shuffleAll()
+            return true
+        }
+        guard let db, let resolved = CarPlayBrowser.resolveQueue(db: db, mediaId: id) else { return false }
+        play(tracks: resolved.tracks, startIndex: resolved.startIndex)
+        return true
     }
 
     private func persistQueueState() {
@@ -1350,7 +1383,7 @@ final class PlayerStore: ObservableObject {
     }
 
     func checkForUpdates(automatic: Bool = false) async {
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.2"
         if !automatic {
             updateStatusMessage = Tr("正在检查更新…", "Checking for updates…")
         }

@@ -61,6 +61,7 @@ verified: e85faa1
 | SMB 浏览 | `WC/Sources/SmbBrowser.cs`、`WA/Dialogs/SmbBrowseDialog.*` | `AC/sources/SmbSource.kt` |
 | 全局快捷键 | `WA/Services/GlobalHotkeys.cs` | 无 |
 | 桌面小部件 / Auto | 无 | `AA/Widget.kt`、`AC/AutoBrowser.kt` |
+| 车载界面（CarPlay / CarLife） | 无（移动车载平台） | `AA/skins/CarMode.kt`、`AC/AutoBrowser.kt`、`AC/PlaybackService.kt`（iOS：`ios/OldPlayerCore/.../CarPlayBrowser.swift`、`ios/OldPlayerApp/CarPlay/CarPlaySceneDelegate.swift`、`ios/OldPlayerApp/UI/CarModeView.swift`） |
 | 系统媒体控制 | `WA/Services/SystemControls.cs` | `AC/PlaybackService.kt` |
 | 音频焦点、拔耳机 | 无 | `AC/FocusKeeper.kt` |
 | 桌面/悬浮歌词 | `WA/Views/DesktopLyrics.cs` | `AA/ui/FloatingLyrics.kt` |

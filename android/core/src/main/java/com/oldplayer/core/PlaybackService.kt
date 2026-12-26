@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Bundle
 import android.os.Looper
+import android.util.LruCache
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -12,9 +14,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player.*
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -23,35 +28,164 @@ import com.oldplayer.core.audio.PlaybackState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
 
-/** Notification, lock screen, headset buttons, watches, Android Auto and cars all talk to this. */
+/** Notification, lock screen, headset buttons, watches, Android Auto, Baidu CarLife and cars all talk to this. */
 class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibrarySession.Callback {
     private var session: MediaLibrarySession? = null
+    private val thumbCache = LruCache<String, ByteArray>(48)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         val open = packageManager.getLaunchIntentForPackage(packageName)!!
         session = MediaLibrarySession.Builder(this, SessionPlayer(Music.of(this)), this)
-            .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+            .setSessionActivity(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        refreshCustomLayout()
+        val music = Music.of(this)
+        music.scope.launch {
+            merge(music.player.current, music.player.shuffle, music.player.repeat).collect {
+                withContext(Dispatchers.Main) { refreshCustomLayout() }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
-    private fun toMediaItem(n: AutoBrowser.Node): MediaItem {
-        val meta = MediaMetadata.Builder()
-            .setTitle(n.title)
-            .setArtist(n.subtitle.ifEmpty { null })
-            .setIsBrowsable(n.browsable)
-            .setIsPlayable(n.playable)
-            .setMediaType(if (n.playable) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+    @OptIn(UnstableApi::class)
+    private fun customButtons(music: Music): ImmutableList<CommandButton> {
+        val isFav = (music.player.current.value?.track?.rating ?: 0) >= 4
+        val shuffleOn = music.player.shuffle.value
+        val repeatMode = music.player.repeat.value
+        val favBtn = CommandButton.Builder(if (isFav) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(if (isFav) t("取消喜欢", "Unfavorite") else t("喜欢", "Favorite"))
+            .setSessionCommand(CMD_FAVORITE)
             .build()
-        return MediaItem.Builder().setMediaId(n.id).setMediaMetadata(meta).build()
+        val shuffleBtn = CommandButton.Builder(if (shuffleOn) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+            .setDisplayName(t("随机", "Shuffle"))
+            .setSessionCommand(CMD_SHUFFLE)
+            .build()
+        val repeatIcon = when (repeatMode) {
+            RepeatMode.One -> CommandButton.ICON_REPEAT_ONE
+            RepeatMode.All -> CommandButton.ICON_REPEAT_ALL
+            RepeatMode.Off -> CommandButton.ICON_REPEAT_OFF
+        }
+        val repeatBtn = CommandButton.Builder(repeatIcon)
+            .setDisplayName(t("循环", "Repeat"))
+            .setSessionCommand(CMD_REPEAT)
+            .build()
+        return ImmutableList.of(favBtn, shuffleBtn, repeatBtn)
     }
 
     @OptIn(UnstableApi::class)
-    override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(LibraryResult.ofItem(toMediaItem(AutoBrowser.rootNode()), params))
+    private fun refreshCustomLayout() {
+        val s = session ?: return
+        val music = Music.of(this)
+        try {
+            s.setCustomLayout(customButtons(music))
+        } catch (_: Throwable) {
+            // Non-fatal on headless/Robolectric environments.
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        val base = super.onConnect(session, controller)
+        val commands = base.availableSessionCommands.buildUpon()
+            .add(CMD_FAVORITE)
+            .add(CMD_SHUFFLE)
+            .add(CMD_REPEAT)
+            .build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(commands)
+            .setAvailablePlayerCommands(base.availablePlayerCommands)
+            .setCustomLayout(customButtons(Music.of(this)))
+            .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+        val music = Music.of(this)
+        when (customCommand.customAction) {
+            ACTION_FAVORITE -> {
+                val cur = music.player.current.value?.track
+                if (cur != null && cur.id > 0) {
+                    val nextRating = if (cur.rating >= 4) 0 else 5
+                    val updated = cur.copy(rating = nextRating)
+                    music.player.refresh(mapOf(cur.id to updated))
+                    music.scope.launch(Dispatchers.IO) {
+                        music.db.setRating(cur.id, nextRating)
+                        music.changes.update { it + 1 }
+                    }
+                }
+            }
+            ACTION_SHUFFLE -> music.player.setShuffle(!music.player.shuffle.value)
+            ACTION_REPEAT -> music.player.setRepeat(RepeatMode.entries[(music.player.repeat.value.ordinal + 1) % 3])
+            else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        }
+        refreshCustomLayout()
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
+    private fun thumbOf(music: Music, uri: String?): ByteArray? {
+        if (uri.isNullOrEmpty()) return null
+        synchronized(thumbCache) { thumbCache.get(uri)?.let { return it } }
+        val raw = try { music.files.cover(uri) } catch (_: java.io.IOException) { null } ?: return null
+        val small = shrinkBitmap(raw, 256) ?: return null
+        synchronized(thumbCache) { thumbCache.put(uri, small) }
+        return small
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun toMediaItem(music: Music, n: AutoBrowser.Node, includeArtwork: Boolean = false): MediaItem {
+        val mediaType = when (n.kind) {
+            AutoBrowser.NodeKind.Song -> MediaMetadata.MEDIA_TYPE_MUSIC
+            AutoBrowser.NodeKind.Album -> MediaMetadata.MEDIA_TYPE_ALBUM
+            AutoBrowser.NodeKind.Artist -> MediaMetadata.MEDIA_TYPE_ARTIST
+            AutoBrowser.NodeKind.Genre -> MediaMetadata.MEDIA_TYPE_GENRE
+            AutoBrowser.NodeKind.Playlist, AutoBrowser.NodeKind.SmartPlaylist -> MediaMetadata.MEDIA_TYPE_PLAYLIST
+            AutoBrowser.NodeKind.Folder, AutoBrowser.NodeKind.Root -> when (n.id) {
+                AutoBrowser.ALBUMS_ID -> MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS
+                AutoBrowser.ARTISTS_ID -> MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS
+                AutoBrowser.PLAYLISTS_ID -> MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS
+                else -> MediaMetadata.MEDIA_TYPE_FOLDER_MIXED
+            }
+        }
+        val styleExtras = Bundle().apply {
+            putInt(CONTENT_STYLE_BROWSABLE_HINT, if (n.id == AutoBrowser.ALBUMS_ID) CONTENT_STYLE_GRID_ITEM_HINT_VALUE else CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+            putInt(CONTENT_STYLE_PLAYABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+        }
+        val meta = MediaMetadata.Builder()
+            .setTitle(n.title)
+            .setArtist(n.subtitle.ifEmpty { null })
+            .setAlbumTitle(n.track?.displayAlbum ?: if (n.kind == AutoBrowser.NodeKind.Album) n.title else null)
+            .setTrackNumber(n.track?.trackNo?.takeIf { it > 0 })
+            .setIsBrowsable(n.browsable)
+            .setIsPlayable(n.playable)
+            .setMediaType(mediaType)
+            .setExtras(styleExtras)
+        if (includeArtwork) {
+            thumbOf(music, n.coverTrack?.uri)?.let { meta.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        }
+        return MediaItem.Builder().setMediaId(n.id).setMediaMetadata(meta.build()).build()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
+        val extras = Bundle().apply {
+            putBoolean(CONTENT_STYLE_SUPPORTED, true)
+            putInt(CONTENT_STYLE_BROWSABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+            putInt(CONTENT_STYLE_PLAYABLE_HINT, CONTENT_STYLE_LIST_ITEM_HINT_VALUE)
+        }
+        val outParams = LibraryParams.Builder().setExtras(extras).build()
+        val rootNode = when {
+            params?.isRecent == true -> AutoBrowser.carRecentRootNode()
+            params?.isSuggested == true -> AutoBrowser.suggestedRootNode()
+            else -> AutoBrowser.rootNode()
+        }
+        return Futures.immediateFuture(LibraryResult.ofItem(toMediaItem(Music.of(this), rootNode), outParams))
+    }
 
     @OptIn(UnstableApi::class)
     override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
@@ -60,7 +194,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         music.scope.launch(Dispatchers.IO) {
             try {
                 music.ensureRestored()
-                val nodes = AutoBrowser.children(music.db, parentId, page, pageSize).map(::toMediaItem)
+                val nodes = AutoBrowser.children(music.db, parentId, page, pageSize).map { toMediaItem(music, it, includeArtwork = true) }
                 future.set(LibraryResult.ofItemList(ImmutableList.copyOf(nodes), params))
             } catch (e: Exception) {
                 ErrorLog.write("auto", "onGetChildren($parentId): ${e.message}", e)
@@ -78,7 +212,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
             try {
                 music.ensureRestored()
                 val node = AutoBrowser.item(music.db, mediaId)
-                future.set(if (node != null) LibraryResult.ofItem(toMediaItem(node), null) else LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_IO))
+                future.set(if (node != null) LibraryResult.ofItem(toMediaItem(music, node, includeArtwork = true), null) else LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_IO))
             } catch (e: Exception) {
                 future.set(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_UNKNOWN))
             }
@@ -103,15 +237,52 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
         music.scope.launch(Dispatchers.IO) {
             music.ensureRestored()
-            val items = AutoBrowser.search(music.db, query, page, pageSize).map(::toMediaItem)
+            val items = AutoBrowser.search(music.db, query, page, pageSize).map { toMediaItem(music, it, includeArtwork = true) }
             future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
         }
         return future
     }
 
     @OptIn(UnstableApi::class)
-    override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
-        Futures.immediateFuture(mediaItems)
+    override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> {
+        val searchQuery = mediaItems.firstOrNull()?.requestMetadata?.searchQuery
+        if (searchQuery != null) {
+            val music = Music.of(this)
+            val future = SettableFuture.create<MutableList<MediaItem>>()
+            music.scope.launch(Dispatchers.IO) {
+                try {
+                    music.ensureRestored()
+                    val resolved = AutoBrowser.resolveSearchQueue(music.db, searchQuery)
+                    if (resolved != null && resolved.first.isNotEmpty()) {
+                        val firstTrack = resolved.first[resolved.second]
+                        val id = if (searchQuery.trim().isNotEmpty()) {
+                            "ctx:search:${URLEncoder.encode(searchQuery.trim(), "UTF-8")}/${firstTrack.id}"
+                        } else {
+                            "ctx:${AutoBrowser.RECENT_ID}/${firstTrack.id}"
+                        }
+                        val item = MediaItem.Builder()
+                            .setMediaId(id)
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(firstTrack.displayTitle)
+                                    .setArtist(firstTrack.displayArtist)
+                                    .setAlbumTitle(firstTrack.displayAlbum)
+                                    .setIsPlayable(true)
+                                    .setIsBrowsable(false)
+                                    .build(),
+                            ).build()
+                        future.set(mutableListOf(item))
+                    } else {
+                        future.set(mediaItems)
+                    }
+                } catch (_: Exception) {
+                    future.set(mediaItems)
+                }
+            }
+            return future
+        }
+        return Futures.immediateFuture(mediaItems)
+    }
 
     @OptIn(UnstableApi::class)
     @Suppress("OVERRIDE_DEPRECATION")
@@ -152,6 +323,33 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         session = null
         super.onDestroy()
     }
+
+    companion object {
+        const val ACTION_FAVORITE = "com.oldplayer.app.ACTION_FAVORITE"
+        const val ACTION_SHUFFLE = "com.oldplayer.app.ACTION_SHUFFLE"
+        const val ACTION_REPEAT = "com.oldplayer.app.ACTION_REPEAT"
+
+        val CMD_FAVORITE = SessionCommand(ACTION_FAVORITE, Bundle.EMPTY)
+        val CMD_SHUFFLE = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
+        val CMD_REPEAT = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
+
+        private const val CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED"
+        private const val CONTENT_STYLE_BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+        private const val CONTENT_STYLE_PLAYABLE_HINT = "android.media.browse.CONTENT_STYLE_PLAYABLE_HINT"
+        private const val CONTENT_STYLE_LIST_ITEM_HINT_VALUE = 1
+        private const val CONTENT_STYLE_GRID_ITEM_HINT_VALUE = 2
+    }
+}
+
+/** Covers travel to other processes over Binder, which only takes small ones. */
+private fun shrinkBitmap(data: ByteArray, targetSize: Int): ByteArray? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, o)
+    if (o.outWidth <= 0) return null
+    o.inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, minOf(o.outWidth, o.outHeight) / targetSize)))
+    o.inJustDecodeBounds = false
+    val image = BitmapFactory.decodeByteArray(data, 0, data.size, o) ?: return null
+    return ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray()
 }
 
 /** Shows the real player to Media3. The playlist it reports is only the previous, current and next song. */
@@ -165,22 +363,11 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
         scope.launch { merge(player.state, player.current, player.playing, player.queue, player.shuffle, player.repeat, player.seeks).collect { invalidateState() } }
         scope.launch {
             player.current.collectLatest { e ->
-                val data = e?.let { withContext(Dispatchers.IO) { try { music.files.cover(it.track.uri)?.let(::shrink) } catch (_: java.io.IOException) { null } } }
+                val data = e?.let { withContext(Dispatchers.IO) { try { music.files.cover(it.track.uri)?.let { raw -> shrinkBitmap(raw, 512) } } catch (_: java.io.IOException) { null } } }
                 cover = if (data != null) e.key to data else null
                 invalidateState()
             }
         }
-    }
-
-    /** Covers travel to other processes, which only take small ones. */
-    private fun shrink(data: ByteArray): ByteArray? {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, o)
-        if (o.outWidth <= 0) return null
-        o.inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, minOf(o.outWidth, o.outHeight) / 512)))
-        o.inJustDecodeBounds = false
-        val image = BitmapFactory.decodeByteArray(data, 0, data.size, o) ?: return null
-        return ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
     }
 
     private fun data(e: QueueEntry): MediaItemData {

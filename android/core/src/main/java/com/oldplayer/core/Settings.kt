@@ -78,6 +78,8 @@ class Settings(context: Context) {
     var floatingSize by number(22)
     var floatingY by number(-1)
     var wheelClicks by flag(true)
+    /** Auto-enter CarLife / Car Mode UI when Android switches to UI_MODE_TYPE_CAR. */
+    var autoCarMode by flag(true)
     /** Off by default: queries api.github.com on launch for the latest version number. */
     var autoCheckUpdates by flag(false)
     var ignoredUpdateVersion by text("")

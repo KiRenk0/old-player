@@ -12,7 +12,7 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-26，版本 1.9.1）
+## 当前状态（2026-12-26，版本 1.9.2）
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
@@ -29,12 +29,15 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
   - **重做 Cover Flow 3D 连续动效**：`CoverFlowView` 新增 `CoverFlowPhysics`（弱引用 `DisplayLinkProxy` 驱动 60–120 Hz `CADisplayLink`）与统一连续槽位（消除 `center`/`side` 拆分重建、C¹ 连续水平间距、Smoothstep `0° ↔ ∓68°` 旋转、一致变换顺序、浮点 `zIndex`、边缘渐隐、橡皮筋回弹与临界阻尼弹簧）；`TrackArtworkView` 新增 `resolvedImage` 消除缓存封面首帧闪烁；`IpodSkin` 移除转盘外层多余 `withAnimation`。
   - **新增可调节转盘震动强度**：`AppSettings.wheelHapticIntensity`（`0.0...1.0`，默认 `0.65`）与 `BackupSettings` 可选字段同步；`IpodSkin` 新增 `WheelHaptics`（`.light`/`.rigid`/`.medium` 连续强度映射）并在内置设置菜单提供 25/50/75/100% 档位切换，`SettingsSheet` 提供 5%–100% 实时预览滑块；`Phase2Tests` 新增备份往返断言。
   - **三端新增自动检查更新并弹窗提示（默认关闭）**：Windows / Android / iOS 设置页新增“启动时自动检查更新”开关（遵循默认不联网规则，开启后启动延迟查询 `api.github.com` 最新版本且不发送个人/曲库信息）；发现新版本时弹窗提供下载/更新、查看更新内容、忽略此版本与稍后提醒。
-- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
+- **新增 CarPlay（iOS）与 CarLife / 车载大屏界面（Android + iOS，仅移动端）**：
+  - **iOS**：新增 `CarPlayBrowser`（含 `Phase3Tests.testCarPlayBrowserTreeSearchAndQueue` 单测）、`CarPlaySceneDelegate`（原生 `CPTabBarTemplate` 4 标签 + `CPNowPlayingTemplate` 喜欢/随机/循环与队列联动 + 异步缩略图）、`CarModeView`（高对比度应用内驾驶界面）、`OldPlayer.carplay.entitlements`，并在 `PlayerStore.shared` / `AudioEngineController` / `Info.plist` / `project.yml` / `.github/workflows/ios.yml` 完成接入与校验（`swift test` / `xcodebuild` 待 macOS CI 验证）。
+  - **Android**：增强 `AutoBrowser`（`NodeKind`、`coverTrack`、`SONGS_ID`/`GENRES_ID`/`CAR_RECENT_ID`/`SUGGESTED_ID` 与语音搜索 `resolveSearchQueue`）和 `PlaybackService`（封面缩略图 `LruCache`、`CONTENT_STYLE`、语音搜索 `onAddMediaItems` 及喜欢/随机/循环自定义按钮）；`AndroidManifest.xml` 增加 `resizeableActivity`、`android.car.app.car_compatibility` 与 `com.baidu.carlife.media_support`；新增 `CarMode.kt` 大按钮车载大屏界面、`Settings.autoCarMode`（连接 `UI_MODE_TYPE_CAR` 自动切换）、`SettingsPages.kt` 与 `Ui.skinMenu` 入口；扩展 `AndroidAutoAndWidgetTest` 并新增 `CarLifeShots` / `CarLifePortraitShot`（均通过并目检截图）。
+- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
-1. 将 `v1.9.1` 推送至 GitHub Actions `macos-15-intel` 跑通 `swift test` 与 `xcodebuild` 无签名 `.ipa`，本地完成 Windows/Android/插件打包并发布 GitHub Release `v1.9.1`。
-2. 使用 Sideloadly / 爱思助手将 `v1.9.1` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测皮肤即时切换、Cover Flow 动效与转盘震动强度。
+1. 发布 `v1.9.2`（含 CarPlay / CarLife 改动），待 GitHub Actions `macos-15-intel` 跑通 `swift test`（含 `testCarPlayBrowserTreeSearchAndQueue`）与 `xcodebuild` 无签名 `.ipa`，并完成 Windows/Android/插件打包与 Release。
+2. 使用 Sideloadly / 爱思助手将 `v1.9.2` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测皮肤即时切换、Cover Flow 动效、转盘震动强度与车载大屏模式；Android 真机连接 CarLife / Android Auto 实测。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

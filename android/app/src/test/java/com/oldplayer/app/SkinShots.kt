@@ -163,3 +163,49 @@ class TabletShots : SkinShots() {
         shot("ip-wide", Skin.Iphone)
     }
 }
+
+@org.robolectric.annotation.Config(qualifiers = "zh-rCN-w960dp-h540dp-xhdpi")
+class CarLifeShots : SkinShots() {
+    @Test fun all() {
+        try {
+            shot("car-now", Skin.Iphone) {
+                rule.runOnUiThread { ui.speak("zh"); ui.enterCarMode() }
+            }
+            shot("car-lib", Skin.Iphone) {
+                rule.runOnUiThread { ui.enterCarMode() }
+                settle()
+                tap("曲库")
+            }
+            shot("car-album", Skin.Iphone) {
+                rule.runOnUiThread { ui.enterCarMode() }
+                settle()
+                tap("曲库")
+                settle()
+                tap("Blue Hour")
+            }
+            shot("car-queue", Skin.Iphone) {
+                rule.runOnUiThread { ui.enterCarMode() }
+                settle()
+                tap("队列")
+            }
+            shot("car-en", Skin.Iphone) {
+                rule.runOnUiThread { ui.speak("en"); ui.enterCarMode() }
+            }
+        } finally {
+            rule.runOnUiThread { ui.speak(""); ui.exitCarMode() }
+        }
+    }
+}
+
+@org.robolectric.annotation.Config(qualifiers = PHONE)
+class CarLifePortraitShot : SkinShots() {
+    @Test fun portrait() {
+        try {
+            shot("car-portrait", Skin.Iphone) {
+                rule.runOnUiThread { ui.speak("zh"); ui.enterCarMode() }
+            }
+        } finally {
+            rule.runOnUiThread { ui.speak(""); ui.exitCarMode() }
+        }
+    }
+}

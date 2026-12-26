@@ -146,6 +146,14 @@ class MainActivity : ComponentActivity() {
         ui.inPip = isInPictureInPictureMode
     }
 
+    private fun isSystemCarMode(config: android.content.res.Configuration): Boolean =
+        (config.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_CAR
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ui.updateSystemCarMode(isSystemCarMode(newConfig))
+    }
+
     private var asking: WriteAsk? = null
     private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
     private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
@@ -166,6 +174,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui.of(this)
+        ui.updateSystemCarMode(isSystemCarMode(resources.configuration))
         androidx.core.content.ContextCompat.registerReceiver(
             this, pipReceiver,
             android.content.IntentFilter().apply { addAction(ACTION_PIP_PREV); addAction(ACTION_PIP_TOGGLE); addAction(ACTION_PIP_NEXT) },
@@ -193,11 +202,16 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (ui.playing) ui.refreshPosition(); delay(200) } } }
         setContent {
             CompositionLocalProvider(LocalUi provides ui) {
-                val dark = ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod // pale skins need dark clock and battery
-                LaunchedEffect(dark) {
+                val dark = ui.inCarMode || (ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod) // pale skins need dark clock and battery
+                LaunchedEffect(dark, ui.inCarMode) {
                     val clear = androidx.compose.ui.graphics.Color.Transparent.toArgb()
                     val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
-                    enableEdgeToEdge(style, if (ui.skin == Skin.Iphone) SystemBarStyle.dark(clear) else style)
+                    enableEdgeToEdge(style, if (ui.inCarMode || ui.skin == Skin.Iphone) SystemBarStyle.dark(clear) else style)
+                }
+                DisposableEffect(ui.inCarMode) {
+                    val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (ui.inCarMode) window.addFlags(flag) else window.clearFlags(flag)
+                    onDispose { if (ui.inCarMode) window.clearFlags(flag) }
                 }
                 Skins()
             }
@@ -266,6 +280,13 @@ fun Skins() {
     key(ui.english) {
         if (ui.inPip) {
             PipView()
+        } else if (ui.inCarMode) {
+            Box(Modifier.fillMaxSize()) {
+                CarModeScreen()
+                Windows()
+                if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding())
+                MenuSheet()
+            }
         } else {
             Box(Modifier.fillMaxSize()) {
                 when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
