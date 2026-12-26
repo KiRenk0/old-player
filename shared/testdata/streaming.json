@@ -1,0 +1,43 @@
+{
+  "locked": [
+    ["歌手 - 歌名.ncm", "netease"],
+    ["LOUD.NCM", "netease"],
+    ["a.qmc0", "qq"],
+    ["a.qmcflac", "qq"],
+    ["a.mflac", "qq"],
+    ["a.mflac0", "qq"],
+    ["a.mgg", "qq"],
+    ["a.mgg1", "qq"],
+    ["a.kgm", "kugou"],
+    ["a.kgma", "kugou"],
+    ["a.vpr", "kugou"],
+    ["a.kgg", "kugou"],
+    ["a.kwm", "kuwo"],
+    ["0.0.1766712345.v3.exo", "youtube"],
+    ["a.m4p", "apple"],
+    ["a.mp3", null],
+    ["a.flac", null],
+    ["a.m4a", null],
+    ["tracker.xm", null],
+    ["ncm", null],
+    ["a.ncm.lrc", null],
+    ["", null]
+  ],
+  "places": [
+    ["D:\\CloudMusic\\a.mp3", "netease"],
+    ["C:\\Users\\me\\Music\\CloudMusic\\VipSongsDownload\\a.ncm", "netease"],
+    ["/storage/emulated/0/Download/netease/cloudmusic/Music/a.mp3", "netease"],
+    ["/storage/emulated/0/qqmusic/song/a.flac", "qq"],
+    ["/storage/emulated/0/kgmusic/download/a.mp3", "kugou"],
+    ["C:\\KuGou\\a.mp3", "kugou"],
+    ["D:\\KwDownload\\song\\a.mp3", "kuwo"],
+    ["/storage/emulated/0/KuwoMusic/music/a.mp3", "kuwo"],
+    ["C:\\Takeout\\YouTube and YouTube Music\\music (library and uploads)\\a.mp3", "youtube"],
+    ["C:\\Takeout\\YouTube 和 YouTube Music\\a.mp3", "youtube"],
+    ["C:\\Users\\me\\Music\\iTunes\\iTunes Media\\Music\\a.m4a", "apple"],
+    ["C:\\Music\\a.mp3", null],
+    ["C:\\Music\\qqmusic.mp3", null],
+    ["C:\\Music\\My CloudMusic picks\\a.mp3", null],
+    ["", null]
+  ]
+}

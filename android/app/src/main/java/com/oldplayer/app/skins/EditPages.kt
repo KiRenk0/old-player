@@ -226,6 +226,32 @@ fun DuplicatesPage() {
     }
 }
 
+/** Leads to the folders where QQ Music, NetEase and others keep downloads. Android lets the user, not the app, open them. */
+@Composable
+fun StreamingPage() {
+    val ui = LocalUi.current
+    val counts = remember(ui.tracks) { ui.tracks.filter { !it.isNetwork }.groupingBy { StreamingDownloads.placeOf(android.net.Uri.decode(it.uri))?.id }.eachCount() }
+    PageFrame(t("流媒体下载", "Streaming downloads")) {
+        Block(t("选择软件", "Choose the app"), t("点一个软件，会在它常用的下载位置打开文件夹选择器，再点“使用此文件夹”。如果位置不对，请在那个软件的设置里查看下载目录。文件留在原处，不会被移动或修改。",
+            "Tap an app: the folder picker opens where it usually keeps downloads, then tap “Use this folder”. If that is not the place, look up the download folder in that app's settings. Files stay where they are, unchanged.")) {
+            for (app in StreamingDownloads.apps.filter { it.places.isNotEmpty() }) {
+                val n = counts[app.id] ?: 0
+                GoRow(app.name, if (n > 0) t("曲库里有 $n 首", if (n == 1) "1 song here" else "$n songs here") else "") {
+                    val storage = android.os.Environment.getExternalStorageDirectory()
+                    ui.askForFolder(app.places.firstOrNull { java.io.File(storage, it).isDirectory } ?: app.places[0])
+                }
+            }
+            GoRow(t("其他文件夹…", "Another folder…")) { ui.askForFolder() }
+        }
+        Block(t("哪些能播放", "What can be played"), t("Old Player 不解密任何文件。扫描时遇到加密文件，会告诉你有多少个、来自哪个软件。",
+            "Old Player decrypts nothing. When a scan meets protected files, it tells you how many there are and which app they belong to.")) {
+            GoRow(t("可以播放", "Playable"), "MP3, FLAC, M4A, OGG…", onClick = null)
+            GoRow(t("只能在原来的软件里播放", "Only in their own app"), "ncm, mflac, mgg, kgm, kwm…", onClick = null)
+            GoRow("YouTube Music", t("离线内容读不到；导出的歌曲可以", "Offline songs are out of reach; exported ones work"), onClick = null)
+        }
+    }
+}
+
 @Composable
 fun ErrorLogPage() {
     val ui = LocalUi.current

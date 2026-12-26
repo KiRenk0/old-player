@@ -102,6 +102,8 @@ final class PlayerStore: ObservableObject {
     private(set) var lastPositionTimestamp: Date = Date()
     @Published var searchQuery: String = ""
     @Published var scanningText: String? = nil
+    /// Protected downloads the last scan left out, by streaming client.
+    @Published var lockedDownloads: [String: Int] = [:]
     @Published var toastMessage: String? = nil
     @Published var showSettingsSheet: Bool = false
     @Published var showFolderImporter: Bool = false
@@ -635,9 +637,12 @@ final class PlayerStore: ObservableObject {
         let roots = resolveBookmarkUrls()
         let report = await scanner.scan(db: db, extraRoots: roots, forceRescan: force)
         scanningText = nil
+        lockedDownloads = report.locked
         reloadFromDb()
         if report.addedOrUpdated > 0 || report.removed > 0 || force {
-            toast(Tr("已更新 \(report.addedOrUpdated) 首歌曲", "Updated \(report.addedOrUpdated) tracks"))
+            let locked = force && !report.locked.isEmpty
+                ? Tr("\n加密文件不能播放：", "\nProtected, not playable: ") + StreamingDownloads.describe(report.locked) : ""
+            toast(Tr("已更新 \(report.addedOrUpdated) 首歌曲", "Updated \(report.addedOrUpdated) tracks") + locked)
         }
     }
 
@@ -660,6 +665,10 @@ final class PlayerStore: ObservableObject {
     }
 
     func openExternalFile(_ url: URL) {
+        if let app = StreamingDownloads.lockedBy(url.lastPathComponent) {
+            toast(Tr("这是\(app.name)的加密下载文件，只能在原来的软件里播放", "This is a protected download of \(app.name) and only plays in its own app"))
+            return
+        }
         let docs = LibraryScanner.documentsDirectory()
         let target = docs.appendingPathComponent(url.lastPathComponent)
         let scoped = url.startAccessingSecurityScopedResource()

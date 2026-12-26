@@ -132,6 +132,7 @@ public partial class App
                 System.Windows.Window dialog = parts[1] switch
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
+                    "streaming" => new Dialogs.StreamingDialog(model.Settings.Folders),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };
                 dialog.Owner = Shell;

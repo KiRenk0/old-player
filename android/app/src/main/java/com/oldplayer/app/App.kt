@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             ui.wishes.collect {
                 when (it) {
-                    Wish.PickFolder -> pick.launch(null)
+                    Wish.PickFolder -> pick.launch(ui.folderHint.also { ui.folderHint = null })
                     Wish.PickImage -> image.launch("image/*")
                     Wish.PickPlugin -> plugin.launch(arrayOf("*/*")) // file managers disagree about the type of a zip
                     Wish.ImportM3u -> importM3u.launch(arrayOf("*/*"))

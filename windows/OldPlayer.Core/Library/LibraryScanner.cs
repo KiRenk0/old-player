@@ -3,12 +3,13 @@ using System.Collections.Concurrent;
 namespace OldPlayer.Core.Library;
 
 public sealed record ScanProgress(int Done, int Total, string Current);
-public sealed record ScanResult(int Added, int Removed, IReadOnlyList<(string Path, string Error)> Failed);
+/// <param name="Locked">Protected downloads that were seen and left out, counted by the id of their streaming client.</param>
+public sealed record ScanResult(int Added, int Removed, IReadOnlyList<(string Path, string Error)> Failed, IReadOnlyDictionary<string, int> Locked);
 
 /// <summary>Reads music folders into the database. Never writes to them.</summary>
 public sealed class LibraryScanner(LibraryDb db)
 {
-    private static readonly EnumerationOptions Walk = new()
+    internal static readonly EnumerationOptions Walk = new()
     {
         RecurseSubdirectories = true, IgnoreInaccessible = true,
         AttributesToSkip = FileAttributes.System | FileAttributes.Hidden,
@@ -20,12 +21,18 @@ public sealed class LibraryScanner(LibraryDb db)
         var reachable = folders.Where(Directory.Exists).ToList();
         var audio = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cues = new List<string>();
+        var locked = new Dictionary<string, HashSet<string>>(); // sets, because folders may lie inside each other
         foreach (var folder in reachable)
             foreach (var path in Directory.EnumerateFiles(folder, "*", Walk))
             {
                 cancel.ThrowIfCancellationRequested();
                 if (AudioFiles.IsAudio(path)) audio.Add(path);
                 else if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) cues.Add(path);
+                else if (StreamingDownloads.LockedBy(path) is { } app)
+                {
+                    if (!locked.TryGetValue(app.Id, out var paths)) locked[app.Id] = paths = new(StringComparer.OrdinalIgnoreCase);
+                    paths.Add(path);
+                }
             }
 
         var sheets = MapCues(cues, audio);
@@ -55,11 +62,16 @@ public sealed class LibraryScanner(LibraryDb db)
         var gone = known.Keys.Where(k => !k.StartsWith("src://", StringComparison.Ordinal) && !audio.Contains(k)
             && !folders.Except(reachable).Any(f => IsUnder(k, f))).ToList();
         db.Remove(gone);
-        return new ScanResult(todo.Count - failed.Count, gone.Count, [.. failed]);
+        return new ScanResult(todo.Count - failed.Count, gone.Count, [.. failed], locked.ToDictionary(l => l.Key, l => l.Value.Count));
     }
 
-    private static bool IsUnder(string path, string folder) =>
-        path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    /// <summary>The root of a drive keeps its separator when trimmed, so it must not get a second one.</summary>
+    internal static bool IsUnder(string path, string folder)
+    {
+        var start = Path.TrimEndingDirectorySeparator(folder);
+        if (!Path.EndsInDirectorySeparator(start)) start += Path.DirectorySeparatorChar;
+        return path.StartsWith(start, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Includes the CUE sheet, so editing the sheet refreshes its tracks.</summary>
     private static (long, long) Fingerprint(string path, string? cue)

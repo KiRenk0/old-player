@@ -77,6 +77,11 @@ struct SettingsSheet: View {
                     } label: {
                         Label(Tr("导入音频文件", "Import Audio Files"), systemImage: "doc.badge.plus")
                     }
+                    NavigationLink {
+                        StreamingDownloadsView()
+                    } label: {
+                        Label(Tr("导入流媒体下载的歌曲", "Import Streaming Downloads"), systemImage: "square.and.arrow.down.on.square")
+                    }
                     Button {
                         Task { await store.rescan(force: true) }
                     } label: {

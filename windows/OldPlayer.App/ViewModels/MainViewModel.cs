@@ -646,8 +646,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Reload();
             if (troubles.Count > 0) { ShowMessage(string.Join('\n', troubles)); return; }
             var failed = result.Failed.Count > 0 ? Tr($"，{result.Failed.Count} 个文件无法读取", $", {Lang.Many(result.Failed.Count, "file")} could not be read") : "";
+            if (result.Locked.Count > 0)
+                failed += Tr($"\n有加密的下载文件不能播放：{StreamingDownloads.Describe(result.Locked)}。它们只能在原来的软件里播放。",
+                    $"\nProtected downloads cannot be played: {StreamingDownloads.Describe(result.Locked)}. Only their own app can play them.");
             if (result.Added + remote + result.Removed + result.Failed.Count > 0) ShowMessage(Tr($"更新了 {result.Added + remote} 首，移除 {result.Removed} 首{failed}", $"{result.Added + remote} updated, {result.Removed} removed{failed}"));
-            else if (byHand) ShowMessage(Tr("曲库已是最新", "The library is up to date"));
+            else if (byHand) ShowMessage(Tr("曲库已是最新", "The library is up to date") + failed);
         }
         catch (OperationCanceledException) { Reload(); }
         catch (Exception e) { ErrorLog.Write("scan", e.Message, e); Reload(); ShowMessage(Tr($"扫描中断：{e.Message}", $"Scan stopped: {e.Message}")); }
@@ -728,20 +731,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public async Task OpenFilesAsync(IEnumerable<string> paths)
     {
         var known = _all.Where(t => !t.IsNetwork).ToLookup(t => t.Uri, StringComparer.OrdinalIgnoreCase);
-        var (tracks, failed) = await Task.Run(() =>
+        var (tracks, failed, locked) = await Task.Run(() =>
         {
             var found = new List<Track>();
             var bad = 0;
+            var shut = new Dictionary<string, int>();
             foreach (var path in paths.SelectMany<string, string>(p => Directory.Exists(p)
                          ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(AudioFiles.IsAudio).Order(StringComparer.CurrentCultureIgnoreCase) : [p]))
                 if (known[path].Any()) found.AddRange(known[path].OrderBy(t => t.CueStartMs));
+                else if (StreamingDownloads.LockedBy(path) is { } app) shut[app.Id] = shut.GetValueOrDefault(app.Id) + 1;
                 else
                     try { found.Add(TagService.Read(path)); }
                     catch (Exception e) when (e is DecoderException or IOException or UnauthorizedAccessException) { bad++; }
-            return (found, bad);
+            return (found, bad, shut);
         });
         if (tracks.Count > 0) Player.PlayAll(tracks);
-        if (failed > 0) ShowMessage(Tr($"{failed} 个文件无法打开", $"{Lang.Many(failed, "file")} could not be opened"));
+        if (locked.Count > 0) ShowMessage(Tr($"这是加密的下载文件，只能在原来的软件里播放：{StreamingDownloads.Describe(locked)}", $"These downloads are protected and only play in their own app: {StreamingDownloads.Describe(locked)}"));
+        else if (failed > 0) ShowMessage(Tr($"{failed} 个文件无法打开", $"{Lang.Many(failed, "file")} could not be opened"));
     }
 
     /// <summary>Measures loudness and stores the ReplayGain in the library. The files themselves are not touched.</summary>

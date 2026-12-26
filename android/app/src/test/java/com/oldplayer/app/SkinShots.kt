@@ -144,6 +144,21 @@ class PageShots : SkinShots() {
     }
 }
 
+@org.robolectric.annotation.Config(qualifiers = PHONE)
+class StreamingShots : SkinShots() {
+    @Test fun all() {
+        for (skin in listOf(Skin.Iphone, Skin.Ipod, Skin.Wmp9, Skin.Wmp11, Skin.Wmp12)) shot("stream-${skin.name.lowercase()}", skin) { rule.runOnUiThread { ui.windows.add(Window.Streaming) } }
+        rule.runOnUiThread { ui.speak("en") }
+        shot("stream-en", Skin.Iphone) { rule.runOnUiThread { ui.windows.add(Window.Streaming) } }
+        rule.runOnUiThread { ui.speak("zh") }
+    }
+}
+
+@org.robolectric.annotation.Config(qualifiers = TABLET)
+class StreamingTabletShot : SkinShots() {
+    @Test fun all() = shot("stream-tablet", Skin.Iphone) { rule.runOnUiThread { ui.windows.add(Window.Streaming) } }
+}
+
 @org.robolectric.annotation.Config(qualifiers = TURNED)
 class TurnedShots : SkinShots() {
     @Test fun all() {

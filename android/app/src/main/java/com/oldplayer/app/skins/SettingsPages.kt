@@ -76,6 +76,7 @@ fun SettingsPage() {
                 GoRow(name) { ui.menu = Menu(name.substringAfterLast('/'), listOf(Action(t("从曲库移除", "Remove from library"), Icons.Close, danger = true) { changed { s.folders -= f; ui.music.rescan(true) } })) }
             }
             GoRow(t("添加文件夹…", "Add a folder…")) { ui.askForFolder() }
+            GoRow(t("导入流媒体下载的歌曲…", "Import streaming downloads…")) { ui.windows.add(Window.Streaming) }
             GoRow(t("重新扫描", "Scan again"), ui.scanning ?: "") { ui.music.rescan(true) }
         }
         Block(t("网络曲库", "Network libraries"), t("服务器只在手动重新扫描时读取。密码用手机的密钥库加密后保存。", "Servers are only read when you scan by hand. Passwords are encrypted with the phone's key store.")) {

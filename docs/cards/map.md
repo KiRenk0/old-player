@@ -52,6 +52,7 @@ verified: e85faa1
 | 界面状态 | `WA/ViewModels/MainViewModel.cs` | `AA/ui/Ui.kt` |
 | 内核入口 | `WA/ViewModels/MainViewModel.cs` | `AC/Music.kt` |
 | 启动、命令行、换皮肤 | `WA/App.xaml.cs` | `AA/App.kt` |
+| 流媒体下载的识别和导入 | `WC/Library/StreamingDownloads.cs`、`WA/Dialogs/StreamingDialog.*` | `AC/library/StreamingDownloads.kt`、`AA/skins/EditPages.kt` `StreamingPage`（iOS：`StreamingDownloads.swift`、`UI/StreamingDownloadsView.swift`） |
 | 智能播放列表 | `WC/Library/SmartPlaylist.cs` | `AC/library/SmartPlaylist.kt` |
 | M3U 导入导出 | `WC/Library/M3u.cs` | `AC/library/M3u.kt` |
 | 备份恢复 | `WC/Library/Backup.cs` | `AC/library/Backup.kt` |
