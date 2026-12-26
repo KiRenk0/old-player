@@ -275,6 +275,7 @@ class SelfieStage(private val context: Context, private val onState: (String?) -
 
     @SuppressLint("MissingPermission") // whoever calls has it; without, the exception says so
     fun openCamera(front: Boolean) = onGl {
+        if (cameraOff) return@onGl
         stopCamera()
         val mine = ++asked
         try {
@@ -305,7 +306,12 @@ class SelfieStage(private val context: Context, private val onState: (String?) -
         } catch (_: SecurityException) {
             tell(t("需要摄像头权限", "Camera permission required"))
         } catch (e: CameraAccessException) {
-            tell(t("摄像头不可用：${e.message}", "Camera unavailable: ${e.message}"))
+            ErrorLog.write("selfie", e.message ?: "$e", e)
+            tell(when (e.reason) {
+                CameraAccessException.CAMERA_DISABLED -> t("系统停用了摄像头", "The camera is switched off in the system")
+                CameraAccessException.CAMERA_IN_USE, CameraAccessException.MAX_CAMERAS_IN_USE -> t("摄像头正被其他应用使用", "Another app is using the camera")
+                else -> t("摄像头不可用", "Camera unavailable")
+            })
         }
     }
 
@@ -373,14 +379,16 @@ class SelfieStage(private val context: Context, private val onState: (String?) -
         }
     }
 
-    private companion object {
-        const val RECORDABLE = 0x3142 // EGL_RECORDABLE_ANDROID
-        const val VERTEX = "attribute vec2 corner; attribute vec2 at; uniform mat4 place; uniform mat4 from; varying vec2 spot;\n" +
+    companion object {
+        /** For tests: the camera stays off. */
+        @Volatile var cameraOff = false
+        private const val RECORDABLE = 0x3142 // EGL_RECORDABLE_ANDROID
+        private const val VERTEX = "attribute vec2 corner; attribute vec2 at; uniform mat4 place; uniform mat4 from; varying vec2 spot;\n" +
             "void main() { gl_Position = place * vec4(corner, 0.0, 1.0); spot = (from * vec4(at, 0.0, 1.0)).xy; }"
-        const val FLAT = "precision mediump float; varying vec2 spot; uniform sampler2D picture; void main() { gl_FragColor = texture2D(picture, spot); }"
-        const val CAMERA = "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 spot; uniform samplerExternalOES picture; uniform vec4 colours[3];\n" +
+        private const val FLAT = "precision mediump float; varying vec2 spot; uniform sampler2D picture; void main() { gl_FragColor = texture2D(picture, spot); }"
+        private const val CAMERA = "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 spot; uniform samplerExternalOES picture; uniform vec4 colours[3];\n" +
             "void main() { vec4 c = vec4(texture2D(picture, spot).rgb, 1.0); gl_FragColor = vec4(clamp(vec3(dot(colours[0], c), dot(colours[1], c), dot(colours[2], c)), 0.0, 1.0), 1.0); }"
 
-        fun floats(vararg v: Float) = ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(v); position(0) }
+        private fun floats(vararg v: Float) = ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(v); position(0) }
     }
 }

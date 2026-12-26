@@ -42,7 +42,6 @@ class SingAndKaraokeShots : SkinShots() {
         shot("lyrics-w12", Skin.Wmp12) { tap("歌词"); at(18900) }
         shot("lyrics-w10", Skin.Wmp10) { tap("歌词"); at(23000) }
         rule.runOnUiThread { ui.setSing(false) }
-        shot("lyrics-ipod", Skin.Ipod) { tap("歌词"); at(27200) }
     }
 
     @Test

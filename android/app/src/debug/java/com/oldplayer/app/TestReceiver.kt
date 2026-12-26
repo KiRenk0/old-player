@@ -85,6 +85,8 @@ class TestReceiver : BroadcastReceiver() {
             "update" -> screen(music) { updater.tap() }
             "install" -> Ui.of(music.context).updater.install(File(music.context.cacheDir, "update/$arg"))
             "lang" -> screen(music) { speak(arg) }
+            "sing" -> screen(music) { if (arg == "off") setSing(false) else setSing(true, arg.toFloat()) }
+            "selfie" -> screen(music) { SelfieStage.cameraOff = arg != "camera"; openSelfieSing() } // the camera would be the PC's
             "window" -> screen(music) {
                 windows.clear()
                 val songs = tracks.filter { !it.isNetwork }.take(5)
@@ -98,7 +100,7 @@ class TestReceiver : BroadcastReceiver() {
         }
         if (what != "status") Thread.sleep(400)
         val i = player.playing.value?.second
-        return "state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
+        return "sing=${player.engine.singState} state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
             .format(player.engine.position)
     }
 
