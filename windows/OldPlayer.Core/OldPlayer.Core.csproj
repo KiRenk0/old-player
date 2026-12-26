@@ -6,6 +6,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <RootNamespace>OldPlayer.Core</RootNamespace>
+    <!-- The voice network has to keep up with the music in Debug builds too. -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="OldPlayer.Core.Lang" Static="true" />

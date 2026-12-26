@@ -350,7 +350,7 @@
                         <Rectangle><Rectangle.Fill><RadialGradientBrush Center="0.5,0.35" GradientOrigin="0.5,0.35" RadiusX="0.7" RadiusY="0.7"><GradientStop Offset="0" Color="#38FFFFFF"/><GradientStop Offset="1" Color="#70000000"/></RadialGradientBrush></Rectangle.Fill></Rectangle>
                         <c:ReflectedCover x:Name="BigCover" Track="{Binding Current}" Margin="24,22,24,4"/>
                     </Grid>
-                    <Grid x:Name="WordsSheet" Visibility="Collapsed"><Rectangle Fill="#A0000000"/><c:LyricsView ActiveBrush="White" IdleBrush="#90FFFFFF" FontSize="19" Margin="10,0"/></Grid>
+                    <Grid x:Name="WordsSheet" Visibility="Collapsed"><Rectangle Fill="#A0000000"/><c:LyricsView ActiveBrush="White" FontSize="19" Margin="10,0"/></Grid>
                     <ContentControl x:Name="VizSheet" Visibility="Collapsed" Focusable="False"/>
                     <Border x:Name="QueueSheet" Visibility="Collapsed" Background="#C0000000">
                         <DockPanel>

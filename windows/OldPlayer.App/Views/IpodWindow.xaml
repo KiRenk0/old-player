@@ -83,7 +83,7 @@
 
                 <Grid x:Name="WordsLayer" Visibility="Collapsed" Background="Black" Margin="0,21,0,0">
                     <Image Source="{Binding Backdrop}" Stretch="UniformToFill" Opacity="0.5"/>
-                    <c:LyricsView ActiveBrush="White" IdleBrush="#90FFFFFF" FontSize="14.5"/>
+                    <c:LyricsView ActiveBrush="White" FontSize="14.5"/>
                 </Grid>
                 <ContentControl x:Name="VizLayer" Visibility="Collapsed" Focusable="False"/>
 

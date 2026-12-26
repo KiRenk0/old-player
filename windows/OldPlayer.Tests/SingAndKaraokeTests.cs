@@ -18,7 +18,7 @@ public class SingAndKaraokeTests
         Assert.InRange(line.KaraokeProgress(7500), 0.3, 0.7);
         Assert.Equal(1.0, line.KaraokeProgress(10000));
 
-        // Intro countdown (>= 2.4s before first line)
+        // Intro countdown (>= 4 s before first line)
         var cdIntro = cjk.CountdownState(1200);
         Assert.True(cdIntro.Active);
         Assert.Equal(0, cdIntro.NextLineIndex);
@@ -30,7 +30,6 @@ public class SingAndKaraokeTests
         var engTokens = eng.Lines[0].KaraokeWords();
         Assert.Equal(3, engTokens.Count);
         Assert.Equal("Hello world tonight", string.Concat(engTokens.Select(t => t.Text)));
-        Assert.NotNull(eng.Lines[0].ActiveWordState(2500));
 
         // True word-timed LRC keeps exact timings
         var enhanced = LyricParser.Parse("[00:01.00]<00:01.00>Hi <00:02.00>there<00:03.00>\n[00:08.00]Again");
@@ -41,7 +40,7 @@ public class SingAndKaraokeTests
         Assert.Equal(2000, enhTokens[1].StartMs);
         Assert.Equal(3000, enhTokens[1].EndMs);
 
-        // Interlude countdown (8000 - 3000 = 5000 >= 2400)
+        // Interlude countdown (8000 - 3000 = 5000 >= 4000)
         var cdGap = enhanced.CountdownState(5500);
         Assert.True(cdGap.Active);
         Assert.Equal(1, cdGap.NextLineIndex);
@@ -50,20 +49,27 @@ public class SingAndKaraokeTests
     }
 
     [Fact]
-    public void BackupSettings_round_trips_LyricStyle()
+    public void A_backup_that_still_names_a_lyric_style_can_be_read()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"op-bak-k-{Guid.NewGuid():N}.db");
-        try
-        {
-            using var db = new LibraryDb(dbPath);
-            var json = Backup.ExportJson(db, new BackupSettings(LyricStyle: LyricStyles.RetroKaraoke));
-            var parsed = Backup.Parse(json);
-            Assert.Equal(LyricStyles.RetroKaraoke, parsed.Settings.LyricStyle);
-        }
-        finally
-        {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            try { if (File.Exists(dbPath)) File.Delete(dbPath); } catch (IOException) { }
-        }
+        var parsed = Backup.Parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricStyle":"retro","shuffle":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""");
+        Assert.True(parsed.Settings.Shuffle);
+    }
+
+    [Fact]
+    public void The_line_being_sung_comes_to_rest_at_its_place()
+    {
+        var d = LyricParser.Parse("[00:01.00]a\n[00:02.00]b\n[00:03.00]c\n[00:05.00]d");
+        var m = new LyricMotion();
+        m.Lay(d, [50, 50, 50, 50]);
+        for (var i = 0; i < 300; i++) m.Step(1 / 60.0, 2000, 0, 500, 30, false);
+        Assert.Equal(1, m.Current);
+        Assert.Equal(150, m.Y(1), 1);
+        Assert.Equal(100, m.Y(0), 1);
+        Assert.True(m.Active(1) > 0.99 && m.Active(2) < 0.01);
+        Assert.False(m.Step(1 / 60.0, 2000, 0, 500, 30, false));
+        // The next one: those above set out before those below.
+        m.Step(1 / 60.0, 3000, 1, 500, 30, false);
+        for (var i = 0; i < 4; i++) m.Step(1 / 60.0, 3000, 1, 500, 30, false);
+        Assert.True(100 - m.Y(0) > 200 - m.Y(2));
     }
 }

@@ -636,6 +636,9 @@ public sealed class PlaybackEngine : IDisposable
         });
     }
 
+    /// <summary>For recording: what has been heard since <paramref name="from"/>. See <see cref="AudioTap.Heard"/>.</summary>
+    public int Heard(ref long from, Span<float> stereo) => _output is { } o ? Tap.Heard(ref from, o.LatencyFrames, stereo) : 0;
+
     /// <summary>Copies the audio being heard right now for the visualiser.</summary>
     public bool SnapshotAudible(Span<float> left, Span<float> right)
     {
@@ -723,6 +726,26 @@ public sealed class AudioTap
             samples[head..].CopyTo(_data);
             _frames += samples.Length / _channels;
             _lastWrite = Stopwatch.GetTimestamp();
+        }
+    }
+
+    /// <summary>What has been heard since <paramref name="from"/>, which moves on; pass -1 to begin now. Stereo. Returns frames.</summary>
+    public int Heard(ref long from, long latencyFrames, Span<float> stereo)
+    {
+        lock (_lock)
+        {
+            var end = Math.Max(0, _frames - latencyFrames);
+            if (from < 0 || from > _frames || from < _frames - _data.Length / _channels) { from = end; return 0; }
+            var count = (int)Math.Min(end - from, stereo.Length / 2);
+            if (count <= 0) return 0;
+            var r = _channels > 1 ? 1 : 0;
+            for (var i = 0; i < count; i++)
+            {
+                var at = (int)((from + i) % (_data.Length / _channels)) * _channels;
+                (stereo[2 * i], stereo[2 * i + 1]) = (_data[at], _data[at + r]);
+            }
+            from += count;
+            return count;
         }
     }
 

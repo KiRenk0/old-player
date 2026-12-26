@@ -11,31 +11,15 @@
                 <TextBlock Text="{Binding Current.DisplayArtist}" Foreground="#C8FFFFFF" FontSize="13.5" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"/>
                 <TextBlock Text="{Binding FormatText}" Foreground="#80FFFFFF" FontSize="11" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
             </StackPanel>
-            <c:LyricsView Grid.Column="1" ActiveBrush="White" IdleBrush="#8CFFFFFF" FontSize="22"/>
+            <c:LyricsView Grid.Column="1" ActiveBrush="White" FontSize="30" Margin="0,0,60,0"/>
         </Grid>
 
-        <!-- Bottom-left Sing & Karaoke Style Toolbar -->
-        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,10" Background="#5C10141E" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="14" Padding="8,4">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <RadioButton GroupName="LyricStyleGroup" IsChecked="{Binding IsAppleLyricStyle, Mode=OneWay}" Click="OnStyleApple" Margin="0,0,4,0" Cursor="Hand"
-                             Content="Apple Music" Foreground="White" FontSize="11" VerticalContentAlignment="Center"/>
-                <RadioButton GroupName="LyricStyleGroup" IsChecked="{Binding IsRetroLyricStyle, Mode=OneWay}" Click="OnStyleRetro" Margin="0,0,4,0" Cursor="Hand"
-                             Content="{c:Tr '老式 KTV', 'Retro KTV'}" Foreground="White" FontSize="11" VerticalContentAlignment="Center"/>
-                <RadioButton GroupName="LyricStyleGroup" IsChecked="{Binding IsStandardLyricStyle, Mode=OneWay}" Click="OnStyleStandard" Margin="0,0,10,0" Cursor="Hand"
-                             Content="{c:Tr '标准', 'Standard'}" Foreground="White" FontSize="11" VerticalContentAlignment="Center"/>
-                <Border Width="1" Height="16" Background="#40FFFFFF" Margin="0,0,10,0"/>
-                <ToggleButton IsChecked="{Binding SingEnabled, Mode=TwoWay}" Content="{c:Tr '🎤 唱歌', '🎤 Sing'}"
-                              Padding="8,2" FontSize="11" Cursor="Hand" Foreground="White" Background="#44252C3D" BorderBrush="#55FFFFFF"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0"
-                            Visibility="{Binding SingEnabled, Converter={StaticResource ShowIf}}">
-                    <TextBlock Text="{c:Tr '人声', 'Vocal'}" Foreground="#C0FFFFFF" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <Slider Width="82" Minimum="0" Maximum="1" SmallChange="0.02" LargeChange="0.1" Value="{Binding VocalLevel, Mode=TwoWay}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding VocalLevelText}" Foreground="White" FontSize="10.5" Width="32" TextAlignment="Right" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                </StackPanel>
-                <Border Width="1" Height="16" Background="#40FFFFFF" Margin="10,0"/>
-                <Button Style="{StaticResource LinkButton}" Foreground="#FFE8F4FF" Content="{c:Tr '📷 Selfie Sing', '📷 Selfie Sing'}" Click="OnSelfieSing" FontSize="11"/>
-            </StackPanel>
-        </Border>
+        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,46">
+            <c:VocalControl/>
+            <Button Style="{StaticResource RoundButton}" Margin="0,12,0,0" Width="44" Click="OnSelfieSing" ToolTip="{c:Tr 'Selfie Sing：对着镜头唱，录成短片', 'Selfie Sing: sing to the camera and record a clip'}">
+                <Path Fill="#F2FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M8,4 L9.6,2 H14.4 L16,4 H20 A2,2 0 0 1 22,6 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V6 A2,2 0 0 1 4,4 Z M12,6.6 A4.7,4.7 0 1 0 12,16 A4.7,4.7 0 1 0 12,6.6 Z M12,8.4 A2.9,2.9 0 1 1 12,14.2 A2.9,2.9 0 1 1 12,8.4 Z"/>
+            </Button>
+        </StackPanel>
 
         <!-- Bottom-right Lyric Offset -->
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14,12" Visibility="{Binding Lyrics.Synced, Converter={StaticResource ShowIf}}">

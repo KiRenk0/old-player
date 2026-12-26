@@ -4,65 +4,15 @@ using System.Xml.Linq;
 
 namespace OldPlayer.Core.Lyrics;
 
-public enum LyricStyle { AppleMusic, RetroKaraoke, Standard }
-
-public static class LyricStyles
-{
-    public const string AppleMusic = "apple";
-    public const string RetroKaraoke = "retro";
-    public const string Standard = "standard";
-
-    public static string Normalize(string? id) => id?.ToLowerInvariant() switch
-    {
-        RetroKaraoke => RetroKaraoke,
-        Standard => Standard,
-        _ => AppleMusic,
-    };
-
-    public static LyricStyle Parse(string? id) => Normalize(id) switch
-    {
-        RetroKaraoke => LyricStyle.RetroKaraoke,
-        Standard => LyricStyle.Standard,
-        _ => LyricStyle.AppleMusic,
-    };
-
-    public static string Next(string? id) => Normalize(id) switch
-    {
-        AppleMusic => RetroKaraoke,
-        RetroKaraoke => Standard,
-        _ => AppleMusic,
-    };
-}
-
-public static class SelfieFilters
-{
-    public const string Natural = "natural";
-    public const string StageNeon = "stage";
-    public const string RetroKtv = "retro";
-    public const string Noir = "noir";
-    public const string WarmConcert = "warm";
-
-    public static readonly string[] All = [Natural, StageNeon, RetroKtv, Noir, WarmConcert];
-
-    public static string Normalize(string? id) => id?.ToLowerInvariant() switch
-    {
-        StageNeon => StageNeon,
-        RetroKtv => RetroKtv,
-        Noir => Noir,
-        WarmConcert => WarmConcert,
-        _ => Natural,
-    };
-}
-
 public sealed record LyricWord(int StartMs, int EndMs, string Text);
 
 public sealed record KaraokeToken(int StartMs, int EndMs, string Text, int CharStart, int CharLength);
 
-public sealed record ActiveWordState(int TokenIndex, double Progress, int CharStart, int CharLength);
-
 public sealed record CountdownState(bool Active, int NextLineIndex, int RemainingMs, double Progress);
 
-public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation)
+/// <param name="Right">Sung by the second voice of a duet, which stands on the right.</param>
+/// <param name="Background">What the backing singers sing meanwhile.</param>
+public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null)
 {
     public bool HasWords => Words.Count > 1;
 
@@ -174,23 +124,6 @@ public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyLis
         return Math.Clamp(done / total, 0, 1);
     }
 
-    public ActiveWordState? ActiveWordState(int ms)
-    {
-        var tokens = KaraokeWords();
-        if (tokens.Count == 0 || ms < tokens[0].StartMs || ms > tokens[^1].EndMs) return null;
-        for (var i = 0; i < tokens.Count; i++)
-        {
-            var t = tokens[i];
-            if (ms < t.StartMs) return null;
-            if (ms <= t.EndMs || i == tokens.Count - 1)
-            {
-                var p = Math.Clamp((ms - t.StartMs) / (double)Math.Max(1, t.EndMs - t.StartMs), 0, 1);
-                return new ActiveWordState(i, p, t.CharStart, t.CharLength);
-            }
-        }
-        return null;
-    }
-
     private static bool IsCjk(char c) =>
         (c >= '\u4E00' && c <= '\u9FFF') ||
         (c >= '\u3400' && c <= '\u4DBF') ||
@@ -255,6 +188,7 @@ public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyLis
 public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
 {
     public static readonly LyricDocument Empty = new([], false);
+    private const int LeastRestMs = 4000;
 
     /// <summary>Index of the line being sung, or -1 before the first.</summary>
     public int IndexAt(int ms)
@@ -269,11 +203,11 @@ public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
         return found;
     }
 
-    /// <summary>Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`).</summary>
+    /// <summary>The rest before the first line or between two lines, shown as three dots.</summary>
     public CountdownState CountdownState(int ms)
     {
         if (!Synced || Lines.Count == 0) return new CountdownState(false, -1, 0, 0);
-        if (ms < Lines[0].StartMs && Lines[0].StartMs >= 2400)
+        if (ms < Lines[0].StartMs && Lines[0].StartMs >= LeastRestMs)
         {
             var gap = Math.Max(1, Lines[0].StartMs);
             var p = Math.Clamp(ms / (double)gap, 0, 1);
@@ -284,7 +218,7 @@ public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
         {
             var next = Lines[cur + 1];
             var curEnd = Lines[cur].EffectiveEndMs;
-            if (ms > curEnd && ms < next.StartMs && next.StartMs - curEnd >= 2400)
+            if (ms > curEnd && ms < next.StartMs && next.StartMs - curEnd >= LeastRestMs)
             {
                 var gap = Math.Max(1, next.StartMs - curEnd);
                 var p = Math.Clamp((ms - curEnd) / (double)gap, 0, 1);
@@ -306,6 +240,8 @@ public static partial class LyricParser
     [GeneratedRegex(@"^\s*\[offset:\s*([+-]?\d+)\s*\]", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex Offset();
     [GeneratedRegex(@"^\s*\[[a-zA-Z#]+:.*\]\s*$")] private static partial Regex MetaLine();
     [GeneratedRegex(@"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})")] private static partial Regex SrtTime();
+    [GeneratedRegex(@"^\s*v([12]):\s*", RegexOptions.IgnoreCase)] private static partial Regex Singer();
+    [GeneratedRegex(@"^\s*\[bg:\s*(.*)\]\s*$", RegexOptions.IgnoreCase)] private static partial Regex Backing();
     [GeneratedRegex("<[^>]+>")] private static partial Regex Markup();
 
     public static LyricDocument Parse(string text)
@@ -327,6 +263,8 @@ public static partial class LyricParser
         public string Text = "";
         public List<LyricWord> Words = [];
         public string? Translation;
+        public bool Right;
+        public Draft? Background;
     }
 
     private static LyricDocument ParseLrc(string text)
@@ -339,6 +277,11 @@ public static partial class LyricParser
         {
             var line = raw.Trim();
             if (line.Length == 0) { previous = []; continue; }
+            if (Backing().Match(line) is { Success: true } backing)
+            {
+                foreach (var d in previous) d.Background = BackingLine(backing.Groups[1].Value, d.Start - previous[^1].Start);
+                continue;
+            }
             var stamps = Stamp().Matches(line);
             if (stamps.Count == 0)
             {
@@ -360,10 +303,19 @@ public static partial class LyricParser
                 next++;
             }
 
+            // "v1:" and "v2:" name the singers of a duet.
+            var right = false;
+            if (Singer().Match(line[cursor..]) is { Success: true } singer)
+            {
+                right = singer.Groups[1].Value == "2";
+                cursor += singer.Length;
+                if (next < stamps.Count && stamps[next].Index < cursor) cursor = stamps[next].Index;
+            }
+
             previous = [];
             foreach (var start in lead)
             {
-                var d = new Draft { Start = start };
+                var d = new Draft { Start = start, Right = right };
                 var shift = start - lead[^1]; // word times are written for the last leading stamp
                 var at = cursor;
                 var time = start;
@@ -384,6 +336,33 @@ public static partial class LyricParser
             }
         }
         return Finish(drafts, -offset);
+    }
+
+    /// <summary>[bg:&lt;00:12.00&gt;ooh &lt;00:12.50&gt;yeah&lt;00:13.00&gt;]</summary>
+    private static Draft? BackingLine(string line, int shift)
+    {
+        var stamps = Stamp().Matches(line);
+        if (stamps.Count == 0 || stamps[0].Index != 0) return null;
+        var d = new Draft { Start = Time(stamps[0]) + shift };
+        for (var i = 0; i < stamps.Count; i++)
+        {
+            var at = stamps[i].Index + stamps[i].Length;
+            var last = i + 1 == stamps.Count;
+            var piece = line[at..(last ? line.Length : stamps[i + 1].Index)];
+            if (piece.Length > 0) d.Words.Add(new LyricWord(Time(stamps[i]) + shift, last ? -1 : Time(stamps[i + 1]) + shift, piece));
+            else if (last) d.End = Time(stamps[i]) + shift;
+        }
+        return Unwrap(d) ? d : null;
+    }
+
+    /// <summary>Backing vocals are written in brackets, which the smaller letters replace. False when nothing is left.</summary>
+    private static bool Unwrap(Draft d)
+    {
+        if (d.Words.Count == 0) return false;
+        d.Words[0] = d.Words[0] with { Text = d.Words[0].Text.TrimStart('(', '（') };
+        d.Words[^1] = d.Words[^1] with { Text = d.Words[^1].Text.TrimEnd().TrimEnd(')', '）') };
+        d.Text = string.Concat(d.Words.Select(w => w.Text)).Trim();
+        return d.Text.Length > 0;
     }
 
     private static LyricDocument Finish(List<Draft> drafts, int shift)
@@ -407,12 +386,18 @@ public static partial class LyricParser
             var limit = i + 1 < merged.Count ? merged[i + 1].Start : d.Start + LastLineMs;
             var end = d.End ?? limit;
             if (d.Text.Length == 0) continue; // blank timed lines only mark where the previous one ends
-            var words = d.Words.Count > 1 || d.End != null
-                ? d.Words.Select(w => new LyricWord(Math.Max(0, w.StartMs + shift), Math.Max(0, (w.EndMs < 0 ? end : w.EndMs) + shift), w.Text)).ToList()
-                : [];
-            lines.Add(new LyricLine(Math.Max(0, d.Start + shift), Math.Max(0, end + shift), d.Text, words, d.Translation));
+            lines.Add(Line(d, end, shift));
         }
         return new LyricDocument(lines, lines.Count > 0);
+    }
+
+    private static LyricLine Line(Draft d, int end, int shift)
+    {
+        var words = d.Words.Count > 1 || d.End != null
+            ? d.Words.Select(w => new LyricWord(Math.Max(0, w.StartMs + shift), Math.Max(0, (w.EndMs < 0 ? end : w.EndMs) + shift), w.Text)).ToList()
+            : [];
+        return new LyricLine(Math.Max(0, d.Start + shift), Math.Max(0, end + shift), d.Text, words, d.Translation, d.Right,
+            d.Background is { } b ? Line(b, b.End ?? Math.Max(b.Start, end), shift) : null);
     }
 
     private static int Time(Match m)
@@ -454,35 +439,57 @@ public static partial class LyricParser
         try { xml = XDocument.Parse(text, LoadOptions.PreserveWhitespace); }
         catch (System.Xml.XmlException) { return LyricDocument.Empty; }
 
+        // The first person to sing stands on the left, everyone else on the right; a group sings from the left.
+        var agents = xml.Descendants().Where(e => e.Name.LocalName == "agent").Select(e => (Id: Attribute(e, "id"), Type: Attribute(e, "type"))).ToList();
+        string? first = null;
         var drafts = new List<Draft>();
         foreach (var p in xml.Descendants().Where(e => e.Name.LocalName == "p"))
         {
-            var d = new Draft();
-            foreach (var node in p.Nodes())
+            var d = Spans(p);
+            foreach (var span in p.Elements().Where(e => Attribute(e, "role") == "x-bg"))
             {
-                if (node is XText gap)
-                {
-                    // Spaces between spans separate words; indentation does not.
-                    if (d.Words.Count > 0 && gap.Value.Length > 0 && !gap.Value.Contains('\n'))
-                        d.Words[^1] = d.Words[^1] with { Text = d.Words[^1].Text + gap.Value };
-                    else if (gap.Value.Trim().Length > 0) d.Text += gap.Value.Trim();
-                    continue;
-                }
-                if (node is not XElement span) continue;
-                var role = Attribute(span, "role");
-                if (role == "x-translation") { d.Translation = span.Value.Trim(); continue; }
-                if (role is "x-roman" or "x-bg") continue;
-                if (Clock(Attribute(span, "begin")) is { } b && Clock(Attribute(span, "end")) is { } e)
-                    d.Words.Add(new LyricWord(b, e, span.Value));
+                var b = Spans(span);
+                if (b.Words.Count == 0) continue;
+                (b.Start, b.End) = (Clock(Attribute(span, "begin")) ?? b.Words[0].StartMs, Clock(Attribute(span, "end")) ?? b.Words[^1].EndMs);
+                if (Unwrap(b)) d.Background = b;
             }
             var begin = Clock(Attribute(p, "begin")) ?? d.Words.FirstOrDefault()?.StartMs;
             if (begin is null) continue;
             d.Start = begin.Value;
             d.End = Clock(Attribute(p, "end")) ?? d.Words.LastOrDefault()?.EndMs;
             if (d.Words.Count > 0) d.Text = string.Concat(d.Words.Select(w => w.Text)).Trim();
+            if (Attribute(p, "agent") is { } agent && agents.FirstOrDefault(a => a.Id == agent).Type is not ("group" or "other"))
+            {
+                first ??= agent;
+                d.Right = agent != first;
+            }
             drafts.Add(d);
         }
         return Finish(drafts, 0);
+    }
+
+    /// <summary>The timed words right inside <paramref name="p"/>, with its translation.</summary>
+    private static Draft Spans(XElement p)
+    {
+        var d = new Draft();
+        foreach (var node in p.Nodes())
+        {
+            if (node is XText gap)
+            {
+                // Spaces between spans separate words; indentation does not.
+                if (d.Words.Count > 0 && gap.Value.Length > 0 && !gap.Value.Contains('\n'))
+                    d.Words[^1] = d.Words[^1] with { Text = d.Words[^1].Text + gap.Value };
+                else if (gap.Value.Trim().Length > 0) d.Text += gap.Value.Trim();
+                continue;
+            }
+            if (node is not XElement span) continue;
+            var role = Attribute(span, "role");
+            if (role == "x-translation") { d.Translation = span.Value.Trim(); continue; }
+            if (role is "x-roman" or "x-bg") continue;
+            if (Clock(Attribute(span, "begin")) is { } b && Clock(Attribute(span, "end")) is { } e)
+                d.Words.Add(new LyricWord(b, e, span.Value));
+        }
+        return d;
     }
 
     private static string? Attribute(XElement e, string local) => e.Attributes().FirstOrDefault(a => a.Name.LocalName == local)?.Value;
