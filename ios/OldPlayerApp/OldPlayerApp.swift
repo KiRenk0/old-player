@@ -8,95 +8,104 @@ struct OldPlayerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack(alignment: .bottom) {
-                skinView
-                    .id(store.settings.isEnglish)
+            RootSkinHost(store: store, settings: store.settings)
+                .environmentObject(store)
+        }
+    }
+}
 
-                if let msg = store.toastMessage {
-                    Text(msg)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.78), in: Capsule())
-                        .padding(.bottom, 92)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                        .allowsHitTesting(false)
+private struct RootSkinHost: View {
+    @ObservedObject var store: PlayerStore
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            skinView
+                .id("\(settings.skin.rawValue)-\(settings.isEnglish)")
+
+            if let msg = store.toastMessage {
+                Text(msg)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.78), in: Capsule())
+                    .padding(.bottom, 92)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .sheet(isPresented: $store.showSettingsSheet) {
+            SettingsSheet()
+                .environmentObject(store)
+        }
+        .sheet(item: $store.infoTrack) { track in
+            TrackInfoSheet(track: track)
+                .environmentObject(store)
+        }
+        .background {
+            ZStack {
+                Color.clear.fileImporter(
+                    isPresented: $store.showFolderImporter,
+                    allowedContentTypes: [.folder],
+                    allowsMultipleSelection: true
+                ) { result in
+                    if case .success(let urls) = result { store.handleImportedUrls(urls) }
                 }
-            }
-            .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
-            .environmentObject(store)
-            .sheet(isPresented: $store.showSettingsSheet) {
-                SettingsSheet()
-                    .environmentObject(store)
-            }
-            .sheet(item: $store.infoTrack) { track in
-                TrackInfoSheet(track: track)
-                    .environmentObject(store)
-            }
-            .background {
-                ZStack {
-                    Color.clear.fileImporter(
-                        isPresented: $store.showFolderImporter,
-                        allowedContentTypes: [.folder],
-                        allowsMultipleSelection: true
-                    ) { result in
-                        if case .success(let urls) = result { store.handleImportedUrls(urls) }
-                    }
-                    Color.clear.fileImporter(
-                        isPresented: $store.showFileImporter,
-                        allowedContentTypes: [.audio],
-                        allowsMultipleSelection: true
-                    ) { result in
-                        if case .success(let urls) = result { store.handleImportedUrls(urls) }
-                    }
-                    Color.clear.fileImporter(
-                        isPresented: $store.showPluginImporter,
-                        allowedContentTypes: [.zip],
-                        allowsMultipleSelection: false
-                    ) { result in
-                        if case .success(let urls) = result, let first = urls.first {
-                            store.pluginManager.beginInstall(zipUrl: first)
-                        }
-                    }
-                    Color.clear.fileImporter(
-                        isPresented: $store.showBackupImporter,
-                        allowedContentTypes: [.json],
-                        allowsMultipleSelection: false
-                    ) { result in
-                        if case .success(let urls) = result, let first = urls.first {
-                            store.importBackup(from: first)
-                        }
-                    }
-                    Color.clear.fileImporter(
-                        isPresented: $store.showM3uImporter,
-                        allowedContentTypes: [.item],
-                        allowsMultipleSelection: false
-                    ) { result in
-                        if case .success(let urls) = result, let first = urls.first {
-                            store.importM3u(from: first)
-                        }
-                    }
-                    Color.clear.fileImporter(
-                        isPresented: $store.showAutoEqImporter,
-                        allowedContentTypes: [.plainText],
-                        allowsMultipleSelection: false
-                    ) { result in
-                        if case .success(let urls) = result, let first = urls.first {
-                            store.importAutoEq(from: first)
-                        }
+                Color.clear.fileImporter(
+                    isPresented: $store.showFileImporter,
+                    allowedContentTypes: [.audio],
+                    allowsMultipleSelection: true
+                ) { result in
+                    if case .success(let urls) = result { store.handleImportedUrls(urls) }
+                }
+                Color.clear.fileImporter(
+                    isPresented: $store.showPluginImporter,
+                    allowedContentTypes: [.zip],
+                    allowsMultipleSelection: false
+                ) { result in
+                    if case .success(let urls) = result, let first = urls.first {
+                        store.pluginManager.beginInstall(zipUrl: first)
                     }
                 }
+                Color.clear.fileImporter(
+                    isPresented: $store.showBackupImporter,
+                    allowedContentTypes: [.json],
+                    allowsMultipleSelection: false
+                ) { result in
+                    if case .success(let urls) = result, let first = urls.first {
+                        store.importBackup(from: first)
+                    }
+                }
+                Color.clear.fileImporter(
+                    isPresented: $store.showM3uImporter,
+                    allowedContentTypes: [.item],
+                    allowsMultipleSelection: false
+                ) { result in
+                    if case .success(let urls) = result, let first = urls.first {
+                        store.importM3u(from: first)
+                    }
+                }
+                Color.clear.fileImporter(
+                    isPresented: $store.showAutoEqImporter,
+                    allowedContentTypes: [.plainText],
+                    allowsMultipleSelection: false
+                ) { result in
+                    if case .success(let urls) = result, let first = urls.first {
+                        store.importAutoEq(from: first)
+                    }
+                }
             }
-            .onOpenURL { url in
-                store.openExternalFile(url)
-            }
+        }
+        .onOpenURL { url in
+            store.openExternalFile(url)
         }
     }
 
     @ViewBuilder
     private var skinView: some View {
-        switch store.settings.skin {
+        switch settings.skin {
         case .iphone:
             IphoneSkin()
         case .ipod:

@@ -96,6 +96,7 @@ struct IpodSkin: View {
                         IpodClickWheel(
                             diameter: wheelSize,
                             clicks: store.settings.wheelClicks,
+                            hapticIntensity: store.settings.wheelHapticIntensity,
                             onTurn: handleWheelTurn,
                             onHold: handleWheelHold,
                             onPress: handleWheelPress
@@ -117,6 +118,7 @@ struct IpodSkin: View {
                         IpodClickWheel(
                             diameter: wheelSize,
                             clicks: store.settings.wheelClicks,
+                            hapticIntensity: store.settings.wheelHapticIntensity,
                             onTurn: handleWheelTurn,
                             onHold: handleWheelHold,
                             onPress: handleWheelPress
@@ -676,9 +678,7 @@ struct IpodSkin: View {
                     flowSongIndex = min(tracks.count - 1, max(0, flowSongIndex + steps))
                 }
             } else {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                    flowIndex = min(store.albums.count - 1, max(0, flowIndex + steps))
-                }
+                flowIndex = min(store.albums.count - 1, max(0, flowIndex + steps))
             }
         case .now:
             if scrubbing {
@@ -984,6 +984,21 @@ struct IpodSkin: View {
             PodItem(title: Tr("滴答振动", "Clicker"), value: { store.settings.wheelClicks ? Tr("开", "On") : Tr("关", "Off") }) {
                 store.settings.wheelClicks.toggle()
             },
+            PodItem(
+                title: Tr("震动强度", "Haptic Strength"),
+                value: { store.settings.wheelClicks ? "\(Int((store.settings.wheelHapticIntensity * 100).rounded()))%" : Tr("关", "Off") }
+            ) {
+                let levels: [Double] = [0.25, 0.50, 0.75, 1.0]
+                if !store.settings.wheelClicks {
+                    store.settings.wheelClicks = true
+                    WheelHaptics.shared.fireTick(intensity: store.settings.wheelHapticIntensity)
+                } else {
+                    let cur = store.settings.wheelHapticIntensity
+                    let next = levels.first { $0 > cur + 0.04 } ?? levels[0]
+                    store.settings.wheelHapticIntensity = next
+                    WheelHaptics.shared.fireTick(intensity: next)
+                }
+            },
             PodItem(title: Tr("播放速度", "Playback Speed"), value: { String(format: "%.2gx", store.settings.playbackSpeed) }) {
                 let speeds: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
                 let cur = store.settings.playbackSpeed
@@ -1029,11 +1044,56 @@ struct IpodSkin: View {
     }
 }
 
+// MARK: - Adjustable Taptic Engine Click Wheel Haptics
+
+@MainActor
+final class WheelHaptics {
+    static let shared = WheelHaptics()
+
+    private let light = UIImpactFeedbackGenerator(style: .light)
+    private let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private let medium = UIImpactFeedbackGenerator(style: .medium)
+
+    private init() {}
+
+    func prepare(intensity: Double) {
+        guard intensity > 0.01 else { return }
+        if intensity <= 0.40 {
+            light.prepare()
+            rigid.prepare()
+        } else {
+            rigid.prepare()
+            medium.prepare()
+        }
+    }
+
+    func fireTick(intensity: Double) {
+        guard intensity > 0.01 else { return }
+        let v = min(1.0, max(0.0, intensity))
+        if v <= 0.40 {
+            light.impactOccurred(intensity: CGFloat(0.25 + (v / 0.40) * 0.75))
+        } else {
+            rigid.impactOccurred(intensity: CGFloat(0.45 + ((v - 0.40) / 0.60) * 0.55))
+        }
+    }
+
+    func fireClick(intensity: Double) {
+        guard intensity > 0.01 else { return }
+        let v = min(1.0, max(0.0, intensity))
+        if v <= 0.50 {
+            rigid.impactOccurred(intensity: CGFloat(0.35 + (v / 0.50) * 0.65))
+        } else {
+            medium.impactOccurred(intensity: CGFloat(0.55 + ((v - 0.50) / 0.50) * 0.45))
+        }
+    }
+}
+
 // MARK: - Sculpted Matte-White Click Wheel
 
 private struct IpodClickWheel: View {
     let diameter: CGFloat
     let clicks: Bool
+    let hapticIntensity: Double
     let onTurn: (Int) -> Void
     let onHold: (PodWheelKey) -> Void
     let onPress: (PodWheelKey) -> Void
@@ -1152,6 +1212,7 @@ private struct IpodClickWheel: View {
 
             WheelTouchOverlay(
                 clicks: clicks,
+                hapticIntensity: hapticIntensity,
                 onTurn: onTurn,
                 onHold: onHold,
                 onPress: onPress,
@@ -1207,6 +1268,7 @@ private struct IpodClickWheel: View {
 
 private struct WheelTouchOverlay: UIViewRepresentable {
     let clicks: Bool
+    let hapticIntensity: Double
     let onTurn: (Int) -> Void
     let onHold: (PodWheelKey) -> Void
     let onPress: (PodWheelKey) -> Void
@@ -1215,6 +1277,7 @@ private struct WheelTouchOverlay: UIViewRepresentable {
     func makeUIView(context: Context) -> WheelTouchView {
         let view = WheelTouchView()
         view.clicks = clicks
+        view.hapticIntensity = hapticIntensity
         view.onTurn = onTurn
         view.onHold = onHold
         view.onPress = onPress
@@ -1224,6 +1287,7 @@ private struct WheelTouchOverlay: UIViewRepresentable {
 
     func updateUIView(_ uiView: WheelTouchView, context: Context) {
         uiView.clicks = clicks
+        uiView.hapticIntensity = hapticIntensity
         uiView.onTurn = onTurn
         uiView.onHold = onHold
         uiView.onPress = onPress
@@ -1237,6 +1301,7 @@ private struct WheelTouchOverlay: UIViewRepresentable {
 /// zero-deadzone scroll entry, velocity acceleration, inertial glide, and 600 ms MENU/Play holds.
 private final class WheelTouchView: UIView {
     var clicks: Bool = true
+    var hapticIntensity: Double = 0.65
     var onTurn: ((Int) -> Void)?
     var onHold: ((PodWheelKey) -> Void)?
     var onPress: ((PodWheelKey) -> Void)?
@@ -1245,9 +1310,6 @@ private final class WheelTouchView: UIView {
     private let holeFraction: CGFloat = 0.36
     private let ringButtonMinFraction: CGFloat = 0.44
     private let stepDegrees: Double = 12.0
-
-    private let selectionHaptic = UISelectionFeedbackGenerator()
-    private let impactHaptic = UIImpactFeedbackGenerator(style: .light)
 
     private weak var trackingTouch: UITouch?
     private var candidateKey: PodWheelKey?
@@ -1323,8 +1385,9 @@ private final class WheelTouchView: UIView {
 
         glideTask?.cancel()
         holdTask?.cancel()
-        selectionHaptic.prepare()
-        impactHaptic.prepare()
+        if clicks {
+            WheelHaptics.shared.prepare(intensity: hapticIntensity)
+        }
 
         trackingTouch = touch
         startPoint = loc
@@ -1348,7 +1411,7 @@ private final class WheelTouchView: UIView {
                 guard let self, !Task.isCancelled, !self.isScrolling, self.candidateKey == holdKey else { return }
                 self.didHold = true
                 self.onActiveKeyChange?(nil)
-                if self.clicks { self.impactHaptic.impactOccurred() }
+                if self.clicks { WheelHaptics.shared.fireClick(intensity: self.hapticIntensity) }
                 self.onHold?(holdKey)
             }
         }
@@ -1419,7 +1482,7 @@ private final class WheelTouchView: UIView {
         if !wasScrolling && !wasHeld, let key {
             let maxMove: CGFloat = (key == .centre) ? 14.0 : 8.0
             if movedDist <= maxMove && (key == .centre || travel <= 4.0) && elapsed < 0.45 {
-                if clicks { impactHaptic.impactOccurred() }
+                if clicks { WheelHaptics.shared.fireClick(intensity: hapticIntensity) }
                 onPress?(key)
             }
             return
@@ -1464,7 +1527,7 @@ private final class WheelTouchView: UIView {
         else { boost = 1 }
 
         if clicks {
-            selectionHaptic.selectionChanged()
+            WheelHaptics.shared.fireTick(intensity: hapticIntensity)
         }
         onTurn?(rawSteps * boost)
     }

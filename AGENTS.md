@@ -12,7 +12,7 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-26，版本 1.9）
+## 当前状态（2026-12-26，版本 1.9.1）
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
@@ -24,12 +24,16 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 - **iOS 系统媒体库同步、原版 iPod 皮肤、转盘手感修复与图标修复（待推送 CI 与发布 `v1.9`）**：新增 `MediaLibraryUri`（`media://item/<persistentID>`）、`MediaLibrarySync`（默认关闭、支持同步播放列表、iCloud 云端曲目默认关闭）、`MediaLibraryAudioCache`（512 MB LRU `.caf` 解码缓存），`AudioEngineController` 支持非 DRM 曲目走 `AVAudioEngine`（全音效/可视化）及受保护 Apple Music 曲目回退 `MPMusicPlayerController.applicationMusicPlayer`；`LibraryScanner` 仅清理 `file://` 失效记录；升级 `IpodSkin.swift` 至 6/7 代拉丝铝 iPod Classic 并改用 `WheelTouchView`（原生 UIKit 触摸、±28° 严格按键扇区与内环缓冲、零死区滚动、速度加速与惯性滑行）；补齐 `AppIcon-1024.png`（不透明 RGB 1024×1024 → `Assets.car`）并在 `.github/workflows/ios.yml` 强制校验 `Assets.car` 与 `CFBundleIcons`。
 - **iPhone 12（iOS 27.4 / `24D5036h`）真机实测（`v1.8`）**：
   - 通过 `pymobiledevice3 11.84.0` 实测已侧载的 `Old Player 1.8`（`com.oldplayer.ios.292CM62BUL`）：开发者模式 `true`、**0 份 OldPlayer 崩溃日志**、`library.db` v3 WAL（5 张表）正常初始化、DVT 无根隧道成功冷启动（`pid 57320`）并截取实时屏幕画面（`ipod` 皮肤显示正常），已向 `/Documents/OldPlayerTestSamples/` 推送 9 个音频样本与 `s.lrc`、`gap.cue`。
-- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
+- **iOS `v1.9.1` 体验修复与转盘震动强度（待 CI 验证与发布）**：
+  - **修复切换皮肤不立即响应**：`PlayerStore` 同步转发 `settings.objectWillChange` 与 `pluginManager.objectWillChange`；`OldPlayerApp` 抽离 `RootSkinHost` 同时观察 `store`/`settings`，`skinView` 绑定 `.id("\(settings.skin.rawValue)-\(settings.isEnglish)")`（仅作用于皮肤视图，不影响外部弹窗）。
+  - **重做 Cover Flow 3D 连续动效**：`CoverFlowView` 新增 `CoverFlowPhysics`（弱引用 `DisplayLinkProxy` 驱动 60–120 Hz `CADisplayLink`）与统一连续槽位（消除 `center`/`side` 拆分重建、C¹ 连续水平间距、Smoothstep `0° ↔ ∓68°` 旋转、一致变换顺序、浮点 `zIndex`、边缘渐隐、橡皮筋回弹与临界阻尼弹簧）；`TrackArtworkView` 新增 `resolvedImage` 消除缓存封面首帧闪烁；`IpodSkin` 移除转盘外层多余 `withAnimation`。
+  - **新增可调节转盘震动强度**：`AppSettings.wheelHapticIntensity`（`0.0...1.0`，默认 `0.65`）与 `BackupSettings` 可选字段同步；`IpodSkin` 新增 `WheelHaptics`（`.light`/`.rigid`/`.medium` 连续强度映射）并在内置设置菜单提供 25/50/75/100% 档位切换，`SettingsSheet` 提供 5%–100% 实时预览滑块；`Phase2Tests` 新增备份往返断言。
+- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
-1. 将 `v1.9` 提交推送至 GitHub Actions `macos-15-intel` 跑通 `swift test` 与 `xcodebuild` 无签名 `.ipa`，下载到本地 `dist/OldPlayer-1.9-ios-arm64-unsigned.ipa`。
-2. 使用 Sideloadly / 爱思助手将 `v1.9` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测音频播放、新功能与全部 8 套皮肤。
+1. 将 `v1.9.1` 推送至 GitHub Actions `macos-15-intel` 跑通 `swift test` 与 `xcodebuild` 无签名 `.ipa`，本地完成 Windows/Android/插件打包并发布 GitHub Release `v1.9.1`。
+2. 使用 Sideloadly / 爱思助手将 `v1.9.1` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测皮肤即时切换、Cover Flow 动效与转盘震动强度。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

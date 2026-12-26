@@ -54,6 +54,9 @@ final class AppSettings: ObservableObject {
     @Published var wheelClicks: Bool {
         didSet { defaults.set(wheelClicks, forKey: Keys.wheelClicks) }
     }
+    @Published var wheelHapticIntensity: Double {
+        didSet { defaults.set(wheelHapticIntensity, forKey: Keys.wheelHapticIntensity) }
+    }
     /// Strictly OFF by default (rule: no automatic network calls without user opt-in).
     @Published var onlineLyricsEnabled: Bool {
         didSet { defaults.set(onlineLyricsEnabled, forKey: Keys.onlineLyricsEnabled) }
@@ -146,6 +149,7 @@ final class AppSettings: ObservableObject {
         static let crossfadeSeconds = "op.crossfadeSeconds"
         static let volume = "op.volume"
         static let wheelClicks = "op.wheelClicks"
+        static let wheelHapticIntensity = "op.wheelHapticIntensity"
         static let onlineLyricsEnabled = "op.onlineLyricsEnabled"
         static let onlineCoversEnabled = "op.onlineCoversEnabled"
         static let parametricEqEnabled = "op.parametricEqEnabled"
@@ -190,6 +194,8 @@ final class AppSettings: ObservableObject {
         let vol = defaults.object(forKey: Keys.volume) as? Float ?? 0.9
         self.volume = min(1.0, max(0.0, vol))
         self.wheelClicks = defaults.object(forKey: Keys.wheelClicks) as? Bool ?? true
+        let haptic = defaults.object(forKey: Keys.wheelHapticIntensity) as? Double ?? 0.65
+        self.wheelHapticIntensity = min(1.0, max(0.0, haptic))
         self.onlineLyricsEnabled = defaults.bool(forKey: Keys.onlineLyricsEnabled)
         self.onlineCoversEnabled = defaults.bool(forKey: Keys.onlineCoversEnabled)
         self.parametricEqEnabled = defaults.bool(forKey: Keys.parametricEqEnabled)

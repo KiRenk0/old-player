@@ -36,10 +36,14 @@ struct TrackArtworkView: View {
     var cornerRadius: CGFloat = 0
     @State private var image: UIImage?
 
+    private var resolvedImage: UIImage? {
+        image ?? track.flatMap { ArtworkCache.shared.cached(for: $0.uri) }
+    }
+
     var body: some View {
         ZStack {
-            if let image {
-                Image(uiImage: image)
+            if let resolved = resolvedImage {
+                Image(uiImage: resolved)
                     .resizable()
                     .scaledToFill()
             } else {
@@ -54,12 +58,15 @@ struct TrackArtworkView: View {
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .task(id: track?.uri) {
-            image = nil
-            guard let track else { return }
+            guard let track else {
+                image = nil
+                return
+            }
             if let cached = ArtworkCache.shared.cached(for: track.uri) {
                 image = cached
                 return
             }
+            image = nil
             image = await store.loadArtwork(for: track)
         }
     }

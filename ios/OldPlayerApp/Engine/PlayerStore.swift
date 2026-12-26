@@ -130,6 +130,7 @@ final class PlayerStore: ObservableObject {
     private var mediaLibraryPlayTask: Task<Void, Never>?
     private var mediaLibraryObserver: NSObjectProtocol?
     private var currentTrackStartedAtMs: Int64 = 0
+    private var cancellables = Set<AnyCancellable>()
 
     init() {
         let docs = LibraryScanner.documentsDirectory()
@@ -156,6 +157,16 @@ final class PlayerStore: ObservableObject {
 
         wireAudioCallbacks()
         pluginManager.attach(store: self)
+        settings.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
+        pluginManager.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
         reloadFromDb()
         restoreLastQueue()
 
@@ -897,7 +908,8 @@ final class PlayerStore: ObservableObject {
             shuffle: settings.shuffle,
             repeatMode: settings.repeatMode.rawValue,
             wheelClicks: settings.wheelClicks,
-            vizLowRes: settings.vizLowRes
+            vizLowRes: settings.vizLowRes,
+            wheelHapticIntensity: settings.wheelHapticIntensity
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -922,6 +934,7 @@ final class PlayerStore: ObservableObject {
             if let ol = s.onlineLyrics { settings.onlineLyricsEnabled = ol }
             if let oc = s.onlineCovers { settings.onlineCoversEnabled = oc }
             if let wc = s.wheelClicks { settings.wheelClicks = wc }
+            if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
             updateEq()
             reloadFromDb()

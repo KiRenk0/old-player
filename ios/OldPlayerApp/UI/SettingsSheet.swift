@@ -222,6 +222,28 @@ struct SettingsSheet: View {
                         get: { store.settings.wheelClicks },
                         set: { store.settings.wheelClicks = $0 }
                     ))
+                    if store.settings.wheelClicks {
+                        VStack(spacing: 4) {
+                            HStack {
+                                Text(Tr("转盘震动强度", "Click Wheel Haptic Intensity"))
+                                Spacer()
+                                Text("\(Int((store.settings.wheelHapticIntensity * 100).rounded()))%")
+                                    .foregroundColor(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Slider(value: Binding(
+                                get: { store.settings.wheelHapticIntensity },
+                                set: { val in
+                                    let snapped = (val * 20.0).rounded() / 20.0
+                                    let changed = abs(snapped - store.settings.wheelHapticIntensity) >= 0.001
+                                    store.settings.wheelHapticIntensity = snapped
+                                    if changed {
+                                        WheelHaptics.shared.fireTick(intensity: snapped)
+                                    }
+                                }
+                            ), in: 0.05...1.0, step: 0.05)
+                        }
+                    }
                 }
 
                 // 10-band Equalizer
@@ -430,7 +452,7 @@ struct SettingsSheet: View {
 
                 // Updates & About
                 Section(Tr("版本与更新", "Version & Updates")) {
-                    let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9"
+                    let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.1"
                     HStack {
                         Text(Tr("当前版本", "Current Version"))
                         Spacer()

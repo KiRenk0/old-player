@@ -97,11 +97,12 @@ final class Phase2Tests: XCTestCase {
         try db1.setPlaylistTracks(playlistId: pid, trackIds: [id1])
         try db1.createSmartPlaylist(name: "Loved", rulesJson: SmartPlaylistPresets.all[1].spec.toJson())
 
-        let settings = BackupSettings(skin: "wmp9", viz: "alchemy", language: "zh", eqEnabled: true, eqGains: [1, 2, 0, 0, 0, 0, 0, 0, 0, 0], vizLowRes: true)
+        let settings = BackupSettings(skin: "wmp9", viz: "alchemy", language: "zh", eqEnabled: true, eqGains: [1, 2, 0, 0, 0, 0, 0, 0, 0, 0], vizLowRes: true, wheelHapticIntensity: 0.8)
         let json = try Backup.exportJson(db: db1, settings: settings)
         let parsed = try Backup.parse(json)
         XCTAssertEqual(parsed.settings.skin, "wmp9")
         XCTAssertEqual(parsed.settings.vizLowRes, true)
+        XCTAssertEqual(parsed.settings.wheelHapticIntensity, 0.8)
 
         let db2 = try LibraryDb(path: db2Url.path)
         try db2.upsert([t])

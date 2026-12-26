@@ -1,7 +1,235 @@
 import OldPlayerCore
+import QuartzCore
 import SwiftUI
+import UIKit
 
-/// Authentic 3D Cover Flow with native double-sided Y-axis flip (0° -> 180°) to the classic tracklist back card.
+/// Weak bridge so `CADisplayLink` never retains `CoverFlowPhysics`.
+private final class DisplayLinkProxy: NSObject {
+    weak var owner: CoverFlowPhysics?
+
+    init(owner: CoverFlowPhysics) {
+        self.owner = owner
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        let ts = link.timestamp
+        MainActor.assumeIsolated {
+            owner?.step(timestamp: ts)
+        }
+    }
+}
+
+/// Frame-synchronized Cover Flow spring physics & flip controller.
+/// Drives a continuous `Double` scroll position and flip progress via `CADisplayLink`
+/// (60–120 Hz ProMotion) and pauses automatically when idle.
+@MainActor
+private final class CoverFlowPhysics: ObservableObject {
+    @Published private(set) var position: Double = 0
+    @Published private(set) var flipProgress: Double = 0
+
+    private(set) var targetIndex: Int = 0
+    private(set) var flippedIndex: Int = 0
+    private(set) var isDragging: Bool = false
+
+    var onLiveIndexChange: ((Int) -> Void)?
+
+    private var count: Int = 0
+    private var velocity: Double = 0
+    private var flipTarget: Double = 0
+    private var lastTimestamp: CFTimeInterval?
+    private var dragStartPosition: Double = 0
+    private var lastReportedIndex: Int = 0
+    private var displayLink: CADisplayLink?
+
+    private static let springOmega: Double = 10.5
+    private static let flipOpenDuration: Double = 0.56
+    private static let flipCloseDuration: Double = 0.50
+
+    deinit {
+        displayLink?.invalidate()
+    }
+
+    func configure(count: Int) {
+        self.count = max(0, count)
+        let maxIdx = Double(max(0, self.count - 1))
+        position = min(max(0, position), maxIdx)
+        targetIndex = min(max(0, targetIndex), max(0, self.count - 1))
+        flippedIndex = min(max(0, flippedIndex), max(0, self.count - 1))
+        lastReportedIndex = targetIndex
+        if self.count == 0 {
+            stopDisplayLink()
+        }
+    }
+
+    func snapTo(_ index: Int) {
+        let clamped = clampIndex(index)
+        targetIndex = clamped
+        position = Double(clamped)
+        velocity = 0
+        lastReportedIndex = clamped
+        stopIfIdle()
+    }
+
+    func animateTo(_ index: Int) {
+        guard count > 0 else { return }
+        let clamped = clampIndex(index)
+        targetIndex = clamped
+        lastReportedIndex = clamped
+        startDisplayLink()
+    }
+
+    func setFlipped(_ open: Bool, animated: Bool) {
+        if open && count > 0 {
+            position = Double(targetIndex)
+            velocity = 0
+            flippedIndex = targetIndex
+        }
+        flipTarget = open ? 1.0 : 0.0
+        if animated {
+            startDisplayLink()
+        } else {
+            flipProgress = flipTarget
+            stopIfIdle()
+        }
+    }
+
+    func beginDrag() {
+        guard !isDragging else { return }
+        stopDisplayLink()
+        isDragging = true
+        velocity = 0
+        dragStartPosition = position
+        lastReportedIndex = clampIndex(Int(position.rounded()))
+    }
+
+    func updateDrag(translationX: CGFloat, dragUnit: CGFloat) {
+        guard count > 0 else { return }
+        let unit = Double(max(dragUnit, 1))
+        let raw = dragStartPosition - Double(translationX) / unit
+        let maxIdx = Double(count - 1)
+        if raw < 0 {
+            position = max(-0.42, raw * 0.32)
+        } else if raw > maxIdx {
+            position = min(maxIdx + 0.42, maxIdx + (raw - maxIdx) * 0.32)
+        } else {
+            position = raw
+        }
+        let nearest = clampIndex(Int(position.rounded()))
+        if nearest != lastReportedIndex {
+            lastReportedIndex = nearest
+            targetIndex = nearest
+            onLiveIndexChange?(nearest)
+        }
+    }
+
+    func endDrag(translationX: CGFloat, velocityX: CGFloat, dragUnit: CGFloat) {
+        isDragging = false
+        guard count > 0 else { return }
+        let unit = Double(max(dragUnit, 1))
+        let v = max(-28.0, min(28.0, -Double(velocityX) / unit))
+        let projected = position + v * 0.24
+        var target = clampIndex(Int(projected.rounded()))
+        let startIdx = clampIndex(Int(dragStartPosition.rounded()))
+
+        // Assist short deliberate swipes across a single cover.
+        if target == startIdx && abs(Double(translationX)) > unit * 0.24 && abs(v) < 1.5 {
+            target = clampIndex(startIdx + (translationX < 0 ? 1 : -1))
+        }
+
+        velocity = v
+        targetIndex = target
+        if target != lastReportedIndex {
+            lastReportedIndex = target
+            onLiveIndexChange?(target)
+        }
+        startDisplayLink()
+    }
+
+    func stop() {
+        stopDisplayLink()
+    }
+
+    func step(timestamp: CFTimeInterval) {
+        let dt: Double
+        if let last = lastTimestamp {
+            dt = min(0.05, max(0.001, timestamp - last))
+        } else {
+            dt = 1.0 / 60.0
+        }
+        lastTimestamp = timestamp
+
+        var scrollActive = false
+        if !isDragging && count > 0 {
+            let target = Double(targetIndex)
+            let dist = target - position
+            if abs(dist) < 0.0005 && abs(velocity) < 0.002 {
+                if position != target {
+                    position = target
+                }
+                velocity = 0
+            } else {
+                let omega = Self.springOmega
+                let accel = omega * omega * dist - 2.0 * omega * velocity
+                velocity += accel * dt
+                let maxIdx = Double(max(0, count - 1))
+                position = min(maxIdx + 0.55, max(-0.55, position + velocity * dt))
+                scrollActive = true
+            }
+        }
+
+        var flipActive = false
+        if flipProgress != flipTarget {
+            let duration = flipTarget > flipProgress ? Self.flipOpenDuration : Self.flipCloseDuration
+            if flipTarget > flipProgress {
+                flipProgress = min(flipTarget, flipProgress + dt / duration)
+            } else {
+                flipProgress = max(flipTarget, flipProgress - dt / duration)
+            }
+            flipActive = flipProgress != flipTarget
+        }
+
+        if !scrollActive && !flipActive {
+            stopDisplayLink()
+        }
+    }
+
+    private func clampIndex(_ index: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(0, index), count - 1)
+    }
+
+    private func startDisplayLink() {
+        guard displayLink == nil else { return }
+        lastTimestamp = nil
+        let proxy = DisplayLinkProxy(owner: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopIfIdle() {
+        let scrollIdle = isDragging || (abs(Double(targetIndex) - position) < 0.0005 && abs(velocity) < 0.002)
+        let flipIdle = flipProgress == flipTarget
+        if scrollIdle && flipIdle {
+            stopDisplayLink()
+        }
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTimestamp = nil
+    }
+}
+
+private func easeInOutCubic(_ t: Double) -> Double {
+    t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
+}
+
+/// Authentic 3D Cover Flow with unified continuous scroll physics, smoothstep Y-axis rotation,
+/// floating-point z-ordering, far-edge enter/exit fade, and double-sided Y-axis flip (0° -> 180°)
+/// to the classic tracklist back card.
 struct CoverFlowView: View {
     @EnvironmentObject private var store: PlayerStore
     let albums: [AlbumGroup]
@@ -10,26 +238,23 @@ struct CoverFlowView: View {
     var showBottomLabel: Bool = true
     var backCardCompact: Bool = false
 
-    @State private var dragOffset: CGFloat = 0
-    @State private var flipDegrees: Double = 0
-
-    private var flipFraction: Double {
-        min(1.0, max(0.0, flipDegrees / 180.0))
-    }
+    @StateObject private var physics = CoverFlowPhysics()
 
     var body: some View {
+        let flipFraction = easeInOutCubic(min(1.0, max(0.0, physics.flipProgress)))
+
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
             let cardSide = min(h * (showBottomLabel ? 0.56 : 0.68), w * 0.48)
-            let spacing = cardSide * 0.42
+            let dragUnit = max(cardSide * 0.55, 60)
 
             ZStack {
                 Color.black
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if isFlipped {
-                            setFlipped(false)
+                            isFlipped = false
                         }
                     }
 
@@ -38,66 +263,45 @@ struct CoverFlowView: View {
                         .foregroundColor(.white.opacity(0.6))
                         .font(.system(size: 16))
                 } else {
+                    let maxIdx = albums.count - 1
+                    let centerIdx = min(max(0, Int(physics.position.rounded())), maxIdx)
+                    let rangeStart = max(0, centerIdx - 7)
+                    let rangeEnd = min(maxIdx, centerIdx + 7)
+
                     ZStack {
-                        let clampedIndex = min(max(0, selectedIndex), albums.count - 1)
-                        let virtualPos = Double(clampedIndex) - Double(dragOffset / max(cardSide * 0.85, 1))
-                        let rangeStart = max(0, clampedIndex - 6)
-                        let rangeEnd = min(albums.count - 1, clampedIndex + 6)
-
                         ForEach(rangeStart...rangeEnd, id: \.self) { idx in
-                            let diff = Double(idx) - virtualPos
-                            let absDiff = abs(diff)
-                            let isCenter = idx == clampedIndex
-
-                            if isCenter {
-                                centerCard(
-                                    album: albums[idx],
-                                    side: cardSide,
-                                    diff: diff,
-                                    spacing: spacing
-                                )
-                                .zIndex(100)
-                            } else {
-                                sideCard(
-                                    album: albums[idx],
-                                    side: cardSide,
-                                    diff: diff,
-                                    absDiff: absDiff,
-                                    spacing: spacing
-                                )
-                                .zIndex(Double(50 - Int(absDiff * 5)))
-                                .onTapGesture {
-                                    if isFlipped {
-                                        setFlipped(false)
-                                    } else {
-                                        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
-                                            selectedIndex = idx
-                                        }
-                                    }
-                                }
-                            }
+                            let d = Double(idx) - physics.position
+                            coverCard(
+                                album: albums[idx],
+                                idx: idx,
+                                side: cardSide,
+                                d: d,
+                                flipFraction: flipFraction
+                            )
                         }
                     }
                     .frame(width: w, height: h)
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 12)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: isFlipped ? 10_000 : 8)
                             .onChanged { value in
                                 guard !isFlipped else { return }
-                                dragOffset = value.translation.width
+                                if !physics.isDragging {
+                                    physics.beginDrag()
+                                }
+                                physics.updateDrag(translationX: value.translation.width, dragUnit: dragUnit)
                             }
                             .onEnded { value in
                                 guard !isFlipped else { return }
-                                let step = -Int((value.predictedEndTranslation.width / max(cardSide * 0.72, 1)).rounded())
-                                let clamped = min(max(0, selectedIndex + step), max(0, albums.count - 1))
-                                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                    selectedIndex = clamped
-                                    dragOffset = 0
-                                }
+                                physics.endDrag(
+                                    translationX: value.translation.width,
+                                    velocityX: value.velocity.width,
+                                    dragUnit: dragUnit
+                                )
                             }
                     )
 
-                    if showBottomLabel, let cur = albums[safe: min(max(0, selectedIndex), albums.count - 1)] {
+                    if showBottomLabel, let cur = albums[safe: centerIdx] {
                         VStack(spacing: 2) {
                             Spacer()
                             Text(cur.title)
@@ -117,93 +321,150 @@ struct CoverFlowView: View {
                 }
             }
         }
-        .onChange(of: isFlipped) { _, newValue in
-            withAnimation(.timingCurve(0.25, 0.1, 0.25, 1.0, duration: 0.56)) {
-                flipDegrees = newValue ? 180.0 : 0.0
+        .clipped()
+        .onAppear {
+            physics.onLiveIndexChange = { liveIdx in
+                if selectedIndex != liveIdx {
+                    selectedIndex = liveIdx
+                }
+            }
+            physics.configure(count: albums.count)
+            let clamped = albums.isEmpty ? 0 : min(max(0, selectedIndex), albums.count - 1)
+            physics.snapTo(clamped)
+            physics.setFlipped(isFlipped, animated: false)
+        }
+        .onDisappear {
+            physics.stop()
+        }
+        .onChange(of: albums.count) { _, newCount in
+            physics.configure(count: newCount)
+            if newCount > 0 {
+                let clamped = min(max(0, selectedIndex), newCount - 1)
+                if selectedIndex != clamped {
+                    selectedIndex = clamped
+                }
+            } else if selectedIndex != 0 {
+                selectedIndex = 0
             }
         }
-        .onAppear {
-            flipDegrees = isFlipped ? 180.0 : 0.0
+        .onChange(of: selectedIndex) { _, newValue in
+            guard !physics.isDragging, newValue != physics.targetIndex else { return }
+            if isFlipped {
+                isFlipped = false
+            }
+            physics.animateTo(newValue)
         }
-    }
-
-    private func setFlipped(_ value: Bool) {
-        isFlipped = value
+        .onChange(of: isFlipped) { _, newValue in
+            physics.setFlipped(newValue, animated: true)
+        }
     }
 
     @ViewBuilder
-    private func centerCard(album: AlbumGroup, side: CGFloat, diff: Double, spacing: CGFloat) -> some View {
-        let baseAngle = max(-62.0, min(62.0, -diff * 58.0))
-        let angle = baseAngle + flipDegrees
-        let showBack = flipDegrees >= 90.0
-        let liftArc = sin(flipFraction * .pi) * 26.0
+    private func coverCard(
+        album: AlbumGroup,
+        idx: Int,
+        side: CGFloat,
+        d: Double,
+        flipFraction: Double
+    ) -> some View {
+        let absD = abs(d)
+        let sign: Double = d >= 0 ? 1.0 : -1.0
+        let t = min(1.0, absD)
+        let beyond = max(0.0, absD - 1.0)
+        // Smoothstep gives C1 continuity at d = 0 and |d| = 1.
+        let u = t * t * (3.0 - 2.0 * t)
+
+        let isFlippedCard = flipFraction > 0.001 && idx == physics.flippedIndex
+
+        let centerGap = 0.84
+        let stackStep = 0.25
+        let xUnit = (centerGap - stackStep) * (2.0 * t - t * t) + stackStep * t + beyond * stackStep
+        let retreatX = isFlippedCard ? 0.0 : sign * flipFraction * side * 0.34
+        let xOffset = isFlippedCard ? 0.0 : sign * xUnit * side + retreatX
+
+        let baseAngle = -sign * 68.0 * u
+        let flipDegrees = flipFraction * 180.0
+        let totalAngle = isFlippedCard ? flipDegrees : baseAngle
+        let showBack = isFlippedCard && flipDegrees >= 90.0
+
+        let baseScale = 1.0 - 0.20 * u
         let backScale = backCardCompact ? 1.18 : 1.06
-        let currentScale = 1.0 + (backScale - 1.0) * flipFraction
-        let xShift = diff * spacing * 1.6
+        let currentScale = isFlippedCard
+            ? (1.0 + (backScale - 1.0) * flipFraction)
+            : baseScale * (1.0 - 0.08 * flipFraction)
+
+        let liftArc = isFlippedCard ? sin(flipFraction * .pi) * 22.0 : 0.0
+        let shade = isFlippedCard
+            ? (1.0 - abs(cos(flipDegrees * .pi / 180.0))) * 0.22
+            : min(0.85, 0.22 * u + flipFraction * 0.62)
+        let edgeAlpha = isFlippedCard ? 1.0 : max(0.0, min(1.0, (6.8 - absD) / 2.0))
+        let zOrder = isFlippedCard ? 200.0 : 100.0 - absD * 10.0
 
         ZStack {
             if !showBack {
                 VStack(spacing: 2) {
                     TrackArtworkView(track: album.coverTrack)
                         .frame(width: side, height: side)
-                        .overlay(Rectangle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.75), radius: 14, y: 6)
+                        .overlay(Rectangle().stroke(Color.white.opacity(0.16), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.75 * (1.0 - 0.5 * u)), radius: 14, y: 6)
                     TrackArtworkView(track: album.coverTrack)
                         .frame(width: side, height: side)
                         .scaleEffect(y: -1)
                         .frame(width: side, height: side * 0.26, alignment: .top)
                         .clipped()
-                        .mask(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom))
+                        .mask(
+                            LinearGradient(
+                                colors: [.white.opacity(0.34 - 0.06 * u), .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                 }
+                .overlay(
+                    Color.black
+                        .opacity(shade)
+                        .allowsHitTesting(false)
+                )
                 .offset(y: side * 0.13)
             } else {
-                backCard(album: album, width: backCardCompact ? side * 1.38 : side * 1.08, height: side * 1.08)
-                    .scaleEffect(x: -1) // Counter-mirror because container is rotated 180° around Y.
-                    .shadow(color: .black.opacity(0.8), radius: 18, y: 8)
+                backCard(
+                    album: album,
+                    width: backCardCompact ? side * 1.38 : side * 1.08,
+                    height: side * 1.08
+                )
+                .overlay(
+                    Color.black
+                        .opacity(shade)
+                        .allowsHitTesting(false)
+                )
+                .scaleEffect(x: -1) // Counter-mirror because container is rotated 180° around Y.
+                .shadow(color: .black.opacity(0.8), radius: 18, y: 8)
             }
         }
         .scaleEffect(currentScale)
-        .offset(x: xShift, y: -liftArc)
-        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+        .rotation3DEffect(.degrees(totalAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.42)
+        .offset(x: xOffset, y: -liftArc)
+        .opacity(edgeAlpha)
+        .zIndex(zOrder)
         .onTapGesture {
-            if !showBack {
-                setFlipped(true)
+            if isFlipped {
+                if !isFlippedCard {
+                    isFlipped = false
+                }
+            } else if idx == physics.targetIndex && absD < 0.25 {
+                isFlipped = true
+            } else {
+                physics.animateTo(idx)
+                selectedIndex = idx
             }
         }
-    }
-
-    @ViewBuilder
-    private func sideCard(album: AlbumGroup, side: CGFloat, diff: Double, absDiff: Double, spacing: CGFloat) -> some View {
-        let sign: Double = diff >= 0 ? 1.0 : -1.0
-        let angle = -sign * min(64.0, 50.0 + absDiff * 4.0)
-        let retreatX = sign * flipFraction * side * 0.34
-        let xOffset = sign * (side * 0.56 + (absDiff - 0.1) * spacing) + retreatX
-        let scale = max(0.68, 0.88 - absDiff * 0.04)
-        let dimOpacity = max(0.18, 1.0 - flipFraction * 0.65 - absDiff * 0.09)
-
-        VStack(spacing: 2) {
-            TrackArtworkView(track: album.coverTrack)
-                .frame(width: side, height: side)
-                .overlay(Rectangle().stroke(Color.white.opacity(0.1), lineWidth: 0.5))
-            TrackArtworkView(track: album.coverTrack)
-                .frame(width: side, height: side)
-                .scaleEffect(y: -1)
-                .frame(width: side, height: side * 0.24, alignment: .top)
-                .clipped()
-                .mask(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom))
-        }
-        .offset(y: side * 0.12)
-        .scaleEffect(scale)
-        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.48)
-        .offset(x: xOffset)
-        .opacity(dimOpacity)
     }
 
     private func backCard(album: AlbumGroup, width: CGFloat, height: CGFloat) -> some View {
         VStack(spacing: 0) {
             // Glossy silver-white top bar with circular 'i' flip-back button
             Button {
-                setFlipped(false)
+                isFlipped = false
             } label: {
                 HStack(spacing: 10) {
                     TrackArtworkView(track: album.coverTrack)
