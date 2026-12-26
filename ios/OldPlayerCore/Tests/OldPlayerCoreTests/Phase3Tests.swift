@@ -171,7 +171,8 @@ final class Phase3Tests: XCTestCase {
         let track = Track(uri: "file:///s.flac", title: "A & B", artist: "Art", album: "Alb")
         let soap = DlnaCaster.buildSetUriSoap(mediaUrl: "http://192.168.1.10:8080/tok/s.flac", track: track, mimeType: "audio/flac")
         XCTAssertTrue(soap.contains("SetAVTransportURI"))
-        XCTAssertTrue(soap.contains("A &amp; B"))
+        // DIDL-Lite XML is escaped once, then escaped again inside SOAP <CurrentURIMetaData>.
+        XCTAssertTrue(soap.contains("A &amp;amp; B"))
 
         XCTAssertEqual(DlnaCaster.mimeTypeFor("song.flac"), "audio/flac")
         XCTAssertEqual(DlnaCaster.mimeTypeFor("song.mp3"), "audio/mpeg")
