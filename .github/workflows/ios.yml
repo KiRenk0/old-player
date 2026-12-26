@@ -53,7 +53,7 @@ jobs:
           rm -rf ios/payload dist
           mkdir -p ios/payload/Payload dist
           cp -R ios/build/OldPlayer.app ios/payload/Payload/OldPlayer.app
-          for required in OldPlayer Info.plist Assets.car default.metallib viz-presets.json eq-presets.json plugin-api.js; do
+          for required in OldPlayer Info.plist Assets.car default.metallib viz-presets.json eq-presets.json plugin-api.js voice.bin; do
             test -f "ios/payload/Payload/OldPlayer.app/$required" || { echo "Missing $required in OldPlayer.app"; exit 1; }
           done
           plutil -extract CFBundleIcons raw ios/payload/Payload/OldPlayer.app/Info.plist >/dev/null || { echo "Missing CFBundleIcons in Info.plist"; exit 1; }

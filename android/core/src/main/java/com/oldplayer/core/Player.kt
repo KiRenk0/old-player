@@ -22,7 +22,10 @@ data class SleepState(val endAtMs: Long? = null, val afterTrack: Boolean = false
 class QueueEntry(@Volatile var track: Track) { val key = nextKey.incrementAndGet(); private companion object { val nextKey = java.util.concurrent.atomic.AtomicLong() } }
 
 /** Queue and transport. A port of windows/OldPlayer.Core/Player.cs. May be called from any thread; nothing here blocks. */
-class Player(private val library: LibraryDb, private val open: (Track, cancelled: AtomicBoolean) -> PcmSource, output: OutputFactory) : Closeable {
+class Player(
+    private val library: LibraryDb, private val open: (Track, cancelled: AtomicBoolean) -> PcmSource,
+    cutter: (Int) -> VoiceCutter = { throw UnsupportedOperationException("no voice model") }, output: OutputFactory,
+) : Closeable {
     private val lock = Any()
     private val entries = ArrayList<QueueEntry>()
     private var order = ArrayList<QueueEntry>() // play order; equals the queue unless shuffled
@@ -61,7 +64,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     /** A song was heard for long enough to count: when it began and for how many milliseconds it was heard. */
     var onPlayed: (Track, startedAt: Long, listenedMs: Long) -> Unit = { _, _, _ -> }
 
-    val engine = PlaybackEngine(::nextItem, output)
+    val engine = PlaybackEngine(::nextItem, cutter, output)
 
     init {
         engine.onItemStarted = ::itemStarted

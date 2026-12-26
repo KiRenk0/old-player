@@ -49,7 +49,12 @@ typealias OutputFactory = (request: OutputRequest, fill: (FloatArray, Int) -> Un
  * windows/OldPlayer.Core/Audio/PlaybackEngine.cs; keep the two in step.
  */
 /** [next] is told after which item the new one will be heard. Items are asked for well before they are heard, short ones several at a time. */
-class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val createOutput: OutputFactory) : Closeable {
+class PlaybackEngine(
+    private val next: (PlayItem) -> PlayItem?,
+    /** Makes what takes the voice out, for a sample rate. */
+    cutter: (Int) -> VoiceCutter = { throw UnsupportedOperationException("no voice model") },
+    private val createOutput: OutputFactory,
+) : Closeable {
     private class Voice(val item: PlayItem, val source: PcmSource) : Closeable {
         var framesRead = 0L // output frames since the item's start
         var frameLimit = Long.MAX_VALUE
@@ -93,7 +98,8 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
 
     private var eq: Equalizer? = null
     private var peq: ParametricEqualizer? = null
-    private var vocalRemover: VocalRemover? = null
+    private val sing = SingStage(ringLock, ::ringNow, ::copyMix, cutter) { s -> runCatching { events.execute { onSingState(s) } } }
+    private var epoch = 0 // counts the starts, so that the voice of an old one is never used
     private var limiter: Limiter? = null
     private var eqEnabled = false
     private var eqPreamp = 0.0
@@ -101,8 +107,6 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     private var peqEnabled = false
     private var peqPreamp = 0.0
     private var peqBands: List<ParametricBand> = emptyList()
-    private var singEnabled = false
-    private var vocalLevel = 1f
     @Volatile private var nextInvalidated = false
     @Volatile private var bypass = false
     private var breaks = 0
@@ -117,6 +121,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     var onStateChanged: (PlaybackState) -> Unit = {}
     var onFinished: () -> Unit = {}
     var onFailed: (PlayItem?, Exception) -> Unit = { _, _ -> }
+    var onSingState: (SingState) -> Unit = {}
 
     fun setEqualizer(enabled: Boolean, preampDb: Double, gains: DoubleArray) {
         eqEnabled = enabled
@@ -132,11 +137,16 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         peq?.set(enabled, preampDb, peqBands)
     }
 
-    fun setSing(enabled: Boolean, level: Float) {
-        singEnabled = enabled
-        vocalLevel = level.coerceIn(0f, 1f)
-        vocalRemover?.set(singEnabled, vocalLevel)
+    /** Sing: separates the voice from the music while it plays. [vocalLevel] 1 leaves it alone, 0 takes it out. */
+    fun setSing(enabled: Boolean, vocalLevel: Float) {
+        sing.set(enabled, vocalLevel)
+        wake()
     }
+
+    val singState get() = sing.state
+
+    /** False where the samples must not be touched (bit-perfect) or are not stereo. */
+    val canSing get() = !bypass && output.let { it == null || it.channels == 2 }
 
     val isDspBypass: Boolean get() = bypass
 
@@ -208,7 +218,10 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
             val first = voice
             synchronized(ringLock) {
                 ringChannels = o.channels
-                ring = FloatArray(o.sampleRate * 2 * o.channels) // two seconds
+                // Five seconds: two ahead of what is heard, three when singing, and the past the separation looks back at.
+                val size = o.sampleRate * 5 * o.channels
+                if (ring.size != size) ring = FloatArray(size)
+                epoch++
                 written = 0
                 read = 0
                 drained = false
@@ -221,6 +234,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                 if (changed) events.execute { onItemStarted(item, info) }
             }
             tap.reset(o.sampleRate, o.channels)
+            sing.configure(o.sampleRate, ring.size / o.channels)
             stopping = false
             nextInvalidated = false
             decoding = thread(name = "decode", isDaemon = true) { decodeLoop(first, o) }
@@ -256,7 +270,6 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         outputDescription = o.description
         eq = Equalizer(o.sampleRate, o.channels).apply { set(eqEnabled, eqPreamp, eqGains) }
         peq = ParametricEqualizer(o.sampleRate, o.channels).apply { set(peqEnabled, peqPreamp, peqBands) }
-        vocalRemover = VocalRemover(o.sampleRate, o.channels).apply { set(singEnabled, vocalLevel) }
         limiter = Limiter(o.sampleRate, o.channels)
         bypass = o.exact
     }
@@ -414,8 +427,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         while (offset < count && !stopping) {
             val take: Int
             synchronized(ringLock) {
-                val cap = max(1, ring.size / ringChannels)
-                val free = max(0, cap - (written - read).toInt())
+                val free = max(0, aheadFrames - (written - read).toInt())
                 if (free == 0) { ringLock.wait(20); take = 0 }
                 else {
                     take = min((count - offset) / ringChannels, free) * ringChannels
@@ -432,11 +444,34 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
 
     private fun addSegment(v: Voice, speed: Double = 1.0) = synchronized(ringLock) { segments.addLast(Segment(written, 0, v.item, v.source.info, v.length, speed)) }
 
-    /** The device side only wakes this thread when half the ring is empty, so a phone can sleep in between. */
+    private val singing get() = sing.wanted && canSing
+
+    /** How far decoding may run ahead of what is heard. The voice takes about a second of future to tell apart. */
+    private val aheadFrames get() = ring.size / ringChannels / 5 * if (singing) 3 else 2
+
+    /** The device side only wakes this thread when a good part has been heard, so a phone can sleep in between. */
     private fun waitForRoom(frames: Int): Boolean = synchronized(ringLock) {
-        if (written - read + frames <= ring.size / ringChannels) return true
+        if (written - read + frames <= aheadFrames) return true
+        if (sing.wanted) ringLock.notifyAll() // enough is there for the separation to go on
         ringLock.wait(500)
         false
+    }
+
+    private fun ringNow() = RingState(epoch, read, written, drained)
+
+    /** For the voice separation, under ringLock. Silence where there is nothing, or nothing any more. */
+    private fun copyMix(from: Long, stereo: FloatArray) {
+        val capacity = ring.size / 2
+        val start = max(from, max(0, written - capacity))
+        val end = min(from + stereo.size / 2, written)
+        stereo.fill(0f)
+        if (end <= start) return
+        val to = ((start - from) * 2).toInt()
+        val at = (start % capacity).toInt() * 2
+        val count = ((end - start) * 2).toInt()
+        val head = min(count, ring.size - at)
+        ring.copyInto(stereo, to, at, at + head)
+        ring.copyInto(stereo, to + head, 0, count - head)
     }
 
     private fun write(samples: FloatArray, count: Int) = synchronized(ringLock) {
@@ -453,9 +488,13 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     private fun fill(buffer: FloatArray, size: Int) {
         val frames: Int
         val channels: Int
+        val sings: Boolean
         synchronized(ringLock) {
             channels = ringChannels
-            frames = min((size / channels).toLong(), written - read).toInt()
+            sings = !bypass && channels == 2
+            val now = ringNow()
+            frames = if (sings && sing.hold(now)) 0 else min((size / channels).toLong(), written - read).toInt()
+            if (sings && frames > 0) sing.take(now, frames)
             if (frames > 0) {
                 val at = (read * channels % ring.size).toInt()
                 val count = frames * channels
@@ -464,12 +503,13 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
                 ring.copyInto(buffer, head, 0, count - head)
                 read += frames
             }
-            if (written - read < ring.size / channels / 2) ringLock.notifyAll()
+            if (written - read < aheadFrames * (if (singing) 0.8 else 0.5)) ringLock.notifyAll()
         }
         val count = frames * channels
         buffer.fill(0f, count, size)
         if (count > 0) {
-            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count); vocalRemover?.process(buffer, count) }
+            if (sings) sing.mix(buffer, count)
+            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count) }
             tap.write(buffer, count)
             if (!bypass) limiter?.process(buffer, count)
         }
@@ -563,6 +603,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     }
 
     override fun close() {
+        sing.set(false, 1f)
         stop()
         events.shutdown()
     }

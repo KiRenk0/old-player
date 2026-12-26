@@ -23,6 +23,8 @@ targets:
         buildPhase: resources
       - path: ../shared/plugin-api.js
         buildPhase: resources
+      - path: ../shared/sing/voice.bin
+        buildPhase: resources
     dependencies:
       - package: OldPlayerCore
       - sdk: AVFoundation.framework

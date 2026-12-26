@@ -53,13 +53,23 @@ class EngineTest {
     @Volatile private var finished = false
     private lateinit var engine: PlaybackEngine
 
-    private fun run(settings: EngineSettings, first: PlayItem, vararg others: PlayItem) {
+    /** Half of everything is the voice, so whatever is put together from two different places shows. */
+    private class Half(rate: Int) : VoiceCutter {
+        override val hop = 1024 * rate / 44100
+        override val window = 4 * hop
+        override fun reset() {}
+        override fun run(mix: FloatArray, first: Int, count: Int, voice: FloatArray) { for (i in 0 until count * hop * 2) voice[i] = mix[first * hop * 2 + i] / 2 }
+        override fun close() {}
+    }
+
+    private fun run(settings: EngineSettings, first: PlayItem, vararg others: PlayItem, voice: Float? = null) {
         val rest = others.toMutableList()
-        engine = PlaybackEngine({ _ -> rest.removeFirstOrNull() }) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }
+        engine = PlaybackEngine({ _ -> rest.removeFirstOrNull() }, ::Half) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }
         engine.onFinished = { finished = true }
         engine.onFailed = { i, _ -> failures.add(i?.tag) }
         engine.onItemStarted = { i, _ -> started.add(i.tag) }
         engine.apply(settings)
+        voice?.let { engine.setSing(true, it) }
         engine.play(first)
         val end = System.nanoTime() + 20_000_000_000
         while (!finished && System.nanoTime() < end) Thread.sleep(5)
@@ -74,6 +84,19 @@ class EngineTest {
         assertEquals((1..200_000).toList(), steps())
         assertEquals(listOf<Any>("a", "b"), started)
         assertEquals(1, rates.size)
+    }
+
+    @Test fun theVoiceStaysInStepWithTheMusic() {
+        run(EngineSettings(), PlayItem("a") { Ramp(300_000) }, PlayItem("b") { Ramp(300_000, 300_000) }, voice = 0f)
+        val all = synchronized(heard) { heard.map { it * 2e6f } }
+        assertEquals(600_000, all.size)
+        all.forEachIndexed { i, v -> assertEquals("frame $i", i + 1f, v, 0.2f) }
+        assertEquals(SingState.On, engine.singState)
+    }
+
+    @Test fun aVoiceAtFullVolumeChangesNothing() {
+        run(EngineSettings(), PlayItem("a") { Ramp(200_000) }, voice = 1f)
+        assertEquals((1..200_000).toList(), steps())
     }
 
     @Test fun aCuePartIsCutExactly() {

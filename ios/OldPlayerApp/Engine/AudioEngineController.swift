@@ -1,157 +1,105 @@
-import AudioToolbox
 import AVFoundation
 import Foundation
 import MediaPlayer
 import OldPlayerCore
-import os
 import UIKit
 
-/// Zero-allocation, zero-latency AUAudioUnit wrapping `OldPlayerCore.VocalRemover`.
-/// Only reads parameters via `OSAllocatedUnfairLock.withLockIfAvailable` on the render thread.
-final class VocalRemoverAudioUnit: AUAudioUnit {
-    struct Params: Sendable {
-        var enabled: Bool = false
-        var vocalLevel: Float = 1.0
-    }
+/// A file on this device, converted to the rate of the stream.
+private final class FileSource: PcmSource {
+    private let file: AVAudioFile
+    private let converter: AVAudioConverter?
+    private let input: AVAudioPCMBuffer
+    private let output: AVAudioPCMBuffer
+    private var failure: Error?
 
-    static let componentDesc = AudioComponentDescription(
-        componentType: kAudioUnitType_Effect,
-        componentSubType: 0x7663726D,       // 'vcrm'
-        componentManufacturer: 0x4F4C4450,  // 'OLDP'
-        componentFlags: 0,
-        componentFlagsMask: 0
-    )
-
-    static let isRegistered: Bool = {
-        AUAudioUnit.registerSubclass(
-            VocalRemoverAudioUnit.self,
-            as: componentDesc,
-            name: "OldPlayerVocalRemover",
-            version: 1
-        )
-        return true
-    }()
-
-    private let paramLock = OSAllocatedUnfairLock(initialState: Params())
-    private var inputBus: AUAudioUnitBus!
-    private var outputBus: AUAudioUnitBus!
-    private var _inputBusses: AUAudioUnitBusArray!
-    private var _outputBusses: AUAudioUnitBusArray!
-    private var dsp: VocalRemover?
-    private var pullBuffer: AVAudioPCMBuffer?
-
-    override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
-        try super.init(componentDescription: componentDescription, options: options)
-        let defaultFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
-        inputBus = try AUAudioUnitBus(format: defaultFormat)
-        outputBus = try AUAudioUnitBus(format: defaultFormat)
-        _inputBusses = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [inputBus])
-        _outputBusses = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [outputBus])
-        maximumFramesToRender = 4096
-    }
-
-    override var inputBusses: AUAudioUnitBusArray { _inputBusses }
-    override var outputBusses: AUAudioUnitBusArray { _outputBusses }
-
-    func setSing(enabled: Bool, vocalLevel: Float) {
-        let clamped = min(1.0, max(0.0, vocalLevel))
-        paramLock.withLock { state in
-            state.enabled = enabled
-            state.vocalLevel = clamped
+    init(url: URL, rate: Int) throws {
+        file = try AVAudioFile(forReading: url)
+        let format = file.processingFormat
+        guard format.sampleRate > 0, let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096) else { throw CocoaError(.fileReadCorruptFile) }
+        self.input = input
+        if Int(format.sampleRate.rounded()) == rate, format.channelCount <= 2 {
+            converter = nil
+            output = input
+        } else {
+            guard let target = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: min(2, format.channelCount)),
+                  let converter = AVAudioConverter(from: format, to: target),
+                  let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 2048) else { throw CocoaError(.fileReadCorruptFile) }
+            converter.downmix = format.channelCount > 2
+            converter.sampleRateConverterQuality = AVAudioQuality.high.rawValue
+            self.converter = converter
+            self.output = output
         }
     }
 
-    override func allocateRenderResources() throws {
-        try super.allocateRenderResources()
-        let fmt = outputBus.format
-        dsp = VocalRemover(rate: Int(fmt.sampleRate.rounded()), channels: Int(fmt.channelCount))
-        pullBuffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: maximumFramesToRender)
+    var seconds: Double { Double(file.length) / file.processingFormat.sampleRate }
+
+    func seek(to seconds: Double) {
+        file.framePosition = min(file.length, max(0, AVAudioFramePosition((seconds * file.processingFormat.sampleRate).rounded())))
+        converter?.reset()
     }
 
-    override func deallocateRenderResources() {
-        dsp = nil
-        pullBuffer = nil
-        super.deallocateRenderResources()
+    /// Returns false at the end.
+    private func fill(_ frames: AVAudioFrameCount) throws -> Bool {
+        guard file.framePosition < file.length else { return false }
+        try file.read(into: input, frameCount: min(frames, input.frameCapacity))
+        return input.frameLength > 0
     }
 
-    override var internalRenderBlock: AUInternalRenderBlock {
-        let localLock = paramLock
-        let localDsp = dsp
-        let localPull = pullBuffer
-        return { actionFlags, timestamp, frameCount, _, outputData, _, pullInputBlock in
-            guard let pullInputBlock else { return kAudioUnitErr_NoConnection }
-
-            var abl = UnsafeMutableAudioBufferListPointer(outputData)
-            if abl.count > 0 && abl[0].mData == nil, let buf = localPull, frameCount <= buf.frameCapacity {
-                let srcList = UnsafeMutableAudioBufferListPointer(buf.mutableAudioBufferList)
-                for i in 0..<min(abl.count, srcList.count) {
-                    abl[i].mData = srcList[i].mData
-                    abl[i].mDataByteSize = frameCount * UInt32(MemoryLayout<Float>.size)
-                }
+    func read(into buffer: UnsafeMutablePointer<Float>, frames: Int) throws -> Int {
+        let wanted = min(AVAudioFrameCount(frames), output.frameCapacity)
+        if let converter {
+            output.frameLength = 0
+            guard let piece = wanted == output.frameCapacity ? output : AVAudioPCMBuffer(pcmFormat: output.format, frameCapacity: wanted) else { return 0 }
+            var error: NSError?
+            let status = converter.convert(to: piece, error: &error) { [self] count, state in
+                do {
+                    if try fill(count) {
+                        state.pointee = .haveData
+                        return input
+                    }
+                } catch { failure = error }
+                state.pointee = .endOfStream
+                return nil
             }
-
-            let status = pullInputBlock(actionFlags, timestamp, frameCount, 0, outputData)
-            if status != noErr { return status }
-
-            guard let remover = localDsp else { return noErr }
-            if let p = localLock.withLockIfAvailable({ $0 }) {
-                remover.set(enabled: p.enabled, vocalLevel: p.vocalLevel)
-            }
-            if !remover.enabled || remover.vocalLevel >= 0.999 { return noErr }
-
-            if abl.count >= 2,
-               let lPtr = abl[0].mData?.assumingMemoryBound(to: Float.self),
-               let rPtr = abl[1].mData?.assumingMemoryBound(to: Float.self) {
-                remover.processNonInterleaved(left: lPtr, right: rPtr, frameCount: Int(frameCount))
-            } else if abl.count >= 1,
-                      let lPtr = abl[0].mData?.assumingMemoryBound(to: Float.self) {
-                remover.processNonInterleaved(left: lPtr, right: nil, frameCount: Int(frameCount))
-            }
-            return noErr
+            if let failure { throw failure }
+            if status == .error { throw error ?? CocoaError(.fileReadCorruptFile) }
+            return copy(piece, into: buffer)
         }
+        return try fill(wanted) ? copy(input, into: buffer) : 0
+    }
+
+    private func copy(_ from: AVAudioPCMBuffer, into buffer: UnsafeMutablePointer<Float>) -> Int {
+        guard let channels = from.floatChannelData else { return 0 }
+        let left = channels[0], right = from.format.channelCount > 1 ? channels[1] : channels[0]
+        for i in 0..<Int(from.frameLength) {
+            buffer[i * 2] = left[i]
+            buffer[i * 2 + 1] = right[i]
+        }
+        return Int(from.frameLength)
     }
 }
 
 /// Native AVAudioEngine playback controller:
-/// PlayerNode -> TimePitch (0.5x..2.0x) -> 10-band EQ -> mainMixer (with AudioTap) -> Output.
-/// Supports CUE ranges, gapless pre-scheduling, background audio, lock-screen controls, and scrobble threshold.
+/// SongStream (gapless, crossfade, Sing) -> TimePitch (0.5x..2.0x) -> 10-band EQ -> parametric EQ -> mainMixer (with AudioTap) -> Output.
+/// Supports CUE ranges, background audio, lock-screen controls, and scrobble threshold.
 @MainActor
 final class AudioEngineController {
     let audioTap = AudioTap(capacity: AudioAnalyzer.snapshotSize)
 
     private let engine = AVAudioEngine()
-    private let playerA = AVAudioPlayerNode()
-    private let playerB = AVAudioPlayerNode()
-    private let deckMixer = AVAudioMixerNode()
+    private var stream: SongStream!
     private let timePitch = AVAudioUnitTimePitch()
     private let eqNode = AVAudioUnitEQ(numberOfBands: Equalizer.bands)
     private let parametricEqNode = AVAudioUnitEQ(numberOfBands: 16)
-    private var vocalRemoverAVUnit: AVAudioUnit?
-    private var vocalRemoverUnit: VocalRemoverAudioUnit?
-    private var pendingSingState: (enabled: Bool, vocalLevel: Float) = (false, 0.15)
-    private var activeDeckIsA = true
-    private var playerNode: AVAudioPlayerNode { activeDeckIsA ? playerA : playerB }
-    private var standbyNode: AVAudioPlayerNode { activeDeckIsA ? playerB : playerA }
-    private var crossfadeTimer: Timer?
-    private var isCrossfading = false
-    private var crossfadeSeconds: Double = 0.0
+    private var outputLatency = 0.0
     private var replayGainPreampDb: Double = 0.0
     private var currentReplayGainMode: ReplayGainMode = .off
     private var isUsingSystemMusicPlayer = false
     private var systemPlayerSawPlaying = false
     private var systemMusicPlayer: MPMusicPlayerController { MPMusicPlayerController.applicationMusicPlayer }
 
-    private var currentFile: AVAudioFile?
     private var currentResolvedUrl: URL?
     private var currentTrack: Track?
-    private var nextTrackProvider: (() -> Track?)?
-    private var activeSegmentStartFrame: AVAudioFramePosition = 0
-    private var activeSegmentFrameCount: AVAudioFrameCount = 0
-    private var baseFrameOffset: AVAudioFramePosition = 0
-    private var sampleRate: Double = 44100.0
-    private var scheduledNextTrack: Track?
-    private var scheduledNextFile: AVAudioFile?
-    private var isGaplessQueued = false
     private var isEngineConfigured = false
     private var activeScopedUrl: URL?
 
@@ -173,6 +121,10 @@ final class AudioEngineController {
     var onScrobble: ((Track, Int64) -> Void)?
     var onRemoteCommand: ((RemoteAction) -> Void)?
     var onNextTrackQuery: (() -> Track?)?
+    var onSingState: ((SingState) -> Void)?
+
+    /// Protected Apple Music songs are played by the system, which hands out no samples.
+    var canSing: Bool { !isUsingSystemMusicPlayer }
 
     enum RemoteAction {
         case play, pause, toggle, next, previous, seek(Int64), toggleShuffle, cycleRepeat
@@ -199,9 +151,30 @@ final class AudioEngineController {
         guard !isEngineConfigured else { return }
         isEngineConfigured = true
 
-        engine.attach(playerA)
-        engine.attach(playerB)
-        engine.attach(deckMixer)
+        let hardwareRate = AVAudioSession.sharedInstance().sampleRate
+        let rate = hardwareRate >= 32000 && hardwareRate <= 96000 ? hardwareRate.rounded() : 48000
+        let stream = SongStream(rate: Int(rate)) { [weak self] track in
+            MainActor.assumeIsolated { self?.nextItem(after: track) }
+        } cutter: { try Self.voiceCutter(rate: $0) }
+        self.stream = stream
+        stream.onStarted = { [weak self] track, seconds in
+            MainActor.assumeIsolated { self?.streamMoved(to: track, seconds: seconds) }
+        }
+        stream.onFinished = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.state == .playing, !self.isUsingSystemMusicPlayer else { return }
+                self.onTrackFinished?()
+            }
+        }
+        stream.onFailed = { track, error in
+            ErrorLog.shared.record("Audio", "\(track.uri): \(error.localizedDescription)")
+        }
+        stream.onSingState = { [weak self] s in
+            MainActor.assumeIsolated { self?.onSingState?(s) }
+        }
+        let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
+        let source = Self.sourceNode(stream, format: format)
+        engine.attach(source)
         engine.attach(timePitch)
         engine.attach(eqNode)
         engine.attach(parametricEqNode)
@@ -218,30 +191,10 @@ final class AudioEngineController {
             parametricEqNode.bands[i].bypass = true
         }
 
-        engine.connect(playerA, to: deckMixer, format: nil)
-        engine.connect(playerB, to: deckMixer, format: nil)
-        engine.connect(deckMixer, to: timePitch, format: nil)
-        engine.connect(timePitch, to: eqNode, format: nil)
-        engine.connect(eqNode, to: parametricEqNode, format: nil)
-        engine.connect(parametricEqNode, to: engine.mainMixerNode, format: nil)
-
-        _ = VocalRemoverAudioUnit.isRegistered
-        AVAudioUnit.instantiate(with: VocalRemoverAudioUnit.componentDesc, options: []) { [weak self] avUnit, _ in
-            guard let avUnit else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let wasRunning = self.engine.isRunning
-                if wasRunning { self.engine.pause() }
-                self.engine.disconnectNodeOutput(self.parametricEqNode)
-                self.engine.attach(avUnit)
-                self.engine.connect(self.parametricEqNode, to: avUnit, format: nil)
-                self.engine.connect(avUnit, to: self.engine.mainMixerNode, format: nil)
-                self.vocalRemoverAVUnit = avUnit
-                self.vocalRemoverUnit = avUnit.auAudioUnit as? VocalRemoverAudioUnit
-                self.vocalRemoverUnit?.setSing(enabled: self.pendingSingState.enabled, vocalLevel: self.pendingSingState.vocalLevel)
-                if wasRunning { try? self.engine.start() }
-            }
-        }
+        engine.connect(source, to: timePitch, format: format)
+        engine.connect(timePitch, to: eqNode, format: format)
+        engine.connect(eqNode, to: parametricEqNode, format: format)
+        engine.connect(parametricEqNode, to: engine.mainMixerNode, format: format)
 
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self, let channelData = buffer.floatChannelData else { return }
@@ -251,6 +204,21 @@ final class AudioEngineController {
             let right = buffer.format.channelCount >= 2 ? channelData[1] : nil
             let sr = Int(buffer.format.sampleRate.rounded())
             self.audioTap.write(leftPtr: left, rightPtr: right, frameCount: frames, sampleRate: sr)
+        }
+    }
+
+    // The next two run on threads of their own.
+    private nonisolated static func voiceCutter(rate: Int) throws -> VoiceCutter {
+        guard let model = Bundle.main.url(forResource: "voice", withExtension: "bin") else { throw CocoaError(.fileNoSuchFile) }
+        return try NativeVoiceCutter(model: model, rate: rate)
+    }
+
+    private nonisolated static func sourceNode(_ stream: SongStream, format: AVAudioFormat) -> AVAudioSourceNode {
+        AVAudioSourceNode(format: format) { silence, _, frames, list in
+            let out = UnsafeMutableAudioBufferListPointer(list)
+            guard out.count > 1, let left = out[0].mData?.assumingMemoryBound(to: Float.self), let right = out[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            if !stream.render(left, right, frames: Int(frames)) { silence.pointee = true }
+            return noErr
         }
     }
 
@@ -304,17 +272,16 @@ final class AudioEngineController {
     }
 
     func applyCrossfade(seconds: Double) {
-        crossfadeSeconds = min(8.0, max(0.0, seconds))
+        stream.setCrossfade(seconds: min(8.0, max(0.0, seconds)))
     }
 
     func applyReplayGainPreamp(db: Double) {
         replayGainPreampDb = min(6.0, max(-6.0, db))
     }
 
+    /// Separates the voice from the music while it plays; 1 leaves it alone, 0 takes it out.
     func applySing(enabled: Bool, vocalLevel: Float) {
-        let clamped = min(1.0, max(0.0, vocalLevel))
-        pendingSingState = (enabled, clamped)
-        vocalRemoverUnit?.setSing(enabled: enabled, vocalLevel: clamped)
+        stream.setSing(enabled, level: vocalLevel)
     }
 
     /// Reads the current render position directly for smooth 60 fps karaoke rendering.
@@ -327,14 +294,7 @@ final class AudioEngineController {
             }
             return positionMs
         }
-        if let nodeTime = playerNode.lastRenderTime,
-           let playerTime = playerNode.playerTime(forNodeTime: nodeTime),
-           sampleRate > 0 {
-            let framesPlayed = baseFrameOffset + max(0, playerTime.sampleTime)
-            let ms = Int64(Double(framesPlayed) / sampleRate * 1000.0)
-            return min(durationMs, max(0, ms))
-        }
-        return positionMs
+        return streamPositionMs
     }
 
     func play(track: Track, resolvedFileUrl: URL? = nil, startMs: Int64 = 0, replayGainMode: ReplayGainMode = .off) -> Bool {
@@ -356,92 +316,19 @@ final class AudioEngineController {
             return false
         }
 
-        guard let file = try? AVAudioFile(forReading: fileUrl) else {
-            ErrorLog.shared.record("Audio", "Failed to open \(fileUrl.lastPathComponent)")
-            return false
-        }
-
         configureAudioSession()
         ensureEngineRunning()
 
-        cancelCrossfade()
-        playerA.stop()
-        playerB.stop()
-        activeDeckIsA = true
         currentReplayGainMode = replayGainMode
-        scheduledNextTrack = nil
-        scheduledNextFile = nil
-        isGaplessQueued = false
-        currentFile = file
+        let start = Double(max(0, track.durationMs > 0 ? min(startMs, track.durationMs - 200) : startMs)) / 1000.0
+        do {
+            try stream.play(item(for: track, url: fileUrl), from: start)
+        } catch {
+            ErrorLog.shared.record("Audio", "Failed to open \(fileUrl.lastPathComponent)")
+            return false
+        }
         currentResolvedUrl = resolvedFileUrl
-        currentTrack = track
-        sampleRate = file.processingFormat.sampleRate > 0 ? file.processingFormat.sampleRate : 44100.0
-
-        let totalFileFrames = file.length
-        let cueStartFrames = AVAudioFramePosition(Double(track.cueStartMs) / 1000.0 * sampleRate)
-        let cueEndFrames: AVAudioFramePosition
-        if let endMs = track.cueEndMs {
-            cueEndFrames = min(totalFileFrames, AVAudioFramePosition(Double(endMs) / 1000.0 * sampleRate))
-        } else {
-            cueEndFrames = totalFileFrames
-        }
-
-        let trackFrameLen = max(0, cueEndFrames - cueStartFrames)
-        let computedDurMs = track.durationMs > 0 ? track.durationMs : Int64(Double(trackFrameLen) / sampleRate * 1000.0)
-        durationMs = max(1, computedDurMs)
-
-        let clampedStartMs = min(max(0, startMs), max(0, durationMs - 200))
-        let offsetFrames = AVAudioFramePosition(Double(clampedStartMs) / 1000.0 * sampleRate)
-        let startFrame = min(cueEndFrames, cueStartFrames + offsetFrames)
-        let frameCount = AVAudioFrameCount(max(0, cueEndFrames - startFrame))
-
-        activeSegmentStartFrame = startFrame
-        activeSegmentFrameCount = frameCount
-        baseFrameOffset = offsetFrames
-        positionMs = clampedStartMs
-        scrobbleAccumulatedMs = 0
-        scrobbleFiredForCurrent = false
-        lastTickDate = Date()
-
-        // Apply ReplayGain directly to playerNode volume (clamped gently to avoid clipping).
-        let rg = ReplayGain(trackDb: track.trackGain, trackPeak: track.trackPeak, albumDb: track.albumGain, albumPeak: track.albumPeak)
-        playerNode.volume = min(1.5, rg.linear(mode: replayGainMode, preampDb: replayGainPreampDb))
-        standbyNode.volume = 0.0
-
-        guard frameCount > 0 else { return false }
-        let token = track.uri + "#\(track.cueStartMs)"
-        playerNode.scheduleSegment(
-            file,
-            startingFrame: startFrame,
-            frameCount: frameCount,
-            at: nil,
-            completionCallbackType: .dataPlayedBack
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.state == .playing else { return }
-                let currentKey = self.currentTrack.map { $0.uri + "#\($0.cueStartMs)" }
-                guard currentKey == token else { return }
-                if self.isGaplessQueued, let next = self.scheduledNextTrack {
-                    self.currentTrack = next
-                    self.currentFile = self.scheduledNextFile
-                    self.scheduledNextTrack = nil
-                    self.scheduledNextFile = nil
-                    self.isGaplessQueued = false
-                    self.baseFrameOffset = 0
-                    self.positionMs = 0
-                    self.durationMs = max(1, next.durationMs)
-                    self.scrobbleAccumulatedMs = 0
-                    self.scrobbleFiredForCurrent = false
-                    self.lastTickDate = Date()
-                    self.onGaplessTransition?(next)
-                    self.updateNowPlaying(track: next)
-                } else {
-                    self.onTrackFinished?()
-                }
-            }
-        }
-
-        playerNode.play()
+        begin(track, atMs: Int64(start * 1000.0), seconds: stream.duration)
         state = .playing
         onStateChange?(.playing)
         startTimer()
@@ -449,16 +336,43 @@ final class AudioEngineController {
         return true
     }
 
+    private func item(for track: Track, url: URL) -> StreamItem {
+        // Clamped gently to avoid clipping.
+        let rg = ReplayGain(trackDb: track.trackGain, trackPeak: track.trackPeak, albumDb: track.albumGain, albumPeak: track.albumPeak)
+        return StreamItem(
+            track: track,
+            start: Double(track.cueStartMs) / 1000.0,
+            end: track.cueEndMs.map { Double($0) / 1000.0 },
+            gain: min(1.5, rg.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb))
+        ) { rate in try FileSource(url: url, rate: rate) }
+    }
+
+    /// Only files that are here already; anything else is started when this one has ended.
+    private func nextItem(after track: Track) -> StreamItem? {
+        guard let next = onNextTrackQuery?(), let url = URL(string: next.uri), url.isFileURL else { return nil }
+        return item(for: next, url: url)
+    }
+
+    private func streamMoved(to track: Track, seconds: Double) {
+        currentResolvedUrl = nil
+        begin(track, atMs: 0, seconds: seconds)
+        onGaplessTransition?(track)
+        updateNowPlaying(track: track)
+    }
+
+    private func begin(_ track: Track, atMs: Int64, seconds: Double) {
+        currentTrack = track
+        durationMs = max(1, track.durationMs > 0 ? track.durationMs : Int64(seconds * 1000.0))
+        positionMs = atMs
+        scrobbleAccumulatedMs = 0
+        scrobbleFiredForCurrent = false
+        lastTickDate = Date()
+    }
+
     func playMediaLibraryItem(_ item: MPMediaItem, track: Track, startMs: Int64 = 0) -> Bool {
         releaseScope()
-        cancelCrossfade()
-        playerA.stop()
-        playerB.stop()
+        stream.stop()
         audioTap.reset()
-        scheduledNextTrack = nil
-        scheduledNextFile = nil
-        isGaplessQueued = false
-        currentFile = nil
         currentResolvedUrl = nil
         currentTrack = track
         isUsingSystemMusicPlayer = true
@@ -502,8 +416,7 @@ final class AudioEngineController {
             return
         }
         updatePositionFromNode()
-        playerA.pause()
-        playerB.pause()
+        stream.pause()
         state = .paused
         stopTimer()
         onStateChange?(.paused)
@@ -523,8 +436,7 @@ final class AudioEngineController {
             return
         }
         ensureEngineRunning()
-        playerNode.play()
-        if isCrossfading { standbyNode.play() }
+        stream.resume()
         lastTickDate = Date()
         state = .playing
         startTimer()
@@ -544,14 +456,9 @@ final class AudioEngineController {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
-        cancelCrossfade()
-        playerA.stop()
-        playerB.stop()
+        stream.stop()
         stopTimer()
         audioTap.reset()
-        scheduledNextTrack = nil
-        scheduledNextFile = nil
-        isGaplessQueued = false
         state = .stopped
         positionMs = 0
         onStateChange?(.stopped)
@@ -635,109 +542,20 @@ final class AudioEngineController {
             }
         }
 
-        // Crossfade or gapless pre-scheduling near track end.
-        let triggerWindowMs = crossfadeSeconds > 0.1 ? Int64(crossfadeSeconds * 1000.0) : 5000
-        if !isGaplessQueued && !isCrossfading, durationMs - positionMs <= triggerWindowMs, durationMs > triggerWindowMs + 1000 {
-            if crossfadeSeconds > 0.1 {
-                tryStartCrossfadeNext()
-            } else {
-                tryScheduleGaplessNext()
-            }
-        }
-
         if let t = currentTrack {
             updateNowPlayingTimeOnly(track: t)
         }
     }
 
-    private func cancelCrossfade() {
-        crossfadeTimer?.invalidate()
-        crossfadeTimer = nil
-        isCrossfading = false
-    }
-
-    private func tryStartCrossfadeNext() {
-        guard let next = onNextTrackQuery?(),
-              let url = URL(string: next.uri), url.isFileURL,
-              let nextFile = try? AVAudioFile(forReading: url) else {
-            return
-        }
-        let nextSr = nextFile.processingFormat.sampleRate > 0 ? nextFile.processingFormat.sampleRate : 44100.0
-        let startFrame = AVAudioFramePosition(Double(next.cueStartMs) / 1000.0 * nextSr)
-        let endFrame = next.cueEndMs.map { min(nextFile.length, AVAudioFramePosition(Double($0) / 1000.0 * nextSr)) } ?? nextFile.length
-        let count = AVAudioFrameCount(max(0, endFrame - startFrame))
-        guard count > 0 else { return }
-
-        let fadingOut = playerNode
-        let fadingIn = standbyNode
-        let outStartVol = fadingOut.volume
-        let rgIn = ReplayGain(trackDb: next.trackGain, trackPeak: next.trackPeak, albumDb: next.albumGain, albumPeak: next.albumPeak)
-        let inTargetVol = min(1.5, rgIn.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb))
-
-        fadingIn.stop()
-        fadingIn.volume = 0.0
-        fadingIn.scheduleSegment(nextFile, startingFrame: startFrame, frameCount: count, at: nil, completionHandler: nil)
-        fadingIn.play()
-
-        isCrossfading = true
-        let totalDur = max(0.25, crossfadeSeconds)
-        let startTime = Date()
-        crossfadeTimer?.invalidate()
-        crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                let k = Float(min(1.0, max(0.0, Date().timeIntervalSince(startTime) / totalDur)))
-                fadingOut.volume = outStartVol * (1.0 - k)
-                fadingIn.volume = inTargetVol * k
-                if k >= 1.0 {
-                    self.cancelCrossfade()
-                    fadingOut.stop()
-                    self.activeDeckIsA.toggle()
-                    self.currentTrack = next
-                    self.currentFile = nextFile
-                    self.currentResolvedUrl = url
-                    self.sampleRate = nextSr
-                    self.baseFrameOffset = 0
-                    self.positionMs = 0
-                    self.durationMs = max(1, next.durationMs > 0 ? next.durationMs : Int64(Double(count) / nextSr * 1000.0))
-                    self.scrobbleAccumulatedMs = 0
-                    self.scrobbleFiredForCurrent = false
-                    self.lastTickDate = Date()
-                    self.onGaplessTransition?(next)
-                    self.updateNowPlaying(track: next)
-                }
-            }
-        }
-    }
-
-    private func tryScheduleGaplessNext() {
-        guard let next = onNextTrackQuery?(),
-              let url = URL(string: next.uri), url.isFileURL,
-              let curFmt = currentFile?.processingFormat,
-              let nextFile = try? AVAudioFile(forReading: url),
-              nextFile.processingFormat.sampleRate == curFmt.sampleRate,
-              nextFile.processingFormat.channelCount == curFmt.channelCount else {
-            return
-        }
-        let sr = nextFile.processingFormat.sampleRate
-        let startFrame = AVAudioFramePosition(Double(next.cueStartMs) / 1000.0 * sr)
-        let endFrame = next.cueEndMs.map { min(nextFile.length, AVAudioFramePosition(Double($0) / 1000.0 * sr)) } ?? nextFile.length
-        let count = AVAudioFrameCount(max(0, endFrame - startFrame))
-        guard count > 0 else { return }
-
-        scheduledNextTrack = next
-        scheduledNextFile = nextFile
-        isGaplessQueued = true
-        playerNode.scheduleSegment(nextFile, startingFrame: startFrame, frameCount: count, at: nil, completionHandler: nil)
+    private var streamPositionMs: Int64 {
+        let seconds = stream.position(latency: outputLatency * Double(timePitch.rate), speed: Double(timePitch.rate))
+        return min(durationMs, max(0, Int64(seconds * 1000.0)))
     }
 
     private func updatePositionFromNode() {
-        guard let nodeTime = playerNode.lastRenderTime,
-              let playerTime = playerNode.playerTime(forNodeTime: nodeTime),
-              sampleRate > 0 else { return }
-        let framesPlayed = baseFrameOffset + max(0, playerTime.sampleTime)
-        let ms = Int64(Double(framesPlayed) / sampleRate * 1000.0)
-        positionMs = min(durationMs, max(0, ms))
+        let latency = AVAudioSession.sharedInstance().outputLatency // half a second and more over the air
+        outputLatency = latency.isFinite ? min(3, max(0, latency)) : 0
+        positionMs = streamPositionMs
     }
 
     func updateNowPlayingQueue(index: Int?, count: Int?) {
@@ -862,6 +680,13 @@ final class AudioEngineController {
     }
 
     private func observeNotifications() {
+        // Another output with another rate stops the engine.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.state == .playing, !self.isUsingSystemMusicPlayer else { return }
+                self.ensureEngineRunning()
+            }
+        }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
