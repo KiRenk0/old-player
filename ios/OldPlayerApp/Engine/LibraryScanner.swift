@@ -304,6 +304,11 @@ final class ArtworkCache {
         cache.object(forKey: uri as NSString)
     }
 
+    func store(_ image: UIImage, for uri: String) {
+        missing.remove(uri)
+        cache.setObject(image, forKey: uri as NSString)
+    }
+
     func load(for track: Track) async -> UIImage? {
         let key = track.uri
         if let img = cache.object(forKey: key as NSString) { return img }
@@ -398,7 +403,7 @@ enum LyricsLoader {
         guard let reqUrl = comps?.url else { return .empty }
         var req = URLRequest(url: reqUrl)
         req.timeoutInterval = 8
-        req.setValue("OldPlayer-iOS/1.8", forHTTPHeaderField: "User-Agent")
+        req.setValue("OldPlayer-iOS/1.9", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse, http.statusCode == 200,

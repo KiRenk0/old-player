@@ -23,6 +23,8 @@ struct IphoneSkin: View {
     @State private var face: IphoneFace = .cover
     @State private var flowIndex = 0
     @State private var flowFlipped = false
+    @State private var selecting = false
+    @State private var selectedIds: Set<Int64> = []
 
     var body: some View {
         GeometryReader { geo in
@@ -169,6 +171,16 @@ struct IphoneSkin: View {
                             .foregroundColor(Color(hex: 0x8F98A3))
                     }
                 }
+                if !showMore && section != .playlists && section != .artists && section != .albums && section != .genres {
+                    Button {
+                        selecting.toggle()
+                        if !selecting { selectedIds.removeAll() }
+                    } label: {
+                        Image(systemName: selecting ? "checkmark.circle.fill" : "checklist")
+                            .font(.system(size: 14))
+                            .foregroundColor(selecting ? Color(hex: 0x058CF5) : Color(hex: 0x5A6675))
+                    }
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -254,6 +266,29 @@ struct IphoneSkin: View {
         switch section {
         case .playlists:
             List {
+                if !store.smartPlaylists.isEmpty {
+                    Section(Tr("智能播放列表", "Smart Playlists")) {
+                        ForEach(store.smartPlaylists) { sp in
+                            let matched = store.evaluateSmartPlaylist(sp)
+                            Button {
+                                store.play(tracks: matched, startIndex: 0)
+                                showPlayer = true
+                            } label: {
+                                HStack {
+                                    Image(systemName: "sparkles")
+                                        .foregroundColor(Color(hex: 0x058CF5))
+                                    Text(sp.name)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundColor(Color(hex: 0x1A1E24))
+                                    Spacer()
+                                    Text("\(matched.count)")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(Color(hex: 0x7F858C))
+                                }
+                            }
+                        }
+                    }
+                }
                 ForEach(store.playlists) { pl in
                     Button {
                         selectedPlaylist = pl
@@ -290,70 +325,128 @@ struct IphoneSkin: View {
     }
 
     private func groupList(_ groups: [AlbumGroup]) -> some View {
-        List(groups) { g in
-            Button {
-                selectedGroup = g
-            } label: {
-                HStack(spacing: 12) {
-                    TrackArtworkView(track: g.coverTrack, cornerRadius: 3)
-                        .frame(width: 44, height: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(g.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(Color(hex: 0x181C22))
-                            .lineLimit(1)
-                        Text(g.subtitle)
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(hex: 0x7F858C))
-                            .lineLimit(1)
+        let firstByBucket = Dictionary(
+            groups.map { (indexBucket(for: $0.title), $0.id) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return ScrollViewReader { proxy in
+            ZStack(alignment: .trailing) {
+                List(groups) { g in
+                    Button {
+                        selectedGroup = g
+                    } label: {
+                        HStack(spacing: 12) {
+                            TrackArtworkView(track: g.coverTrack, cornerRadius: 3)
+                                .frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(g.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(Color(hex: 0x181C22))
+                                    .lineLimit(1)
+                                Text(g.subtitle)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Color(hex: 0x7F858C))
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(Color(hex: 0xB0B6BE))
+                        }
+                        .padding(.trailing, 14)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Color(hex: 0xB0B6BE))
+                    .id(g.id)
+                }
+                .listStyle(.plain)
+
+                if groups.count > 12 {
+                    IndexStrip(available: Set(firstByBucket.keys), color: Color(hex: 0x4A6C9B)) { letter in
+                        if let id = firstByBucket[letter] {
+                            proxy.scrollTo(id, anchor: .top)
+                        }
+                    }
                 }
             }
         }
-        .listStyle(.plain)
     }
 
     private func trackList(_ list: [Track]) -> some View {
-        List(Array(list.enumerated()), id: \.element.id) { idx, t in
-            let isCurrent = t.id == store.currentTrack?.id
-            Button {
-                store.play(tracks: list, startIndex: idx)
-                showPlayer = true
-            } label: {
-                HStack(spacing: 10) {
-                    if isCurrent {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(hex: 0x058CF5))
+        let firstByBucket = Dictionary(
+            list.map { (indexBucket(for: $0.displayTitle), $0.id) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return VStack(spacing: 0) {
+            if selecting {
+                BatchSelectionBar(
+                    selectedTracks: list.filter { selectedIds.contains($0.id) },
+                    allTracks: list,
+                    onSelectAll: { selectedIds = Set(list.map(\.id)) },
+                    onCancel: { selecting = false; selectedIds.removeAll() },
+                    accentColor: Color(hex: 0x058CF5),
+                    backgroundColor: Color(hex: 0xE8EEF6),
+                    textColor: Color(hex: 0x181C22)
+                )
+            }
+            ScrollViewReader { proxy in
+                ZStack(alignment: .trailing) {
+                    List(Array(list.enumerated()), id: \.element.id) { idx, t in
+                        let isCurrent = t.id == store.currentTrack?.id
+                        let isPicked = selectedIds.contains(t.id)
+                        Button {
+                            if selecting {
+                                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
+                            } else {
+                                store.play(tracks: list, startIndex: idx)
+                                showPlayer = true
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                if selecting {
+                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 16))
+                                        .foregroundColor(Color(hex: 0x058CF5))
+                                } else if isCurrent {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Color(hex: 0x058CF5))
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(t.displayTitle)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(isCurrent ? Color(hex: 0x058CF5) : Color(hex: 0x181C22))
+                                        .lineLimit(1)
+                                    Text("\(t.displayArtist) · \(t.displayAlbum)")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(Color(hex: 0x7F858C))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if t.rating > 0 {
+                                    Text(String(repeating: "★", count: t.rating))
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Color(hex: 0xE5A900))
+                                }
+                                Text(t.durationText)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Color(hex: 0x7F858C))
+                            }
+                            .padding(.trailing, list.count > 16 ? 14 : 0)
+                        }
+                        .id(t.id)
+                        .contextMenu { TrackContextMenuContent(track: t) }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.displayTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(isCurrent ? Color(hex: 0x058CF5) : Color(hex: 0x181C22))
-                            .lineLimit(1)
-                        Text("\(t.displayArtist) · \(t.displayAlbum)")
-                            .font(.system(size: 12))
-                            .foregroundColor(Color(hex: 0x7F858C))
-                            .lineLimit(1)
+                    .listStyle(.plain)
+
+                    if list.count > 16 {
+                        IndexStrip(available: Set(firstByBucket.keys), color: Color(hex: 0x4A6C9B)) { letter in
+                            if let id = firstByBucket[letter] {
+                                proxy.scrollTo(id, anchor: .top)
+                            }
+                        }
                     }
-                    Spacer()
-                    if t.rating > 0 {
-                        Text(String(repeating: "★", count: t.rating))
-                            .font(.system(size: 10))
-                            .foregroundColor(Color(hex: 0xE5A900))
-                    }
-                    Text(t.durationText)
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(hex: 0x7F858C))
                 }
             }
-            .contextMenu { TrackContextMenuContent(track: t) }
         }
-        .listStyle(.plain)
     }
 
     private var moreList: some View {

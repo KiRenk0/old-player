@@ -2,69 +2,271 @@ import OldPlayerCore
 import SwiftUI
 
 enum WmpStyle {
-    case eleven
-    case nine
+    case nine, ten, eleven, twelve, winamp, zune
+
+    var title: String {
+        switch self {
+        case .nine: return "Old Player — WMP 9"
+        case .ten: return "Old Player — WMP 10"
+        case .eleven: return "Old Player — WMP 11"
+        case .twelve: return "Old Player — WMP 12"
+        case .winamp: return "Old Player — Winamp"
+        case .zune: return "Old Player — Zune"
+        }
+    }
 }
 
 private enum WmpTab {
     case nowPlaying, library, lyrics, viz, queue
 }
 
-/// Pure-code Windows Media Player 11 (Vista Aero dark glass + cyan orb) and
-/// Windows Media Player 9 Classic Silver (XP blue title bar + brushed silver shell + left task bar + emerald sliders).
+private struct WmpPalette {
+    let frame: LinearGradient
+    let tabs: LinearGradient
+    let tabOn: LinearGradient
+    let tabOnText: Color
+    let tabLine: Color
+    let bar: LinearGradient
+    let barText: Color
+    let barDim: Color
+    let paneBack: Color
+    let paneText: Color
+    let paneDim: Color
+    let line: Color
+    let accent: Color
+    let trackBack: Color
+    let fill: LinearGradient
+    let lcdHighlight: Color
+    let orb: LinearGradient
+    let hasXpTitleBar: Bool
+    let hasLeftTaskBar: Bool
+    let darkContent: Bool
+
+    static func parseHex(_ s: String, fallback: Color) -> Color {
+        let cleaned = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard let v = UInt32(cleaned, radix: 16) else { return fallback }
+        return Color(hex: v)
+    }
+
+    func applying(theme: PluginSkinTheme?) -> WmpPalette {
+        guard let theme else { return self }
+        let f = Self.parseHex(theme.frame, fallback: paneBack)
+        let b = Self.parseHex(theme.barBack, fallback: paneBack)
+        let pb = Self.parseHex(theme.paneBack, fallback: paneBack)
+        let pt = Self.parseHex(theme.paneText, fallback: paneText)
+        let pd = Self.parseHex(theme.paneDim, fallback: paneDim)
+        let acc = Self.parseHex(theme.accent, fallback: accent)
+        return WmpPalette(
+            frame: LinearGradient(colors: [f, f], startPoint: .top, endPoint: .bottom),
+            tabs: LinearGradient(colors: [b, b], startPoint: .top, endPoint: .bottom),
+            tabOn: LinearGradient(colors: [acc.opacity(0.42), acc.opacity(0.24)], startPoint: .top, endPoint: .bottom),
+            tabOnText: .white,
+            tabLine: acc,
+            bar: LinearGradient(colors: [b, b], startPoint: .top, endPoint: .bottom),
+            barText: pt,
+            barDim: pd,
+            paneBack: pb,
+            paneText: pt,
+            paneDim: pd,
+            line: line,
+            accent: acc,
+            trackBack: trackBack,
+            fill: LinearGradient(colors: [acc, acc.opacity(0.75)], startPoint: .top, endPoint: .bottom),
+            lcdHighlight: acc,
+            orb: LinearGradient(colors: [acc.opacity(0.85), acc], startPoint: .top, endPoint: .bottom),
+            hasXpTitleBar: hasXpTitleBar,
+            hasLeftTaskBar: hasLeftTaskBar,
+            darkContent: darkContent
+        )
+    }
+
+    static func forStyle(_ style: WmpStyle) -> WmpPalette {
+        switch style {
+        case .nine:
+            return WmpPalette(
+                frame: vGrad((0.0, 0xE6ECF5), (0.06, 0xC9D3E2), (0.5, 0xAEBACD), (1.0, 0x8C9AB1)),
+                tabs: vGrad((0.0, 0xF2F6FC), (0.5, 0xD4DCE9), (1.0, 0xADB9CD)),
+                tabOn: vGrad((0.0, 0xFFFFFF), (0.48, 0xD2E2F8), (1.0, 0xA7C2E8)),
+                tabOnText: Color(hex: 0x13264A),
+                tabLine: Color(hex: 0x465877),
+                bar: vGrad((0.0, 0xEEF3FA), (0.07, 0xD2DBE9), (0.48, 0xB6C3D8), (0.52, 0x9EADC4), (1.0, 0x7D8FA9)),
+                barText: Color(hex: 0x1A2B48),
+                barDim: Color(hex: 0x4D6080),
+                paneBack: .white,
+                paneText: Color(hex: 0x162238),
+                paneDim: Color(hex: 0x5B6D88),
+                line: Color(hex: 0xC3CFE0),
+                accent: Color(hex: 0x2A5EB8),
+                trackBack: Color(hex: 0x1B263B),
+                fill: vGrad((0.0, 0xD8FF9E), (0.48, 0x6AD942), (1.0, 0x2E9622)),
+                lcdHighlight: Color(hex: 0x9EFF7A),
+                orb: vGrad((0.0, 0x98C0FA), (0.45, 0x3C76DB), (0.5, 0x1C4EB0), (1.0, 0x2C68CF)),
+                hasXpTitleBar: true,
+                hasLeftTaskBar: true,
+                darkContent: false
+            )
+        case .ten:
+            return WmpPalette(
+                frame: vGrad((0.0, 0x8FAEDC), (0.04, 0x5C83C4), (0.5, 0x3E64AC), (1.0, 0x2C4C8E)),
+                tabs: vGrad(0x6E94D4, 0x33569C),
+                tabOn: vGrad((0.0, 0xF9FBFF), (0.5, 0xC9DAF5), (1.0, 0xA9C3EC)),
+                tabOnText: Color(hex: 0x14305F),
+                tabLine: Color(hex: 0x1B3266),
+                bar: vGrad((0.0, 0xC6D8F4), (0.08, 0x88A9DD), (0.5, 0x5B82C6), (0.52, 0x4A70B8), (1.0, 0x2F5198)),
+                barText: .white,
+                barDim: Color(hex: 0xCFDDF5),
+                paneBack: Color(hex: 0x1E2F55),
+                paneText: Color(hex: 0xE6EEFC),
+                paneDim: Color(hex: 0x93AAD6),
+                line: Color(hex: 0x3A5389),
+                accent: Color(hex: 0xA9CBFF),
+                trackBack: Color(hex: 0x1C3263),
+                fill: vGrad((0.0, 0xE2FFB0), (0.5, 0x8FDB2F), (1.0, 0x4C9A12)),
+                lcdHighlight: Color(hex: 0xFFE08A),
+                orb: vGrad((0.0, 0x8DB7F5), (0.45, 0x3A74D8), (0.5, 0x1C4FB4), (1.0, 0x2A66CC)),
+                hasXpTitleBar: false,
+                hasLeftTaskBar: false,
+                darkContent: true
+            )
+        case .eleven:
+            return WmpPalette(
+                frame: vGrad(0x0B0C0E, 0x16191D),
+                tabs: vGrad((0.0, 0x2E3238), (0.5, 0x15171A), (0.51, 0x08090A), (1.0, 0x121417)),
+                tabOn: vGrad((0.0, 0x5E9FB8), (0.5, 0x1C6078), (0.51, 0x083A4C), (1.0, 0x1F8AA6)),
+                tabOnText: .white,
+                tabLine: Color(hex: 0x2E9DBE),
+                bar: vGrad((0.0, 0x5A616A), (0.06, 0x2C3036), (0.48, 0x191B1F), (0.5, 0x060607), (1.0, 0x101215)),
+                barText: Color(hex: 0xE9EEF2),
+                barDim: Color(hex: 0x98A2AB),
+                paneBack: .white,
+                paneText: Color(hex: 0x1C2126),
+                paneDim: Color(hex: 0x6C757D),
+                line: Color(hex: 0xD6DBE0),
+                accent: Color(hex: 0x1583A8),
+                trackBack: Color(hex: 0x1A1D21),
+                fill: vGrad((0.0, 0xA5F0FF), (0.5, 0x35B7DB), (1.0, 0x1580A8)),
+                lcdHighlight: Color(hex: 0x62E2FF),
+                orb: vGrad((0.0, 0x5B93D0), (0.45, 0x1C4E96), (0.5, 0x0A2C66), (1.0, 0x0C3C82)),
+                hasXpTitleBar: false,
+                hasLeftTaskBar: false,
+                darkContent: false
+            )
+        case .twelve:
+            return WmpPalette(
+                frame: vGrad(0xD9E8F6, 0xC6DCF1),
+                tabs: vGrad((0.0, 0xFBFDFF), (0.5, 0xEAF2FA), (0.51, 0xDDE9F5), (1.0, 0xE6F0F9)),
+                tabOn: vGrad((0.0, 0xFFFFFF), (0.5, 0xDCEBFA), (1.0, 0xC4DEF6)),
+                tabOnText: Color(hex: 0x1E4E80),
+                tabLine: Color(hex: 0xA9C3DC),
+                bar: vGrad((0.0, 0xFFFFFF), (0.03, 0xEAF3FB), (0.48, 0xD4E4F4), (0.5, 0xBDD5EC), (1.0, 0xD2E4F4)),
+                barText: Color(hex: 0x26435F),
+                barDim: Color(hex: 0x5F7C98),
+                paneBack: .white,
+                paneText: Color(hex: 0x1E2B38),
+                paneDim: Color(hex: 0x6D7F91),
+                line: Color(hex: 0xDBE5EF),
+                accent: Color(hex: 0x2A6EBB),
+                trackBack: Color(hex: 0xF2F7FB),
+                fill: vGrad((0.0, 0xBFE4FF), (0.5, 0x4FA6EA), (1.0, 0x2B7FCB)),
+                lcdHighlight: Color(hex: 0x8ED4FF),
+                orb: vGrad((0.0, 0xA8D4F8), (0.45, 0x4796DE), (0.5, 0x1E6DBE), (1.0, 0x2E86D8)),
+                hasXpTitleBar: false,
+                hasLeftTaskBar: false,
+                darkContent: false
+            )
+        case .winamp:
+            return WmpPalette(
+                frame: vGrad(0x1F2227, 0x14161A),
+                tabs: vGrad(0x2B2F36, 0x191B20),
+                tabOn: vGrad(0x1C3A26, 0x0F2216),
+                tabOnText: Color(hex: 0x39FF6A),
+                tabLine: Color(hex: 0x2E6B42),
+                bar: vGrad((0.0, 0x343840), (0.5, 0x22252A), (1.0, 0x14161A)),
+                barText: Color(hex: 0xD6E6DA),
+                barDim: Color(hex: 0x6FA67F),
+                paneBack: Color(hex: 0x121417),
+                paneText: Color(hex: 0xD5F2DA),
+                paneDim: Color(hex: 0x7BA085),
+                line: Color(hex: 0x2D333B),
+                accent: Color(hex: 0x39FF6A),
+                trackBack: Color(hex: 0x090B0D),
+                fill: vGrad((0.0, 0x88FFA6), (0.5, 0x39D968), (1.0, 0x1B8A3C)),
+                lcdHighlight: Color(hex: 0x39FF6A),
+                orb: vGrad((0.0, 0x49D972), (0.5, 0x1E8A3D), (1.0, 0x0F4D21)),
+                hasXpTitleBar: false,
+                hasLeftTaskBar: false,
+                darkContent: true
+            )
+        case .zune:
+            return WmpPalette(
+                frame: vGrad(0x0E0E10, 0x0A0A0C),
+                tabs: vGrad(0x141418, 0x0E0E10),
+                tabOn: vGrad(0x3B1829, 0x220F18),
+                tabOnText: .white,
+                tabLine: Color(hex: 0xE52E71),
+                bar: vGrad(0x1A1A1F, 0x0D0D10),
+                barText: Color(hex: 0xF4F4F6),
+                barDim: Color(hex: 0x9A9AA6),
+                paneBack: Color(hex: 0x111114),
+                paneText: Color(hex: 0xF2F2F5),
+                paneDim: Color(hex: 0x8E8E9B),
+                line: Color(hex: 0x27272E),
+                accent: Color(hex: 0xE52E71),
+                trackBack: Color(hex: 0x232329),
+                fill: vGrad((0.0, 0xFF6FA0), (0.5, 0xE52E71), (1.0, 0xA3194D)),
+                lcdHighlight: Color(hex: 0xFF5F96),
+                orb: vGrad((0.0, 0xFF5F96), (0.5, 0xC92260), (1.0, 0x7D113A)),
+                hasXpTitleBar: false,
+                hasLeftTaskBar: false,
+                darkContent: true
+            )
+        }
+    }
+}
+
+/// Pure-code desktop player skins: WMP 9 / 10 / 11 / 12, Winamp Classic, and Zune,
+/// with optional `PluginSkinTheme` JSON override.
 struct WmpSkin: View {
     @EnvironmentObject private var store: PlayerStore
     let style: WmpStyle
+    var pluginTheme: PluginSkinTheme? = nil
+
     @State private var tab: WmpTab = .nowPlaying
+    @State private var selecting = false
+    @State private var selectedIds: Set<Int64> = []
 
-    private var isNine: Bool { style == .nine }
-
-    private var frameGrad: LinearGradient {
-        isNine
-            ? vGrad((0.0, 0xE6ECF5), (0.06, 0xC9D3E2), (0.5, 0xAEBACD), (1.0, 0x8C9AB1))
-            : vGrad(0x0B0C0E, 0x16191D)
+    private var look: WmpPalette {
+        WmpPalette.forStyle(style).applying(theme: pluginTheme)
     }
-
-    private var barGrad: LinearGradient {
-        isNine
-            ? vGrad((0.0, 0xEEF3FA), (0.07, 0xD2DBE9), (0.48, 0xB6C3D8), (0.52, 0x9EADC4), (1.0, 0x7D8FA9))
-            : vGrad((0.0, 0x5A616A), (0.06, 0x2C3036), (0.48, 0x191B1F), (0.5, 0x060607), (1.0, 0x101215))
-    }
-
-    private var accent: Color { isNine ? Color(hex: 0x2A5EB8) : Color(hex: 0x1583A8) }
-    private var barText: Color { isNine ? Color(hex: 0x1A2B48) : Color(hex: 0xE9EEF2) }
-    private var barDim: Color { isNine ? Color(hex: 0x4D6080) : Color(hex: 0x98A2AB) }
-    private var lcdHighlight: Color { isNine ? Color(hex: 0x9EFF7A) : Color(hex: 0x62E2FF) }
 
     var body: some View {
+        let p = look
         VStack(spacing: 0) {
-            if isNine {
-                xpTitleBar
+            if p.hasXpTitleBar {
+                xpTitleBar(p)
             } else {
-                wmp11TabStrip
+                topTabStrip(p)
             }
 
             HStack(spacing: 0) {
-                if isNine {
-                    wmp9TaskBar
+                if p.hasLeftTaskBar {
+                    wmp9TaskBar(p)
                 }
-                mainContent
+                mainContent(p)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            transportBar
+            transportBar(p)
         }
-        .background(frameGrad.ignoresSafeArea())
+        .background(p.frame.ignoresSafeArea())
     }
 
-    // MARK: - WMP 9 XP Title Bar & Left Vertical Metal Task Bar
-
-    private var xpTitleBar: some View {
+    private func xpTitleBar(_ p: WmpPalette) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "play.circle.fill")
                 .font(.system(size: 16))
                 .foregroundColor(Color(hex: 0x8CE3FF))
-            Text("Old Player — WMP 9")
+            Text(style.title)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(.white)
                 .shadow(color: .black.opacity(0.6), radius: 1, y: 1)
@@ -81,7 +283,7 @@ struct WmpSkin: View {
         .background(vGrad((0.0, 0x3D8BF5), (0.12, 0x0B5BE5), (0.85, 0x0444B8), (1.0, 0x0A348E)))
     }
 
-    private var wmp9TaskBar: some View {
+    private func wmp9TaskBar(_ p: WmpPalette) -> some View {
         VStack(spacing: 6) {
             taskBtn(.nowPlaying, icon: "play.rectangle.fill", label: Tr("播放", "Play"))
             taskBtn(.library, icon: "music.note.list", label: Tr("曲库", "Lib"))
@@ -119,56 +321,48 @@ struct WmpSkin: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - WMP 11 Dark Glass Tab Strip
-
-    private var wmp11TabStrip: some View {
-        HStack(spacing: 6) {
-            tabPill(.nowPlaying, title: Tr("正在播放", "Now Playing"))
-            tabPill(.library, title: Tr("媒体库", "Library"))
-            tabPill(.lyrics, title: Tr("歌词", "Lyrics"))
-            tabPill(.viz, title: Tr("效果", "Viz"))
-            tabPill(.queue, title: Tr("队列", "Queue"))
+    private func topTabStrip(_ p: WmpPalette) -> some View {
+        HStack(spacing: 5) {
+            tabPill(.nowPlaying, title: Tr("正在播放", "Now"), p: p)
+            tabPill(.library, title: Tr("媒体库", "Library"), p: p)
+            tabPill(.lyrics, title: Tr("歌词", "Lyrics"), p: p)
+            tabPill(.viz, title: Tr("效果", "Viz"), p: p)
+            tabPill(.queue, title: Tr("队列", "Queue"), p: p)
             Spacer()
             Button { store.showSettingsSheet = true } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15))
-                    .foregroundColor(Color(hex: 0xC5D2DD))
+                    .foregroundColor(p.barText)
                     .padding(6)
             }
         }
         .padding(.horizontal, 8)
         .frame(height: 40)
-        .background(vGrad((0.0, 0x2E3238), (0.5, 0x15171A), (0.51, 0x08090A), (1.0, 0x121417)))
+        .background(p.tabs)
     }
 
-    private func tabPill(_ target: WmpTab, title: String) -> some View {
+    private func tabPill(_ target: WmpTab, title: String, p: WmpPalette) -> some View {
         let on = tab == target
         return Button { tab = target } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(on ? p.tabOnText : p.barText)
                 .lineLimit(1)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 6)
-                .background(
-                    on ? vGrad((0.0, 0x5E9FB8), (0.5, 0x1C6078), (0.51, 0x083A4C), (1.0, 0x1F8AA6))
-                       : vGrad(0x23272C, 0x121417),
-                    in: RoundedRectangle(cornerRadius: 4)
-                )
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(on ? Color(hex: 0x2E9DBE) : Color.black.opacity(0.6), lineWidth: 1))
+                .background(on ? p.tabOn : p.tabs, in: RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(on ? p.tabLine : Color.black.opacity(0.35), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Main Content
-
     @ViewBuilder
-    private var mainContent: some View {
+    private func mainContent(_ p: WmpPalette) -> some View {
         switch tab {
         case .nowPlaying:
             VStack(spacing: 12) {
                 if store.tracks.isEmpty {
-                    EmptyLibraryView(textColor: isNine ? Color(hex: 0x1A2B48) : .white)
+                    EmptyLibraryView(textColor: p.darkContent ? .white : p.paneText)
                 } else {
                     ReflectedArtworkView(track: store.currentTrack, reflectionFraction: 0.2)
                         .padding(.horizontal, 36)
@@ -176,14 +370,14 @@ struct WmpSkin: View {
                     VStack(spacing: 3) {
                         Text(store.currentTrack?.displayTitle ?? Tr("准备就绪", "Ready"))
                             .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(isNine ? lcdHighlight : .white)
+                            .foregroundColor(p.lcdHighlight)
                             .lineLimit(1)
                         Text(store.currentTrack?.displayArtist ?? "")
                             .font(.system(size: 13))
                             .foregroundColor(.white.opacity(0.75))
                             .lineLimit(1)
                         if let t = store.currentTrack {
-                            StarRatingView(rating: t.rating, activeColor: isNine ? Color(hex: 0x9EFF7A) : Color(hex: 0x62E2FF)) { r in
+                            StarRatingView(rating: t.rating, activeColor: p.lcdHighlight) { r in
                                 store.setRating(track: t, rating: r)
                             }
                             .padding(.top, 4)
@@ -194,86 +388,114 @@ struct WmpSkin: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(isNine ? vGrad(0x162642, 0x0E192D) : vGrad(0x0B0F17, 0x020305))
+            .background(style == .nine ? vGrad(0x162642, 0x0E192D) : vGrad(0x0B0F17, 0x020305))
 
         case .library:
             VStack(spacing: 0) {
-                HStack {
+                HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
-                        .foregroundColor(.gray)
+                        .foregroundColor(p.paneDim)
                     TextField(Tr("搜索", "Search"), text: $store.searchQuery)
                         .font(.system(size: 13))
+                        .foregroundColor(p.paneText)
                     Spacer()
+                    Button {
+                        selecting.toggle()
+                        if !selecting { selectedIds.removeAll() }
+                    } label: {
+                        Image(systemName: selecting ? "checkmark.circle.fill" : "checklist")
+                            .foregroundColor(p.accent)
+                    }
                     Menu {
                         ForEach(OldPlayerCore.SortOrder.allCases) { order in
                             Button(order.title) { store.settings.sortOrder = order }
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                            .foregroundColor(accent)
+                            .foregroundColor(p.accent)
                     }
                 }
                 .padding(8)
-                .background(Color.white)
-                .overlay(Rectangle().frame(height: 1).foregroundColor(Color(hex: 0xC3CFE0)), alignment: .bottom)
+                .background(p.paneBack)
+                .overlay(Rectangle().frame(height: 1).foregroundColor(p.line), alignment: .bottom)
+
+                if selecting {
+                    BatchSelectionBar(
+                        selectedTracks: store.filteredTracks.filter { selectedIds.contains($0.id) },
+                        allTracks: store.filteredTracks,
+                        onSelectAll: { selectedIds = Set(store.filteredTracks.map(\.id)) },
+                        onCancel: { selecting = false; selectedIds.removeAll() },
+                        accentColor: p.accent,
+                        backgroundColor: p.paneBack.opacity(0.95),
+                        textColor: p.paneText
+                    )
+                }
 
                 if store.tracks.isEmpty {
-                    EmptyLibraryView()
+                    EmptyLibraryView(textColor: p.paneText)
                 } else {
                     List(Array(store.filteredTracks.enumerated()), id: \.element.id) { idx, t in
                         let isCur = t.id == store.currentTrack?.id
+                        let isPicked = selectedIds.contains(t.id)
                         Button {
-                            store.play(tracks: store.filteredTracks, startIndex: idx)
-                            tab = .nowPlaying
+                            if selecting {
+                                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
+                            } else {
+                                store.play(tracks: store.filteredTracks, startIndex: idx)
+                                tab = .nowPlaying
+                            }
                         } label: {
-                            HStack {
+                            HStack(spacing: 8) {
+                                if selecting {
+                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                                        .foregroundColor(p.accent)
+                                }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(t.displayTitle)
                                         .font(.system(size: 14, weight: isCur ? .bold : .medium))
-                                        .foregroundColor(isCur ? accent : Color(hex: 0x1A2230))
+                                        .foregroundColor(isCur ? p.accent : p.paneText)
                                         .lineLimit(1)
                                     Text("\(t.displayArtist) · \(t.displayAlbum)")
                                         .font(.system(size: 11.5))
-                                        .foregroundColor(Color(hex: 0x627084))
+                                        .foregroundColor(p.paneDim)
                                         .lineLimit(1)
                                 }
                                 Spacer()
                                 Text(t.durationText)
                                     .font(.system(size: 12))
-                                    .foregroundColor(Color(hex: 0x627084))
+                                    .foregroundColor(p.paneDim)
                             }
                         }
+                        .listRowBackground(p.paneBack)
                         .contextMenu { TrackContextMenuContent(track: t) }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                 }
             }
-            .background(Color.white)
+            .background(p.paneBack)
 
         case .lyrics:
-            LyricsScrollView(primaryColor: isNine ? lcdHighlight : .white, secondaryColor: .white.opacity(0.45), fontSize: 18)
-                .background(isNine ? Color(hex: 0x121F36) : Color.black)
+            LyricsScrollView(primaryColor: p.lcdHighlight, secondaryColor: .white.opacity(0.45), fontSize: 18)
+                .background(style == .nine ? Color(hex: 0x121F36) : Color.black)
 
         case .viz:
             VizStageView()
 
         case .queue:
             QueueListView(
-                textColor: isNine ? Color(hex: 0xE6EEFC) : .white,
+                textColor: p.darkContent ? p.paneText : .white,
                 dimColor: .white.opacity(0.62),
-                accentColor: lcdHighlight,
+                accentColor: p.lcdHighlight,
                 rowBgEven: Color.white.opacity(0.06),
                 rowBgOdd: Color.white.opacity(0.02)
             )
-            .background(isNine ? Color(hex: 0x1B2B4A) : Color(hex: 0x0E1218))
+            .background(style == .nine ? Color(hex: 0x1B2B4A) : Color(hex: 0x0E1218))
         }
     }
 
-    // MARK: - Transport Bar & Recessed LCD
-
-    private var transportBar: some View {
+    private func transportBar(_ p: WmpPalette) -> some View {
         VStack(spacing: 6) {
-            // WMP seek bar (emerald green for WMP 9, cyan for WMP 11)
             GeometryReader { geo in
                 let w = geo.size.width
                 let r: CGFloat = 8
@@ -281,14 +503,10 @@ struct WmpSkin: View {
                 let x = r + usable * store.progress
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color(hex: isNine ? 0x1B263B : 0x1A1D21))
+                        .fill(p.trackBack)
                         .frame(height: 8)
                     Capsule()
-                        .fill(
-                            isNine
-                                ? vGrad((0.0, 0xD8FF9E), (0.48, 0x6AD942), (1.0, 0x2E9622))
-                                : vGrad((0.0, 0xA5F0FF), (0.5, 0x35B7DB), (1.0, 0x1580A8))
-                        )
+                        .fill(p.fill)
                         .frame(width: max(8, x), height: 8)
                     Circle()
                         .fill(vGrad(0xFFFFFF, 0xA5B7D1))
@@ -307,16 +525,15 @@ struct WmpSkin: View {
             .frame(height: 20)
             .padding(.horizontal, 12)
 
-            // Recessed LCD readout
             HStack {
                 Text(store.currentTrack?.displayTitle ?? "Old Player")
                     .font(.system(size: 11.5, weight: .bold))
-                    .foregroundColor(lcdHighlight)
+                    .foregroundColor(p.lcdHighlight)
                     .lineLimit(1)
                 Spacer()
                 Text("\(Track.formatTime(ms: store.positionMs)) / \(Track.formatTime(ms: store.durationMs))")
                     .font(.system(size: 11, weight: .bold).monospacedDigit())
-                    .foregroundColor(lcdHighlight)
+                    .foregroundColor(p.lcdHighlight)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -324,39 +541,33 @@ struct WmpSkin: View {
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x485975), lineWidth: 1))
             .padding(.horizontal, 12)
 
-            // Controls with glowing round Play orb
             HStack(spacing: 16) {
                 Button { store.toggleShuffle() } label: {
                     Image(systemName: "shuffle")
                         .font(.system(size: 15))
-                        .foregroundColor(store.shuffle ? accent : barDim)
+                        .foregroundColor(store.shuffle ? p.accent : p.barDim)
                 }
                 Button { store.cycleRepeat() } label: {
                     Image(systemName: store.repeatMode == .one ? "repeat.1" : "repeat")
                         .font(.system(size: 15))
-                        .foregroundColor(store.repeatMode == .off ? barDim : accent)
+                        .foregroundColor(store.repeatMode == .off ? p.barDim : p.accent)
                 }
                 Spacer()
                 Button { store.previousTrack() } label: {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 18))
-                        .foregroundColor(barText)
+                        .foregroundColor(p.barText)
                         .frame(width: 38, height: 34)
-                        .background(barGrad, in: Capsule())
+                        .background(p.bar, in: Capsule())
                         .overlay(Capsule().stroke(Color.black.opacity(0.35), lineWidth: 1))
                 }
-                // Iconic glowing orb Play/Pause button
                 Button { store.togglePlayPause() } label: {
                     ZStack {
                         Circle()
-                            .fill(
-                                isNine
-                                    ? vGrad((0.0, 0x98C0FA), (0.45, 0x3C76DB), (0.5, 0x1C4EB0), (1.0, 0x2C68CF))
-                                    : vGrad((0.0, 0x5B93D0), (0.45, 0x1C4E96), (0.5, 0x0A2C66), (1.0, 0x0C3C82))
-                            )
+                            .fill(p.orb)
                             .frame(width: 52, height: 52)
                             .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.5))
-                            .shadow(color: accent.opacity(0.75), radius: 8)
+                            .shadow(color: p.accent.opacity(0.75), radius: 8)
                         Image(systemName: store.playbackState == .playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 22, weight: .bold))
                             .foregroundColor(.white)
@@ -365,9 +576,9 @@ struct WmpSkin: View {
                 Button { store.nextTrack() } label: {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 18))
-                        .foregroundColor(barText)
+                        .foregroundColor(p.barText)
                         .frame(width: 38, height: 34)
-                        .background(barGrad, in: Capsule())
+                        .background(p.bar, in: Capsule())
                         .overlay(Capsule().stroke(Color.black.opacity(0.35), lineWidth: 1))
                 }
                 Spacer()
@@ -376,15 +587,15 @@ struct WmpSkin: View {
                 } label: {
                     Text(store.settings.vizLowRes ? "LO" : "HD")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(barText)
+                        .foregroundColor(p.barText)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(barDim, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.barDim, lineWidth: 1))
                 }
             }
             .padding(.horizontal, 14)
         }
         .padding(.vertical, 9)
-        .background(barGrad)
+        .background(p.bar)
     }
 }

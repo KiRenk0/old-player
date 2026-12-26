@@ -36,6 +36,12 @@ final class AppSettings: ObservableObject {
     @Published var replayGainMode: ReplayGainMode {
         didSet { defaults.set(replayGainMode.rawValue, forKey: Keys.replayGainMode) }
     }
+    @Published var replayGainPreampDb: Double {
+        didSet { defaults.set(replayGainPreampDb, forKey: Keys.replayGainPreampDb) }
+    }
+    @Published var activePluginThemeId: String {
+        didSet { defaults.set(activePluginThemeId, forKey: Keys.activePluginThemeId) }
+    }
     @Published var playbackSpeed: Double {
         didSet { defaults.set(playbackSpeed, forKey: Keys.playbackSpeed) }
     }
@@ -51,6 +57,40 @@ final class AppSettings: ObservableObject {
     /// Strictly OFF by default (rule: no automatic network calls without user opt-in).
     @Published var onlineLyricsEnabled: Bool {
         didSet { defaults.set(onlineLyricsEnabled, forKey: Keys.onlineLyricsEnabled) }
+    }
+    @Published var onlineCoversEnabled: Bool {
+        didSet { defaults.set(onlineCoversEnabled, forKey: Keys.onlineCoversEnabled) }
+    }
+    @Published var parametricEqEnabled: Bool {
+        didSet { defaults.set(parametricEqEnabled, forKey: Keys.parametricEqEnabled) }
+    }
+    @Published var parametricEqText: String {
+        didSet { defaults.set(parametricEqText, forKey: Keys.parametricEqText) }
+    }
+    @Published var networkSources: [SourceConfig] {
+        didSet {
+            if let data = try? JSONEncoder().encode(networkSources) {
+                defaults.set(data, forKey: Keys.networkSources)
+            }
+        }
+    }
+    @Published var webDavSyncUrl: String {
+        didSet { defaults.set(webDavSyncUrl, forKey: Keys.webDavSyncUrl) }
+    }
+    @Published var webDavSyncUser: String {
+        didSet { defaults.set(webDavSyncUser, forKey: Keys.webDavSyncUser) }
+    }
+    @Published var lastFmEnabled: Bool {
+        didSet { defaults.set(lastFmEnabled, forKey: Keys.lastFmEnabled) }
+    }
+    @Published var lastFmNowPlaying: Bool {
+        didSet { defaults.set(lastFmNowPlaying, forKey: Keys.lastFmNowPlaying) }
+    }
+    @Published var lastFmApiKey: String {
+        didSet { defaults.set(lastFmApiKey, forKey: Keys.lastFmApiKey) }
+    }
+    @Published var lastFmUsername: String {
+        didSet { defaults.set(lastFmUsername, forKey: Keys.lastFmUsername) }
     }
     @Published var sortOrder: OldPlayerCore.SortOrder {
         didSet { defaults.set(sortOrder.rawValue, forKey: Keys.sortOrder) }
@@ -90,11 +130,23 @@ final class AppSettings: ObservableObject {
         static let eqPreampDb = "op.eqPreampDb"
         static let eqGains = "op.eqGains"
         static let replayGainMode = "op.replayGainMode"
+        static let replayGainPreampDb = "op.replayGainPreampDb"
+        static let activePluginThemeId = "op.activePluginThemeId"
         static let playbackSpeed = "op.playbackSpeed"
         static let crossfadeSeconds = "op.crossfadeSeconds"
         static let volume = "op.volume"
         static let wheelClicks = "op.wheelClicks"
         static let onlineLyricsEnabled = "op.onlineLyricsEnabled"
+        static let onlineCoversEnabled = "op.onlineCoversEnabled"
+        static let parametricEqEnabled = "op.parametricEqEnabled"
+        static let parametricEqText = "op.parametricEqText"
+        static let networkSources = "op.networkSources"
+        static let webDavSyncUrl = "op.webDavSyncUrl"
+        static let webDavSyncUser = "op.webDavSyncUser"
+        static let lastFmEnabled = "op.lastFmEnabled"
+        static let lastFmNowPlaying = "op.lastFmNowPlaying"
+        static let lastFmApiKey = "op.lastFmApiKey"
+        static let lastFmUsername = "op.lastFmUsername"
         static let sortOrder = "op.sortOrder"
         static let importedBookmarks = "op.importedBookmarks"
         static let lastQueueUris = "op.lastQueueUris"
@@ -117,6 +169,8 @@ final class AppSettings: ObservableObject {
         let savedGains = (defaults.array(forKey: Keys.eqGains) as? [Double]) ?? []
         self.eqGains = savedGains.count == Equalizer.bands ? savedGains : [Double](repeating: 0.0, count: Equalizer.bands)
         self.replayGainMode = ReplayGainMode(rawValue: defaults.string(forKey: Keys.replayGainMode) ?? "") ?? .off
+        self.replayGainPreampDb = min(6.0, max(-6.0, defaults.double(forKey: Keys.replayGainPreampDb)))
+        self.activePluginThemeId = defaults.string(forKey: Keys.activePluginThemeId) ?? ""
         let speed = defaults.double(forKey: Keys.playbackSpeed)
         self.playbackSpeed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0
         self.crossfadeSeconds = min(8.0, max(0.0, defaults.double(forKey: Keys.crossfadeSeconds)))
@@ -124,6 +178,21 @@ final class AppSettings: ObservableObject {
         self.volume = min(1.0, max(0.0, vol))
         self.wheelClicks = defaults.object(forKey: Keys.wheelClicks) as? Bool ?? true
         self.onlineLyricsEnabled = defaults.bool(forKey: Keys.onlineLyricsEnabled)
+        self.onlineCoversEnabled = defaults.bool(forKey: Keys.onlineCoversEnabled)
+        self.parametricEqEnabled = defaults.bool(forKey: Keys.parametricEqEnabled)
+        self.parametricEqText = defaults.string(forKey: Keys.parametricEqText) ?? ""
+        if let srcData = defaults.data(forKey: Keys.networkSources),
+           let decoded = try? JSONDecoder().decode([SourceConfig].self, from: srcData) {
+            self.networkSources = decoded
+        } else {
+            self.networkSources = []
+        }
+        self.webDavSyncUrl = defaults.string(forKey: Keys.webDavSyncUrl) ?? ""
+        self.webDavSyncUser = defaults.string(forKey: Keys.webDavSyncUser) ?? ""
+        self.lastFmEnabled = defaults.bool(forKey: Keys.lastFmEnabled)
+        self.lastFmNowPlaying = defaults.bool(forKey: Keys.lastFmNowPlaying)
+        self.lastFmApiKey = defaults.string(forKey: Keys.lastFmApiKey) ?? ""
+        self.lastFmUsername = defaults.string(forKey: Keys.lastFmUsername) ?? ""
         self.sortOrder = OldPlayerCore.SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
         self.importedBookmarks = (defaults.array(forKey: Keys.importedBookmarks) as? [Data]) ?? []
     }

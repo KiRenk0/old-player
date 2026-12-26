@@ -12,22 +12,23 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-25，版本 1.8）
+## 当前状态（2026-12-26，版本 1.9）
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
-- 新增 **Windows Media Player 9 经典银皮肤（`wmp9`）**（Windows 与 Android 双端纯代码绘制，含 XP 蓝标题栏/拉丝银金属外壳/标志性左侧竖向金属任务栏/深蓝队列/翡翠绿进度与音量/凹陷暗色 LCD，并支持插件主题 `base: "wmp9"`）以及 **可视化效果高清 / 低清画质实时切换**（`VizLowRes` / `vizLowRes`，共用 `VizQuality.RenderSize`，支持设置持久化、备份恢复、多入口切换及 `VizShots --low`）。
-- 新增 **Cover Flow 原生 3D 双面专辑翻转动画**（Windows 与 Android 的 iPhone 与 iPod Classic 皮肤）：点击居中专辑绕 Y 轴 0°→180° 翻转并带 Z 轴避让弧线与同步黑镜倒影，两侧封面及倒影同步退避压暗，90° 无缝交接经典背面曲目卡片（银白光泽顶栏 + 圆形 `i` 翻回按钮 / iPod 宽版列表），支持点击顶栏/空白处或 Esc/MENU 原地 180°→0° 翻回，并新增 `TurnedShots` 的 `ip-flow-back` 截图测试。
-- 优化 **可视化效果暂停行为**（Windows & Android）：`PlaybackState.Paused` 时立即冻结当前帧与 `AudioAnalyzer` 状态并停止绘制（切换预设、清晰度或改变尺寸时仍重绘一帧静止画面），恢复播放后无缝继续；`Stopped` 仍保留安静约 4 秒淡出到 `Idle`。
-- 数据库 `library.db` 版本 3（`lyric_offset_ms` + `smart_playlists` 表）。
-- 自动测试：Windows 158 项全部通过（含 `Step2Tests`–`Step5Tests`），`OldPlayer.App` 干净构建 0 警告 0 错误；Android `:core` 51 项通过（1 项跳过 `SmbTest`）、`:app` 11 项全部通过（含 `LibraryDbUpgradeTest`、`AndroidAutoAndWidgetTest` 与 WMP 9 截图测试），`:app:assembleDebug` 构建通过；`VizShots` 高清与 `--low` 低清对比渲染通过。
-- 新增 **iOS 客户端（阶段一核心版，`ios/`）**：原生 Swift/SwiftUI（iOS 17.0+，目标兼容已连接的 iPhone 12 / iOS 27.4 `arm64e`），含纯 SwiftPM 内核包 `OldPlayerCore`（SQLite v3 与 v1→v2→v3 迁移、歌词/CUE/编码/DSP/响度/FFT/队列，含对齐 `shared/testdata/core.json` 的 XCTest）、`AVAudioEngine` 播放（10 段 EQ、变速、无缝、后台锁屏）、4 套纯代码皮肤（`iphone`/`ipod`/`wmp11`/`wmp9`，含 3D Cover Flow 双面翻转）、Metal 可视化（高清/低清切换与暂停冻结）、中英双语设置与本地统计，并添加 [.github/workflows/ios.yml](.github/workflows/ios.yml) 在 `macos-15-intel` 上自动构建无签名 `.ipa`（已验证 `swift test` 9/9 通过、`xcodebuild` Release `arm64` 构建成功，`.ipa` 内含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json` 与 `eq-presets.json`，说明见 [docs/cards/ios.md](docs/cards/ios.md)）。
-- **没有验证过 / 需人工验证**：iOS `.ipa` 尚未用 Apple ID 签名并安装到 iPhone 12（iOS 27.4）真机实测（本地无 `.p12`/`.mobileprovision` 证书，需在爱思助手等工具中登录 Apple ID 完成签名安装）；Last.fm 真实账号登录/记录/统计拉取；ListenBrainz 真实账号；ASIO、USB 比特完美、DoP；真实手机上的插件、蓝牙/车机冷启动恢复、锁屏、振动、耗电、小部件、画中画与 Android Auto 实机；真实 DLNA/Chromecast 投送设备；Windows 资源管理器真实注册“打开方式”后的双击效果。
+- Windows 与 Android 双端已完成：`wmp9` 经典银皮肤、可视化高清/低清画质切换与暂停冻结、Cover Flow 原生 3D 双面专辑翻转。自动测试：Windows 158 项全部通过（含本次 `SharedDataTests` 1/1 复验），Android `:core` 51 项通过、`:app` 11 项通过。
+- **iOS 客户端升级至 `v1.9`（阶段二 + 阶段三全功能对齐，`ios/`）**：
+  - `OldPlayerCore` 新增并覆盖 XCTest（`SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）：`ErrorLog`、`SmartPlaylist`、`M3u`、`Duplicates`、`Backup`、`YearReport`、`ParametricEq`、`WebDavSync`、`NetworkSources`（WebDAV/Subsonic）、`LastFm`、`ZipReader`、`PluginHost`（JavaScriptCore `api: 1`）、`OnlineCovers`（MusicBrainz + Cover Art Archive，默认关闭）、`PluginCatalog`、`Updates`、`LocalStats`、`DlnaCaster`（SSDP/XML/SOAP/Range），`SkinId` 扩展至全部 **8 套**皮肤（`iphone`/`ipod`/`wmp9`/`wmp10`/`wmp11`/`wmp12`/`winamp`/`zune`），`LibraryDb` 新增 `setAlbumGain`。
+  - `OldPlayerApp` 新增/升级：双卡座 `AVAudioEngine`（Crossfade 交叉淡入淡出 + ReplayGain 前级增益 + 16 段 AutoEq 参数均衡器）、EBU R128 曲库响度扫描、`CastMediaServer`（`Network.framework` `NWListener`）与 `CastSheetView`（`AirPlayRoutePicker` + DLNA）、`KeychainStore`、`RemoteAudioCache`、`PluginManager` + 官方插件目录浏览、`YearReportView`、`ToolsSheets`、`BatchSelectionBar`（iPhone 与 WMP 皮肤多选）、`IndexStrip`（A–Z 索引条）、`TrackInfoSheet`（歌曲技术信息页）以及增强多时间范围本地统计与 GitHub 更新检查。
+  - `ios/project.yml`（`MARKETING_VERSION: "1.9"`，`CURRENT_PROJECT_VERSION: "10900"`）与 `Info.plist` 已加入 `plugin-api.js`、`JavaScriptCore.framework`、`Security.framework`、`Network.framework` 与本地网络权限声明。
+- **iPhone 12（iOS 27.4 / `24D5036h`）真机实测（`v1.8`）**：
+  - 通过 `pymobiledevice3 11.84.0` 实测已侧载的 `Old Player 1.8`（`com.oldplayer.ios.292CM62BUL`）：开发者模式 `true`、**0 份 OldPlayer 崩溃日志**、`library.db` v3 WAL（5 张表）正常初始化、DVT 无根隧道成功冷启动（`pid 57320`）并截取实时屏幕画面（`ipod` 皮肤显示正常），已向 `/Documents/OldPlayerTestSamples/` 推送 9 个音频样本与 `s.lrc`、`gap.cue`。
+- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
-1. 在 Windows 上打开爱思助手 / Sideloadly / AltServer / SideStore，用 Apple ID 对 `dist/OldPlayer-1.8-ios-arm64-unsigned.ipa` 自签并安装到已连接的 iPhone 12（iOS 27.4）进行真机实测（音频播放、后台锁屏、Metal 可视化、Cover Flow 翻转）。
-2. 在真实硬件、手机和账号上完成路线图剩余验证项（Last.fm、ListenBrainz、ASIO、USB 比特完美/DoP、蓝牙/耗电、DLNA/Chromecast）。
+1. 将 `v1.9` 提交推送至 GitHub Actions `macos-15-intel` 跑通 `swift test` 与 `xcodebuild` 无签名 `.ipa`，下载到本地 `dist/OldPlayer-1.9-ios-arm64-unsigned.ipa`。
+2. 使用 Sideloadly / 爱思助手将 `v1.9` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测音频播放、新功能与全部 8 套皮肤。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

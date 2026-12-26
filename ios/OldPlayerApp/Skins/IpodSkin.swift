@@ -424,11 +424,17 @@ struct IpodSkin: View {
     private func musicMenu() -> PodMenuScreen {
         PodMenuScreen(title: Tr("音乐", "Music"), items: [
             PodItem(title: Tr("播放列表", "Playlists"), leads: true, value: nil) {
-                push(PodMenuScreen(title: Tr("播放列表", "Playlists"), items: store.playlists.map { pl in
+                let normal = store.playlists.map { pl in
                     PodItem(title: pl.name, leads: true, value: nil) {
                         push(trackScreen(title: pl.name, list: store.playlistTracks(pl)))
                     }
-                }))
+                }
+                let smart = store.smartPlaylists.map { sp in
+                    PodItem(title: "✦ \(sp.name)", leads: true, value: nil) {
+                        push(trackScreen(title: sp.name, list: store.evaluateSmartPlaylist(sp)))
+                    }
+                }
+                push(PodMenuScreen(title: Tr("播放列表", "Playlists"), items: smart + normal))
             },
             PodItem(title: Tr("艺术家", "Artists"), leads: true, value: nil) {
                 push(groupScreen(title: Tr("艺术家", "Artists"), groups: store.artists))
@@ -476,7 +482,7 @@ struct IpodSkin: View {
                 layer = .viz
             }
         ]
-        items.append(contentsOf: store.vizBook.presets.map { p in
+        items.append(contentsOf: store.allVizPresets.map { p in
             PodItem(title: p.fullName, leads: false, value: nil) {
                 store.settings.vizPresetId = p.id
                 layer = .viz

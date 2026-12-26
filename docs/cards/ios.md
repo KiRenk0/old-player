@@ -1,9 +1,9 @@
 ---
 id: ios
-title: iOS 客户端（阶段一核心版）
+title: iOS 客户端（v1.9 全功能对齐 + 真机验证）
 when: 修改 ios/ 目录、Metal 可视化或 GitHub Actions iOS 打包流程时
 files: [ios/project.yml, ios/OldPlayerCore, ios/OldPlayerApp, .github/workflows/ios.yml]
-verified: e8056ed
+verified: pending-v1.9-ci
 ---
 
 ## 结构
@@ -14,58 +14,72 @@ ios/
 ├── OldPlayerCore/               # 纯 SwiftPM 内核包（无 UIKit 依赖，macOS 上可直接 swift test）
 │   ├── Sources/OldPlayerCore/
 │   │   ├── Lang.swift           # Tr("中文", "English") 双语助手
-│   │   ├── Models.swift         # Track（30 字段对齐 v3）、Playlist、EqPreset、SkinId 等
+│   │   ├── Models.swift         # Track（30 字段对齐 v3）、Playlist、EqPreset、全部 8 套 SkinId
 │   │   ├── TextFile.swift       # BOM / UTF-8 / Shift-JIS / GB18030 / Big5 / Latin-1 解码
 │   │   ├── CueSheet.swift       # CUE 分轨解析（75 fps）
 │   │   ├── Lyrics.swift         # LRC / 逐字增强 LRC / SPL / SRT / TTML 解析
 │   │   ├── Dsp.swift            # 10 段 EQ、Limiter、ReplayGain、AudioTap
 │   │   ├── Loudness.swift       # EBU R128 / ITU-R BS.1770-4 响度测量
-│   │   ├── LibraryDb.swift      # SQLite3 C API（v3 表结构 + v1→v2→v3 迁移）
+│   │   ├── LibraryDb.swift      # SQLite3 C API（v3 表结构 + v1→v2→v3 迁移 + setAlbumGain）
 │   │   ├── VizCore.swift        # 2048 点 FFT AudioAnalyzer、VizBook、AlchemyDirector、VizQuality
-│   │   └── PlaybackQueue.swift  # 队列、随机、循环、睡眠“播完这首停止”、位置恢复
+│   │   ├── PlaybackQueue.swift  # 队列、随机、循环、睡眠“播完这首停止”、位置恢复
+│   │   ├── ErrorLog.swift       # 本地错误日志（256 KB 轮转）
+│   │   ├── SmartPlaylist.swift  # 智能播放列表规则引擎与预设
+│   │   ├── M3u.swift            # M3U / M3U8 导入导出与路径/时长匹配
+│   │   ├── Duplicates.swift     # 重复歌曲查找与音质评分
+│   │   ├── Backup.swift         # oldplayer-backup v1 JSON 导出/解析/恢复
+│   │   ├── YearReport.swift     # 听歌年报统计聚合
+│   │   ├── ParametricEq.swift   # AutoEq ParametricEQ.txt 解析
+│   │   ├── WebDavSync.swift     # oldplayer-sync v1 跨设备合并同步
+│   │   ├── NetworkSources.swift # WebDAV（PROPFIND）与 Subsonic / Navidrome 客户端
+│   │   ├── LastFm.swift         # Last.fm API 2.0 客户端与离线补发队列（默认关闭）
+│   │   ├── ZipReader.swift      # 纯 Swift ZIP 解压（STORED / DEFLATE，防目录穿越）
+│   │   ├── PluginHost.swift     # JavaScriptCore 插件沙盒（api: 1，白名单与权限检查）
+│   │   ├── OnlineCovers.swift   # MusicBrainz + Cover Art Archive 在线封面（默认关闭，7 天 .miss 缓存）
+│   │   ├── PluginCatalog.swift  # 官方 plugins/catalog.json 浏览与 HTTPS 安装/更新
+│   │   ├── Updates.swift        # GitHub Release 按需检查更新（SHA-256 校验）
+│   │   ├── LocalStats.swift     # 多时间范围本地听歌统计快照（活跃天数/曲目/艺术家/流派）
+│   │   └── DlnaCaster.swift     # DLNA SSDP 发现、XML 解析、SOAP 控制与 HTTP Range/MIME
 │   └── Tests/OldPlayerCoreTests/
 │       ├── SharedDataTests.swift      # 对齐 shared/testdata/core.json（歌词/CUE/编码/DSP）
-│       └── LibraryAndVizTests.swift   # DB v1 迁移、Upsert 不变式、预设与队列测试
+│       ├── LibraryAndVizTests.swift   # DB v1 迁移、Upsert 不变式、预设与队列测试
+│       ├── Phase2Tests.swift          # 智能列表/M3U/查重/备份/年报/同步/Last.fm/AutoEq/ZIP/JS 插件
+│       └── Phase3Tests.swift          # 8 套皮肤/专辑增益/在线封面/插件目录/更新/本地统计/DLNA
 └── OldPlayerApp/
-    ├── OldPlayerApp.swift       # @main 入口、fileImporter、onOpenURL、Toast
-    ├── Info.plist               # 后台音频、文件共享、打开音频文档
-    ├── Engine/                  # AVAudioEngine 播放、无缝衔接、锁屏控制、扫描器、设置
+    ├── OldPlayerApp.swift       # @main 入口、6 个独立 fileImporter、TrackInfoSheet、onOpenURL、Toast
+    ├── Info.plist               # 后台音频、文件共享、打开音频文档、本地网络与 Bonjour
+    ├── Engine/                  # 双卡座 AVAudioEngine（Crossfade/RG 前级/参数 EQ）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
     ├── Visuals/                 # Metal 着色器（OldPlayerViz.metal）+ MTKView 渲染器
-    ├── UI/                      # SharedUI、CoverFlowView（3D 双面翻转）、SettingsSheet
-    └── Skins/                   # IphoneSkin、IpodSkin、WmpSkin（WMP 11 & WMP 9）
+    ├── UI/                      # SharedUI（AirPlayRoutePicker/TrackInfoSheet/IndexStrip/BatchSelectionBar）、CoverFlowView、SettingsSheet、YearReportView、ToolsSheets（含 CastSheetView 与官方插件目录）
+    └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
 ```
 
 ## 关键设计
 
-- **零重复共享数据**：`ios/project.yml` 直接引用 `../shared/viz-presets.json` 和 `../shared/eq-presets.json`，`SharedDataTests.swift` 直接校验 `shared/testdata/core.json`。
-- **Metal 坐标系**：`OldPlayerViz.metal` 保持与 OpenGL 相同的 `vUv`（左下 `(0,0)`、右上 `(1,1)`），仅在采样 `uPrev` 渲染目标纹理时翻转 Y（`1.0 - uv.y`）；音频纹理 `uAudio` 与反馈缓冲均使用 `.rgba16Float`（A14 / iOS 27.4 原生支持线性采样）。
-- **暂停冻结**：`PlaybackState.paused` 时立即冻结 `AudioAnalyzer` 并设置 `mtkView.isPaused = true`；暂停期间切换预设/画质或改变尺寸仍重绘一帧静止画面。
-- **默认离线**：在线歌词查找（LRCLIB）默认关闭，开启后仅在本地无歌词时向 `lrclib.net` 发送标题/艺术家/专辑/时长。
+- **零重复共享数据**：`ios/project.yml` 直接引用 `../shared/viz-presets.json`、`../shared/eq-presets.json` 和 `../shared/plugin-api.js`（均置于 `sources` 并设 `buildPhase: resources`），并链接 `JavaScriptCore.framework`、`Security.framework`、`Network.framework`。
+- **凭据安全与默认离线**：WebDAV / Subsonic / WebDAV 同步密码、Last.fm `apiSecret` & `sessionKey` 以及插件 `kind: "secret"` 设置均存入 iOS **Keychain**（`KeychainStore`）；在线歌词、在线封面、Last.fm、插件目录、检查更新均默认关闭或仅在用户点击时发起请求。
+- **双卡座 AVAudioEngine**：`playerA` / `playerB` → `deckMixer` → `timePitch` → 10 段 `eqNode` → 16 段 `parametricEqNode` → `mainMixerNode`（含 `AudioTap`）。当 `crossfadeSeconds > 0.1` 时平滑 50 ms 交叉淡入淡出，否则无缝预排下一曲；支持 ReplayGain 前级增益（-6~+6 dB）与 EBU R128 曲库响度扫描。
+- **局域网投送**：`AirPlayRoutePicker`（`AVRoutePickerView`）负责 AirPlay 2 无线音频路由；`CastMediaServer`（`Network.framework` `NWListener` 随机端口与令牌路径）配合 `DlnaCaster` 支持 DLNA/UPnP 投送与 `206 Partial Content` 拖动播放。
+- **Metal 坐标系**：`OldPlayerViz.metal` 保持与 OpenGL 相同的 `vUv`（左下 `(0,0)`、右上 `(1,1)`），仅在采样 `uPrev` 渲染目标纹理时翻转 Y（`1.0 - uv.y`）；暂停时冻结帧与 `AudioAnalyzer`。
 
 ## 构建（GitHub Actions macOS）
 
-Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成（避开 macOS `arm64` 队列拥堵，交叉编译 `generic/platform=iOS`）：
+Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成：
 
-1. `swift test --package-path ios/OldPlayerCore`（运行跨端一致测试）
+1. `swift test --package-path ios/OldPlayerCore`（覆盖 `SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
 3. `xcodebuild` 编译无签名 Release `.app`（`generic/platform=iOS`，`arm64`）
-4. 打包为 `dist/OldPlayer-<VERSION>-ios-arm64-unsigned.ipa` 并上传为 Actions Artifact `OldPlayer-iOS-unsigned-ipa`
+4. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`
 
-## 在 Windows 上侧载到 iPhone 12（iOS 27.4）
+## 真机实测记录（iPhone 12，iOS 27.4 / `24D5036h`）
 
-1. 在 GitHub 仓库的 **Actions → iOS Build** 下载 `OldPlayer-iOS-unsigned-ipa` 压缩包并解压得到 `.ipa`。
-2. 确保 iPhone 12 通过 USB 连接电脑并已点“信任此电脑”，且在手机“设置 → 隐私与安全性 → 开发者模式”中打开开发者模式（如系统要求）。
-3. 使用 **爱思助手 / Sideloadly / AltServer / SideStore** 任一工具导入该 `.ipa`，使用你的 Apple ID 自签并安装到 iPhone 12。
-4. 首次打开前，在手机“设置 → 通用 → VPN 与设备管理”中信任对应的开发者证书。
-5. **导入音乐**：
-   - 方法 A：在 iOS「文件」App 里将音乐文件夹或音频文件（支持 MP3、M4A、ALAC、FLAC、WAV、AIFF、CUE+LRC）拷贝到 **我的 iPhone → Old Player**。
-   - 方法 B：在 App 内点击“导入音乐文件夹”或“导入音频文件”选择 iCloud Drive / 本机文件夹（会保存安全作用域书签）。
-   - 方法 C：通过 iTunes / 爱思助手的“文件共享”向 Old Player 拖入音乐目录。
+- 2026-12-26 通过 `pymobiledevice3`（`11.84.0`）对已侧载安装 `Old Player 1.8`（`com.oldplayer.ios.292CM62BUL`）的 iPhone 12 完成实机检查：
+  - 开发者模式：`true`；崩溃日志（`/Retired` 共 306 份及根目录）：**0 份 OldPlayer 崩溃记录**。
+  - 通过 HouseArrest `VendContainer` 成功拉取 `library.db`（`user_version = 3`，`journal_mode = wal`，全部 5 张表就绪）与 `UserDefaults`（`op.skin = ipod`）。
+  - 向 `/Documents/OldPlayerTestSamples/` 推送 9 个音频样本（`s.mp3`、`s.flac`、`s.24.96.flac`、`s.m4a`、`s.alac.m4a`、`gap1.flac`、`gap2.flac`、`s.aiff`、`gap.wav`）及 `s.lrc`、`gap.cue`。
+  - 通过 DVT 无根用户态隧道成功冷启动 `Old Player` 并抓取实时屏幕截图。
 
-## 当前阶段限制（阶段一未包含）
+## 仍需人工交互验证
 
-- WebDAV / Subsonic / SMB 网络曲库
-- Last.fm / ListenBrainz / WebDAV 跨设备同步
-- JavaScriptCore 插件系统
-- 智能播放列表、备份恢复、听歌年报、标签写入、参数均衡器
-- 需要在 macOS CI 首次真实运行后确认 `swift test` 与 `xcodebuild` 通过情况，以及在 iPhone 12（iOS 27.4）真机上实测音频与 Metal 可视化
+- 在手机屏幕上逐项点测音频出声、锁屏后台播放、Metal 可视化帧率、Cover Flow 3D 翻转手感、AirPlay 2 / DLNA 真实设备投送、Last.fm 真实账号与插件。
+- iOS 端暂不含：音频文件标签写入（iOS 沙盒与格式限制）、原生 SMB 协议直连（可通过 iOS「文件」App 挂载 SMB 后导入文件夹）。

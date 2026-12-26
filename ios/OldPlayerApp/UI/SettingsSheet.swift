@@ -5,7 +5,7 @@ import SwiftUI
 struct SettingsSheet: View {
     @EnvironmentObject private var store: PlayerStore
     @Environment(\.dismiss) private var dismiss
-    @State private var statsRange: StatsRange = .month
+    @State private var statsRange: LocalStatsRange = .days30
 
     var body: some View {
         NavigationStack {
@@ -25,6 +25,18 @@ struct SettingsSheet: View {
                         get: { store.settings.isEnglish },
                         set: { store.settings.isEnglish = $0 }
                     ))
+
+                    if !store.pluginManager.allThemes.isEmpty {
+                        Picker(Tr("插件皮肤主题", "Plugin Skin Theme"), selection: Binding(
+                            get: { store.settings.activePluginThemeId },
+                            set: { store.settings.activePluginThemeId = $0 }
+                        )) {
+                            Text(Tr("无（使用默认配色）", "None (Default)")).tag("")
+                            ForEach(store.pluginManager.allThemes) { th in
+                                Text(th.displayName).tag(th.id)
+                            }
+                        }
+                    }
                 }
 
                 // Music Library
@@ -92,6 +104,55 @@ struct SettingsSheet: View {
                         }
                     }
 
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(Tr("响度前级增益", "ReplayGain Preamp"))
+                            Spacer()
+                            Text(String(format: "%+.1f dB", store.settings.replayGainPreampDb))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(value: Binding(
+                            get: { store.settings.replayGainPreampDb },
+                            set: {
+                                store.settings.replayGainPreampDb = $0
+                                store.audio.applyReplayGainPreamp(db: $0)
+                            }
+                        ), in: -6...6, step: 0.5)
+                    }
+
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(Tr("交叉淡入淡出 (Crossfade)", "Crossfade"))
+                            Spacer()
+                            Text(store.settings.crossfadeSeconds > 0.1
+                                ? String(format: "%.1f s", store.settings.crossfadeSeconds)
+                                : Tr("关闭（无缝播放）", "Off (Gapless)"))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(value: Binding(
+                            get: { store.settings.crossfadeSeconds },
+                            set: {
+                                store.settings.crossfadeSeconds = $0
+                                store.audio.applyCrossfade(seconds: $0)
+                            }
+                        ), in: 0...8, step: 0.5)
+                    }
+
+                    Button {
+                        Task { await store.measureLibraryLoudness() }
+                    } label: {
+                        HStack {
+                            Label(Tr("测量曲库响度 (EBU R128)", "Measure Library Loudness (EBU R128)"), systemImage: "waveform.path")
+                            Spacer()
+                            if store.isMeasuringLoudness {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.isMeasuringLoudness)
+
                     HStack {
                         Text(Tr("睡眠定时", "Sleep Timer"))
                         Spacer()
@@ -124,10 +185,10 @@ struct SettingsSheet: View {
                         }
                     ))
 
-                    if !store.eqPresets.isEmpty {
+                    if !store.allEqPresets.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
-                                ForEach(store.eqPresets) { p in
+                                ForEach(store.allEqPresets) { p in
                                     Button(p.title) {
                                         store.applyEqPreset(p)
                                     }
@@ -185,7 +246,7 @@ struct SettingsSheet: View {
                         get: { store.settings.vizPresetId },
                         set: { store.settings.vizPresetId = $0 }
                     )) {
-                        ForEach(store.vizBook.presets) { p in
+                        ForEach(store.allVizPresets) { p in
                             Text(p.fullName).tag(p.id)
                         }
                     }
@@ -201,36 +262,74 @@ struct SettingsSheet: View {
                         get: { store.settings.onlineLyricsEnabled },
                         set: { store.settings.onlineLyricsEnabled = $0 }
                     ))
+                    Toggle(Tr("启用在线封面查找", "Online Cover Lookup"), isOn: Binding(
+                        get: { store.settings.onlineCoversEnabled },
+                        set: { store.settings.onlineCoversEnabled = $0 }
+                    ))
                     Text(Tr("默认关闭。开启后，仅在本地无歌词时向 lrclib.net 发送当前歌曲的标题、艺术家、专辑与时长。", "Off by default. When enabled, sends the track title, artist, album, and duration to lrclib.net only when no local lyrics exist."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
+                // Phase 2 Tools & Cloud Services
+                Section(Tr("高级功能与云服务", "Tools & Cloud Services")) {
+                    NavigationLink { SmartPlaylistsView() } label: {
+                        Label(Tr("智能播放列表", "Smart Playlists"), systemImage: "sparkles")
+                    }
+                    NavigationLink { YearReportView() } label: {
+                        Label(Tr("听歌年报", "Year Report"), systemImage: "chart.bar.xaxis")
+                    }
+                    NavigationLink { NetworkSourcesView() } label: {
+                        Label(Tr("网络曲库（WebDAV / Subsonic）", "Network Library (WebDAV / Subsonic)"), systemImage: "server.rack")
+                    }
+                    NavigationLink { WebDavSyncView() } label: {
+                        Label(Tr("WebDAV 跨设备同步", "WebDAV Sync"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    NavigationLink { LastFmView() } label: {
+                        Label("Last.fm", systemImage: "waveform.badge.plus")
+                    }
+                    NavigationLink { PluginsView() } label: {
+                        Label(Tr("插件（JavaScriptCore）", "Plugins (JavaScriptCore)"), systemImage: "puzzlepiece.extension")
+                    }
+                    NavigationLink { CastSheetView() } label: {
+                        Label(Tr("投送 (AirPlay 2 / DLNA)", "Cast (AirPlay 2 / DLNA)"), systemImage: "airplayaudio")
+                    }
+                    NavigationLink { BackupAndToolsView() } label: {
+                        Label(Tr("备份 / M3U / 查重 / AutoEq / 日志", "Backup / M3U / Duplicates / AutoEq / Logs"), systemImage: "wrench.and.screwdriver")
+                    }
+                }
+
                 // Local Listening Stats
                 Section(Tr("本地听歌统计", "Listening Statistics")) {
                     Picker(Tr("时间范围", "Range"), selection: $statsRange) {
-                        ForEach(StatsRange.allCases) { r in
+                        ForEach(LocalStatsRange.allCases) { r in
                             Text(r.title).tag(r)
                         }
                     }
                     .pickerStyle(.segmented)
 
-                    let st = store.stats(for: statsRange)
+                    let st = store.localStats(for: statsRange)
                     HStack {
-                        Text(Tr("播放次数", "Plays"))
+                        Text(Tr("本时段播放 / 总播放", "Period / All-Time Plays"))
                         Spacer()
-                        Text("\(st.plays)").fontWeight(.semibold)
+                        Text("\(st.periodPlays) / \(st.allTimePlays)").fontWeight(.semibold)
                     }
                     HStack {
                         Text(Tr("累计时长", "Listening Time"))
                         Spacer()
-                        Text(Track.formatTime(ms: st.listenedMs)).fontWeight(.semibold)
+                        Text(Track.formatTime(ms: st.periodMs)).fontWeight(.semibold)
                     }
-                    if !st.topTracks.isEmpty {
-                        Text(Tr("最常播放歌曲", "Top Tracks"))
+                    HStack {
+                        Text(Tr("活跃天数 / 曲目 / 艺术家", "Days / Tracks / Artists"))
+                        Spacer()
+                        Text("\(st.activeDays) / \(st.uniqueTracks) / \(st.uniqueArtists)")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    if !st.topSongs.isEmpty {
+                        Text(Tr("最常播放歌曲", "Top Songs"))
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        ForEach(st.topTracks.prefix(5)) { item in
+                        ForEach(st.topSongs.prefix(5)) { item in
                             HStack {
                                 Text(item.name).lineLimit(1)
                                 Spacer()
@@ -251,6 +350,56 @@ struct SettingsSheet: View {
                             }
                             .font(.subheadline)
                         }
+                    }
+                    if !st.topAlbums.isEmpty {
+                        Text(Tr("最常播放专辑", "Top Albums"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        ForEach(st.topAlbums.prefix(5)) { item in
+                            HStack {
+                                Text(item.name).lineLimit(1)
+                                Spacer()
+                                Text("\(item.plays)").foregroundColor(.secondary)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                    if !st.topGenres.isEmpty {
+                        Text(Tr("最常播放流派", "Top Genres"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        ForEach(st.topGenres.prefix(5)) { item in
+                            HStack {
+                                Text(item.name).lineLimit(1)
+                                Spacer()
+                                Text("\(item.plays)").foregroundColor(.secondary)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
+
+                // Updates & About
+                Section(Tr("版本与更新", "Version & Updates")) {
+                    let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9"
+                    HStack {
+                        Text(Tr("当前版本", "Current Version"))
+                        Spacer()
+                        Text("v\(curVer)").foregroundColor(.secondary)
+                    }
+                    Button {
+                        Task { await store.checkForUpdates() }
+                    } label: {
+                        Label(Tr("检查更新", "Check for Updates"), systemImage: "arrow.down.circle")
+                    }
+                    if let msg = store.updateStatusMessage {
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    if let rel = store.latestRelease, let url = URL(string: rel.page) {
+                        Link(Tr("打开下载页面 (v\(rel.version))", "Open Release Page (v\(rel.version))"), destination: url)
+                            .font(.caption)
                     }
                 }
             }

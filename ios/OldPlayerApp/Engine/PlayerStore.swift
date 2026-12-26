@@ -1,7 +1,9 @@
+import AVFoundation
 import Combine
 import Foundation
 import OldPlayerCore
 import SwiftUI
+import UIKit
 
 struct AlbumGroup: Identifiable, Hashable {
     let id: String
@@ -66,11 +68,17 @@ final class PlayerStore: ObservableObject {
     let settings = AppSettings()
     let audio = AudioEngineController()
     let queue = PlaybackQueue()
+    let remoteCache = RemoteAudioCache()
+    let pluginManager = PluginManager()
+    let castServer = CastMediaServer()
+    let lastFmClient = LastFmClient()
+    let lastFmScrobbler: LastFmScrobbler
     private let scanner = LibraryScanner()
     private var db: LibraryDb?
 
     @Published private(set) var tracks: [Track] = []
     @Published private(set) var playlists: [Playlist] = []
+    @Published private(set) var smartPlaylists: [SmartPlaylist] = []
     @Published private(set) var albums: [AlbumGroup] = []
     @Published private(set) var artists: [AlbumGroup] = []
     @Published private(set) var genres: [AlbumGroup] = []
@@ -92,8 +100,22 @@ final class PlayerStore: ObservableObject {
     @Published var showSettingsSheet: Bool = false
     @Published var showFolderImporter: Bool = false
     @Published var showFileImporter: Bool = false
+    @Published var showPluginImporter: Bool = false
+    @Published var showBackupImporter: Bool = false
+    @Published var showM3uImporter: Bool = false
+    @Published var showAutoEqImporter: Bool = false
+    @Published var lastFmPendingCount: Int = 0
+    @Published var lastFmStats: LastFmStats? = nil
     @Published var sleepRemainingSeconds: Int? = nil
     @Published var sleepStopAfterTrack: Bool = false
+    @Published var castDevices: [CastDevice] = []
+    @Published var activeCastDevice: CastDevice? = nil
+    @Published var isDiscoveringCast: Bool = false
+    @Published var catalogEntries: [PluginCatalogEntry] = []
+    @Published var latestRelease: ReleaseInfo? = nil
+    @Published var updateStatusMessage: String? = nil
+    @Published var isMeasuringLoudness: Bool = false
+    @Published var infoTrack: Track? = nil
 
     let vizBook: VizBook
     let eqPresets: [EqPreset]
@@ -101,12 +123,17 @@ final class PlayerStore: ObservableObject {
     private var sleepTimer: Timer?
     private var toastTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
+    private var remotePlayTask: Task<Void, Never>?
+    private var currentTrackStartedAtMs: Int64 = 0
 
     init() {
+        let docs = LibraryScanner.documentsDirectory()
+        ErrorLog.shared.configure(fileUrl: docs.appendingPathComponent("oldplayer-error.log"))
+        self.lastFmScrobbler = LastFmScrobbler(queueUrl: docs.appendingPathComponent("lastfm-queue.json"))
         self.vizBook = Self.loadVizBook()
         self.eqPresets = Self.loadEqPresets()
 
-        let dbUrl = LibraryScanner.documentsDirectory().appendingPathComponent("library.db")
+        let dbUrl = docs.appendingPathComponent("library.db")
         self.db = try? LibraryDb(path: dbUrl.path)
 
         queue.shuffle = settings.shuffle
@@ -115,10 +142,15 @@ final class PlayerStore: ObservableObject {
         repeatMode = settings.repeatMode
 
         audio.applyEq(enabled: settings.eqEnabled, preampDb: settings.eqPreampDb, gainsDb: settings.eqGains)
+        audio.applyParametricEq(enabled: settings.parametricEqEnabled, profile: AutoEqParser.parse(settings.parametricEqText))
         audio.applySpeed(settings.playbackSpeed)
         audio.applyVolume(settings.volume)
+        audio.applyCrossfade(seconds: settings.crossfadeSeconds)
+        audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
+        lastFmPendingCount = lastFmScrobbler.pendingCount
 
         wireAudioCallbacks()
+        pluginManager.attach(store: self)
         reloadFromDb()
         restoreLastQueue()
 
@@ -145,7 +177,9 @@ final class PlayerStore: ObservableObject {
 
     private func wireAudioCallbacks() {
         audio.onStateChange = { [weak self] st in
-            self?.playbackState = st
+            guard let self else { return }
+            self.playbackState = st
+            self.pluginManager.emitEvent(name: "state", data: ["playing": st == .playing])
         }
         audio.onProgress = { [weak self] pos, dur in
             guard let self else { return }
@@ -184,6 +218,16 @@ final class PlayerStore: ObservableObject {
             guard let self, let db = self.db else { return }
             try? db.recordPlay(id: track.id, listenedMs: listenedMs)
             self.reloadFromDb()
+            self.pluginManager.emitEvent(name: "played", data: [
+                "track": PluginSandbox.trackDict(track),
+                "startedAt": self.currentTrackStartedAtMs,
+                "listenedMs": listenedMs
+            ])
+            if self.settings.lastFmEnabled {
+                self.lastFmScrobbler.enqueue(track: track, startedAtSec: self.currentTrackStartedAtMs / 1000)
+                self.lastFmPendingCount = self.lastFmScrobbler.pendingCount
+                Task { await self.flushLastFmQueue(silent: true) }
+            }
         }
         audio.onRemoteCommand = { [weak self] action in
             guard let self else { return }
@@ -200,8 +244,16 @@ final class PlayerStore: ObservableObject {
 
     // MARK: - Computed Helpers
 
+    var allVizPresets: [VizPreset] {
+        vizBook.presets + pluginManager.allEffects
+    }
+
+    var allEqPresets: [EqPreset] {
+        eqPresets + pluginManager.allEqPresets
+    }
+
     var currentVizPreset: VizPreset? {
-        vizBook.presets.first { $0.id == settings.vizPresetId } ?? vizBook.presets.first
+        allVizPresets.first { $0.id == settings.vizPresetId } ?? vizBook.presets.first
     }
 
     var progress: Double {
@@ -381,12 +433,43 @@ final class PlayerStore: ObservableObject {
     }
 
     private func startEntry(_ entry: QueueEntry, startMs: Int64) {
+        remotePlayTask?.cancel()
         currentTrack = entry.track
         currentKey = entry.key
         durationMs = max(1, entry.track.durationMs)
         positionMs = startMs
+        currentTrackStartedAtMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         loadLyrics(for: entry.track)
         persistQueueState()
+        pluginManager.emitEvent(name: "track", data: PluginSandbox.trackDict(entry.track))
+
+        if settings.lastFmEnabled && settings.lastFmNowPlaying {
+            let cfg = currentLastFmConfig()
+            Task { try? await lastFmClient.updateNowPlaying(config: cfg, track: entry.track) }
+        }
+
+        if SourceUri.isRemote(entry.track.uri) {
+            toast(Tr("正在缓冲网络音频…", "Buffering remote track…"))
+            let targetTrack = entry.track
+            let targetKey = entry.key
+            let sources = settings.networkSources
+            remotePlayTask = Task {
+                do {
+                    let localUrl = try await remoteCache.resolveLocalFile(for: targetTrack, sources: sources)
+                    guard !Task.isCancelled && self.currentKey == targetKey else { return }
+                    if !self.audio.play(track: targetTrack, resolvedFileUrl: localUrl, startMs: startMs, replayGainMode: self.settings.replayGainMode) {
+                        self.toast(Tr("无法播放此网络文件", "Unable to play remote file"))
+                    }
+                } catch {
+                    ErrorLog.shared.record("RemotePlay", error.localizedDescription)
+                    if !Task.isCancelled {
+                        self.toast(Tr("网络音频加载失败", "Failed to load remote track"))
+                    }
+                }
+            }
+            return
+        }
+
         if !audio.play(track: entry.track, startMs: startMs, replayGainMode: settings.replayGainMode) {
             toast(Tr("无法播放此文件", "Unable to play this file"))
         }
@@ -424,6 +507,7 @@ final class PlayerStore: ObservableObject {
         let loaded = (try? db.allTracks()) ?? []
         tracks = loaded
         playlists = (try? db.allPlaylists()) ?? []
+        smartPlaylists = (try? db.allSmartPlaylists()) ?? []
         recentTracks = (try? db.recent(limit: 100)) ?? []
 
         // Build album, artist, genre groups
@@ -543,8 +627,21 @@ final class PlayerStore: ObservableObject {
         lyricsTask?.cancel()
         lyrics = .empty
         let allowOnline = settings.onlineLyricsEnabled
+        let sources = settings.networkSources
         lyricsTask = Task {
-            let doc = await LyricsLoader.load(for: track, allowOnline: allowOnline)
+            let doc: LyricDocument
+            if SourceUri.isRemote(track.uri), let text = await remoteCache.fetchLyrics(for: track, sources: sources) {
+                doc = LyricParser.parse(text)
+            } else {
+                let local = await LyricsLoader.load(for: track, allowOnline: allowOnline)
+                if !local.lines.isEmpty {
+                    doc = local
+                } else if let pluginText = await pluginManager.findLyrics(track: track) {
+                    doc = LyricParser.parse(pluginText)
+                } else {
+                    doc = .empty
+                }
+            }
             if !Task.isCancelled && self.currentTrack?.id == track.id {
                 self.lyrics = doc
             }
@@ -552,16 +649,21 @@ final class PlayerStore: ObservableObject {
     }
 
     func createPlaylist(name: String, tracks initial: [Track] = []) {
-        guard let db else { return }
+        _ = createPlaylistReturningId(name: name, trackIds: initial.map(\.id))
+    }
+
+    @discardableResult
+    func createPlaylistReturningId(name: String, trackIds: [Int64] = []) -> Int64 {
+        guard let db else { return 0 }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let pid = try? db.createPlaylist(name: trimmed) {
-            if !initial.isEmpty {
-                try? db.setPlaylistTracks(playlistId: pid, trackIds: initial.map(\.id))
-            }
-            reloadFromDb()
-            toast(Tr("已创建播放列表：\(trimmed)", "Created playlist: \(trimmed)"))
+        guard !trimmed.isEmpty else { return 0 }
+        guard let pid = try? db.createPlaylist(name: trimmed) else { return 0 }
+        if !trackIds.isEmpty {
+            try? db.setPlaylistTracks(playlistId: pid, trackIds: trackIds)
         }
+        reloadFromDb()
+        toast(Tr("已创建播放列表：\(trimmed)", "Created playlist: \(trimmed)"))
+        return pid
     }
 
     func deletePlaylist(_ playlist: Playlist) {
@@ -600,11 +702,223 @@ final class PlayerStore: ObservableObject {
     }
 
     func stepVizPreset(by delta: Int) {
-        guard !vizBook.presets.isEmpty else { return }
-        let idx = vizBook.presets.firstIndex { $0.id == settings.vizPresetId } ?? 0
-        let next = (idx + delta + vizBook.presets.count) % vizBook.presets.count
-        settings.vizPresetId = vizBook.presets[next].id
-        toast(vizBook.presets[next].fullName)
+        let all = allVizPresets
+        guard !all.isEmpty else { return }
+        let idx = all.firstIndex { $0.id == settings.vizPresetId } ?? 0
+        let next = (idx + delta + all.count) % all.count
+        settings.vizPresetId = all[next].id
+        toast(all[next].fullName)
+    }
+
+    // MARK: - Phase 2: Smart Playlists, Backup, M3U, Duplicates, Year Report, AutoEq
+
+    func evaluateSmartPlaylist(_ sp: SmartPlaylist) -> [Track] {
+        SmartPlaylistEngine.evaluate(tracks: tracks, spec: SmartSpec.parse(sp.rulesJson))
+    }
+
+    func saveSmartPlaylist(id: Int64? = nil, name: String, spec: SmartSpec) {
+        guard let db else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let id {
+            try? db.updateSmartPlaylist(id: id, name: trimmed, rulesJson: spec.toJson())
+        } else {
+            try? db.createSmartPlaylist(name: trimmed, rulesJson: spec.toJson())
+        }
+        reloadFromDb()
+    }
+
+    func deleteSmartPlaylist(_ sp: SmartPlaylist) {
+        guard let db else { return }
+        try? db.deleteSmartPlaylist(id: sp.id)
+        reloadFromDb()
+    }
+
+    func buildYearReport(year: Int) -> YearReportData {
+        guard let db, let report = try? YearReport.build(db: db, year: year) else {
+            return YearReportData(year: year, totalPlays: 0, totalMs: 0, uniqueTracks: 0, uniqueArtists: 0, monthlyPlays: [Int](repeating: 0, count: 12), topArtists: [], topSongs: [], topAlbums: [], topGenre: "", availableYears: [year])
+        }
+        return report
+    }
+
+    func exportBackupJson() -> String {
+        guard let db else { return "{}" }
+        let s = BackupSettings(
+            skin: settings.skin.rawValue,
+            viz: settings.vizPresetId,
+            language: settings.isEnglish ? "en" : "zh",
+            eqEnabled: settings.eqEnabled,
+            eqPreamp: settings.eqPreampDb,
+            eqGains: settings.eqGains,
+            replayGain: settings.replayGainMode.rawValue,
+            crossfadeSeconds: settings.crossfadeSeconds,
+            playbackSpeed: settings.playbackSpeed,
+            onlineLyrics: settings.onlineLyricsEnabled,
+            onlineCovers: settings.onlineCoversEnabled,
+            shuffle: settings.shuffle,
+            repeatMode: settings.repeatMode.rawValue,
+            wheelClicks: settings.wheelClicks,
+            vizLowRes: settings.vizLowRes
+        )
+        return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
+    }
+
+    func importBackup(from url: URL) {
+        guard let db else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let data = try Backup.parse(text)
+            let res = try Backup.restore(db: db, data: data)
+            let s = data.settings
+            if let sk = s.skin.flatMap(SkinId.init(rawValue:)) { settings.skin = sk }
+            if let v = s.viz { settings.vizPresetId = v }
+            if let lang = s.language { settings.isEnglish = (lang == "en") }
+            if let eq = s.eqEnabled { settings.eqEnabled = eq }
+            if let pre = s.eqPreamp { settings.eqPreampDb = pre }
+            if let g = s.eqGains, g.count == Equalizer.bands { settings.eqGains = g }
+            if let rg = s.replayGain.flatMap(ReplayGainMode.init(rawValue:)) { settings.replayGainMode = rg }
+            if let sp = s.playbackSpeed { setPlaybackSpeed(sp) }
+            if let ol = s.onlineLyrics { settings.onlineLyricsEnabled = ol }
+            if let oc = s.onlineCovers { settings.onlineCoversEnabled = oc }
+            if let wc = s.wheelClicks { settings.wheelClicks = wc }
+            if let lr = s.vizLowRes { settings.vizLowRes = lr }
+            updateEq()
+            reloadFromDb()
+            toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))
+        } catch {
+            ErrorLog.shared.record("BackupRestore", error.localizedDescription)
+            toast(error.localizedDescription)
+        }
+    }
+
+    func importM3u(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return }
+        let entries = M3u.parse(data)
+        let result = M3u.match(entries: entries, library: tracks)
+        let name = url.deletingPathExtension().lastPathComponent
+        if !result.matched.isEmpty {
+            createPlaylist(name: name, tracks: result.matched)
+        } else {
+            toast(Tr("M3U 未匹配到曲库歌曲", "No library tracks matched M3U"))
+        }
+    }
+
+    func exportM3uText(for list: [Track]) -> String {
+        M3u.export(list)
+    }
+
+    func findDuplicates() -> [DuplicateGroup] {
+        DuplicateFinder.find(tracks)
+    }
+
+    func applyAutoEq(text: String, enabled: Bool) {
+        settings.parametricEqText = text
+        settings.parametricEqEnabled = enabled
+        let profile = AutoEqParser.parse(text)
+        audio.applyParametricEq(enabled: enabled, profile: profile)
+    }
+
+    func importAutoEq(from url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        applyAutoEq(text: text, enabled: true)
+        let count = AutoEqParser.parse(text).bands.count
+        toast(Tr("已导入 AutoEq（\(count) 段）", "Imported AutoEq (\(count) bands)"))
+    }
+
+    // MARK: - Phase 2: Network Sources, WebDAV Sync, Last.fm
+
+    func addNetworkSource(_ config: SourceConfig, password: String) {
+        settings.networkSources.removeAll { $0.id == config.id }
+        settings.networkSources.append(config)
+        KeychainStore.save(key: "source.\(config.id)", value: password)
+    }
+
+    func removeNetworkSource(_ config: SourceConfig) {
+        guard let db else { return }
+        settings.networkSources.removeAll { $0.id == config.id }
+        KeychainStore.delete(key: "source.\(config.id)")
+        let prefix = "src://\(config.id)/"
+        let stale = tracks.filter { $0.uri.hasPrefix(prefix) }.map(\.uri)
+        try? db.remove(uris: stale)
+        reloadFromDb()
+    }
+
+    func testNetworkSource(_ config: SourceConfig, password: String) async throws {
+        switch config.kind {
+        case .webDav: try await WebDavClient(config: config, password: password).test()
+        case .subsonic: try await SubsonicClient(config: config, password: password).test()
+        }
+    }
+
+    func scanNetworkSource(_ config: SourceConfig) async throws -> Int {
+        guard let db else { return 0 }
+        let password = KeychainStore.load(key: "source.\(config.id)") ?? ""
+        let found: [Track]
+        switch config.kind {
+        case .webDav: found = try await WebDavClient(config: config, password: password).walk()
+        case .subsonic: found = try await SubsonicClient(config: config, password: password).walk()
+        }
+        try db.upsert(found)
+        reloadFromDb()
+        toast(Tr("已扫描远端 \(found.count) 首歌曲", "Scanned \(found.count) remote tracks"))
+        return found.count
+    }
+
+    func syncWebDav(password: String) async throws -> SyncSummary {
+        guard let db else { throw WebDavSync.SyncError.badUrl }
+        KeychainStore.save(key: "webdav.sync.password", value: password)
+        let summary = try await WebDavSync.sync(
+            db: db,
+            folderUrl: settings.webDavSyncUrl,
+            user: settings.webDavSyncUser,
+            password: password
+        )
+        reloadFromDb()
+        return summary
+    }
+
+    func currentLastFmConfig() -> LastFmConfig {
+        LastFmConfig(
+            enabled: settings.lastFmEnabled,
+            nowPlaying: settings.lastFmNowPlaying,
+            apiKey: settings.lastFmApiKey,
+            apiSecret: KeychainStore.load(key: "lastfm.apiSecret") ?? "",
+            username: settings.lastFmUsername,
+            sessionKey: KeychainStore.load(key: "lastfm.sessionKey") ?? ""
+        )
+    }
+
+    func loginLastFm(apiKey: String, apiSecret: String, username: String, password: String) async throws {
+        let res = try await lastFmClient.authenticate(apiKey: apiKey, apiSecret: apiSecret, username: username, password: password)
+        settings.lastFmApiKey = apiKey
+        settings.lastFmUsername = res.user
+        KeychainStore.save(key: "lastfm.apiSecret", value: apiSecret)
+        KeychainStore.save(key: "lastfm.sessionKey", value: res.sessionKey)
+        toast(Tr("Last.fm 已登录：\(res.user)", "Signed in to Last.fm: \(res.user)"))
+    }
+
+    func flushLastFmQueue(silent: Bool = false) async {
+        let res = await lastFmScrobbler.flush(config: currentLastFmConfig())
+        lastFmPendingCount = res.remaining
+        if !silent {
+            if let err = res.error {
+                toast(err)
+            } else {
+                toast(Tr("已补发 \(res.submitted) 条，剩余 \(res.remaining)", "Submitted \(res.submitted), \(res.remaining) pending"))
+            }
+        }
+    }
+
+    func refreshLastFmStats(period: String = "1month") async throws {
+        let cfg = currentLastFmConfig()
+        guard cfg.hasReadCredentials else { return }
+        lastFmStats = try await lastFmClient.fetchStats(apiKey: cfg.apiKey, username: cfg.username, period: period)
     }
 
     func setSleepMinutes(_ minutes: Int) {
@@ -640,6 +954,18 @@ final class PlayerStore: ObservableObject {
         queue.sleepStopAfterTrack = false
     }
 
+    var activePluginTheme: PluginSkinTheme? {
+        guard !settings.activePluginThemeId.isEmpty else { return nil }
+        return pluginManager.allThemes.first { $0.id == settings.activePluginThemeId }
+    }
+
+    func localStats(for range: LocalStatsRange) -> LocalStatsSnapshot {
+        guard let db else {
+            return LocalStatsSnapshot(range: range, periodPlays: 0, periodMs: 0, uniqueTracks: 0, uniqueArtists: 0, activeDays: 0, allTimePlays: 0, allTimeMs: 0, topArtists: [], topSongs: [], topAlbums: [], topGenres: [])
+        }
+        return LocalStats.build(db: db, range: range)
+    }
+
     func stats(for range: StatsRange) -> (plays: Int, listenedMs: Int64, topTracks: [PlayStat], topArtists: [PlayStat], topAlbums: [PlayStat]) {
         guard let db else { return (0, 0, [], [], []) }
         let since = range.sinceMs
@@ -652,6 +978,208 @@ final class PlayerStore: ObservableObject {
 
     func songCount(_ n: Int) -> String {
         Tr("\(n) 首歌曲", n == 1 ? "1 song" : "\(n) songs")
+    }
+
+    // MARK: - Phase 3: Online Covers, Loudness, Cast, Catalog, Updates
+
+    func loadArtwork(for track: Track) async -> UIImage? {
+        if let cached = ArtworkCache.shared.cached(for: track.uri) { return cached }
+        if SourceUri.isRemote(track.uri) {
+            if let img = await remoteCache.fetchCover(for: track, sources: settings.networkSources) {
+                ArtworkCache.shared.store(img, for: track.uri)
+                return img
+            }
+        } else if let local = await ArtworkCache.shared.load(for: track) {
+            return local
+        }
+        if settings.onlineCoversEnabled {
+            if let urlStr = await pluginManager.findCoverUrl(track: track),
+               let url = URL(string: urlStr),
+               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+               let (data, _) = try? await URLSession.shared.data(from: url),
+               let img = UIImage(data: data) {
+                ArtworkCache.shared.store(img, for: track.uri)
+                return img
+            }
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            let coverDir = caches.appendingPathComponent("online-covers", isDirectory: true)
+            if let data = await OnlineCovers.shared.find(track: track, cacheFolder: coverDir),
+               let img = UIImage(data: data) {
+                ArtworkCache.shared.store(img, for: track.uri)
+                return img
+            }
+        }
+        return nil
+    }
+
+    func measureLibraryLoudness() async {
+        guard let db, !isMeasuringLoudness else { return }
+        let localTracks = tracks.filter { !SourceUri.isRemote($0.uri) }
+        guard !localTracks.isEmpty else {
+            toast(Tr("没有可测量的本地歌曲", "No local tracks to measure"))
+            return
+        }
+        isMeasuringLoudness = true
+        defer {
+            isMeasuringLoudness = false
+            scanningText = nil
+        }
+
+        let byAlbum = Dictionary(grouping: localTracks) { $0.displayAlbum }
+        var doneCount = 0
+        var albumUpdates: [(ids: [Int64], gain: Double, peak: Double)] = []
+        var trackUpdates: [(id: Int64, gain: Double, peak: Double)] = []
+
+        for (_, group) in byAlbum {
+            var albumMeters: [LoudnessMeter] = []
+            var albumIds: [Int64] = []
+            var albumPeak = 0.0
+            for t in group {
+                doneCount += 1
+                scanningText = Tr("测量响度 \(doneCount)/\(localTracks.count)…", "Measuring loudness \(doneCount)/\(localTracks.count)…")
+                guard let url = URL(string: t.uri), url.isFileURL else { continue }
+                let meterOpt: LoudnessMeter? = await Task.detached(priority: .utility) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    guard let file = try? AVAudioFile(forReading: url) else { return nil }
+                    let sr = Int(file.processingFormat.sampleRate.rounded())
+                    let ch = Int(file.processingFormat.channelCount)
+                    guard sr > 0, ch > 0, ch <= 8 else { return nil }
+                    let useCh = min(2, ch)
+                    let meter = LoudnessMeter(rate: sr, channels: useCh)
+                    let startFrame = AVAudioFramePosition(Double(t.cueStartMs) / 1000.0 * Double(sr))
+                    let endFrame = t.cueEndMs.map { min(file.length, AVAudioFramePosition(Double($0) / 1000.0 * Double(sr))) } ?? file.length
+                    file.framePosition = min(file.length, max(0, startFrame))
+                    var framesLeft = max(0, endFrame - file.framePosition)
+                    let chunkFrames: AVAudioFrameCount = 8192
+                    guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunkFrames) else { return nil }
+                    var interleaved = [Float](repeating: 0, count: Int(chunkFrames) * useCh)
+                    while framesLeft > 0 {
+                        let toRead = AVAudioFrameCount(min(Int64(chunkFrames), framesLeft))
+                        do {
+                            try file.read(into: buf, frameCount: toRead)
+                        } catch { break }
+                        let got = Int(buf.frameLength)
+                        if got <= 0 { break }
+                        if let chData = buf.floatChannelData {
+                            for f in 0..<got {
+                                for c in 0..<useCh {
+                                    interleaved[f * useCh + c] = chData[min(c, ch - 1)][f]
+                                }
+                            }
+                            meter.add(interleaved, size: got * useCh)
+                        }
+                        framesLeft -= Int64(got)
+                    }
+                    return meter
+                }.value
+
+                if let m = meterOpt, let lufs = LoudnessMeter.integrated([m]) {
+                    let gain = LoudnessMeter.targetLufs - lufs
+                    trackUpdates.append((t.id, gain, m.peak))
+                    albumMeters.append(m)
+                    albumIds.append(t.id)
+                    albumPeak = max(albumPeak, m.peak)
+                }
+            }
+            if !albumMeters.isEmpty, let albLufs = LoudnessMeter.integrated(albumMeters) {
+                albumUpdates.append((albumIds, LoudnessMeter.targetLufs - albLufs, albumPeak))
+            }
+        }
+
+        for u in trackUpdates { try? db.setGain(id: u.id, gain: u.gain, peak: u.peak) }
+        for a in albumUpdates { try? db.setAlbumGain(ids: a.ids, gain: a.gain, peak: a.peak) }
+        reloadFromDb()
+        toast(Tr("已完成 \(trackUpdates.count) 首响度测量", "Measured loudness for \(trackUpdates.count) tracks"))
+    }
+
+    func discoverDlnaDevices() async {
+        isDiscoveringCast = true
+        defer { isDiscoveringCast = false }
+        let devices = await DlnaCaster.discover(timeoutMs: 2500)
+        castDevices = devices
+        if devices.isEmpty {
+            toast(Tr("局域网未发现 DLNA 设备", "No DLNA devices found on LAN"))
+        }
+    }
+
+    func castCurrentToDlna(_ device: CastDevice) async {
+        guard let track = currentTrack else {
+            toast(Tr("请先选择一首歌曲", "Select a track first"))
+            return
+        }
+        do {
+            let fileUrl: URL
+            if SourceUri.isRemote(track.uri) {
+                fileUrl = try await remoteCache.resolveLocalFile(for: track, sources: settings.networkSources)
+            } else if let u = URL(string: track.uri), u.isFileURL {
+                fileUrl = u
+            } else {
+                return
+            }
+            let urlStr = try await castServer.setTrack(fileUrl: fileUrl)
+            try await DlnaCaster.castTrack(device: device, mediaUrl: urlStr, track: track)
+            activeCastDevice = device
+            audio.pause()
+            toast(Tr("已投送到 \(device.name)", "Casting to \(device.name)"))
+        } catch {
+            ErrorLog.shared.record("DLNA", error.localizedDescription)
+            toast(Tr("投送失败：\(error.localizedDescription)", "Cast failed: \(error.localizedDescription)"))
+        }
+    }
+
+    func dlnaPause() async {
+        guard let dev = activeCastDevice else { return }
+        try? await DlnaCaster.pause(device: dev)
+    }
+
+    func dlnaResume() async {
+        guard let dev = activeCastDevice else { return }
+        try? await DlnaCaster.resume(device: dev)
+    }
+
+    func dlnaStop() async {
+        guard let dev = activeCastDevice else { return }
+        try? await DlnaCaster.stop(device: dev)
+        activeCastDevice = nil
+        castServer.stop()
+    }
+
+    func fetchPluginCatalog() async {
+        do {
+            catalogEntries = try await PluginCatalog.fetch()
+        } catch {
+            toast(error.localizedDescription)
+        }
+    }
+
+    func installCatalogPlugin(_ entry: PluginCatalogEntry) async {
+        do {
+            let zipData = try await PluginCatalog.downloadZip(urlString: entry.downloadUrl)
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("op-cat-\(entry.id).zip")
+            try zipData.write(to: tmp, options: .atomic)
+            pluginManager.beginInstall(zipUrl: tmp)
+            try? FileManager.default.removeItem(at: tmp)
+        } catch {
+            toast(error.localizedDescription)
+        }
+    }
+
+    func checkForUpdates() async {
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9"
+        updateStatusMessage = Tr("正在检查更新…", "Checking for updates…")
+        do {
+            let rel = try await Updates.find(ending: "-ios-arm64-unsigned.ipa")
+            if Updates.isNewer(rel.version, than: current) {
+                latestRelease = rel
+                updateStatusMessage = Tr("发现新版本 \(rel.version)（当前 \(current)）", "New version \(rel.version) available (current \(current))")
+            } else {
+                latestRelease = nil
+                updateStatusMessage = Tr("已是最新版本 (\(current))", "Up to date (\(current))")
+            }
+        } catch {
+            updateStatusMessage = error.localizedDescription
+        }
     }
 
     func toast(_ message: String) {

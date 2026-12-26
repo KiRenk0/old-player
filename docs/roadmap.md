@@ -97,13 +97,14 @@
 - [ ] Last.fm 用真实账号登录、记录并拉取统计一次
 - [ ] 在真实硬件上验证 ASIO、USB 比特完美、DoP，以及手机上的蓝牙、锁屏和耗电
 
-## iOS 客户端（阶段一核心版）
+## iOS 客户端（v1.9 全功能对齐）
 
-- [x] 新增原生 Swift/SwiftUI iOS 工程（`ios/`，iOS 17.0+，兼容 iOS 27.4 / iPhone 12 `arm64e`）：`OldPlayerCore` SwiftPM 内核包（SQLite v3、CUE/编码/歌词/DSP/响度/FFT/队列，附带对齐 `shared/testdata/core.json` 的测试）、`AVAudioEngine` 播放（10 段 EQ/变速/无缝/后台锁屏）、4 套纯代码怀旧皮肤（含 Cover Flow 3D 双面翻转）、Metal 可视化（高清/低清与暂停冻结）、中英双语设置与本地统计
-- [x] 新增 GitHub Actions macOS 云端构建工作流（`.github/workflows/ios.yml`），产出无签名 `.ipa` 供 Windows 侧载
-- [x] GitHub Actions macOS 云端 `swift test`（9/9 通过）与 `xcodebuild` 无签名 `.ipa` 编译验证通过（含 `default.metallib`、`viz-presets.json`、`eq-presets.json`）
-- [ ] 使用 Apple ID 自签安装到已连接的 iPhone 12（iOS 27.4）并完成真机实测
-- [ ] 后续阶段：WebDAV/Subsonic/SMB、Last.fm、WebDAV 跨设备同步、JavaScriptCore 插件、智能播放列表、备份恢复与听歌年报
+- [x] 新增原生 Swift/SwiftUI iOS 工程（`ios/`，iOS 17.0+，兼容 iOS 27.4 / iPhone 12 `arm64e`）：`OldPlayerCore` SwiftPM 内核包（SQLite v3、CUE/编码/歌词/DSP/响度/FFT/队列，附带对齐 `shared/testdata/core.json` 的测试）、`AVAudioEngine` 播放（10 段 EQ/变速/无缝/后台锁屏）、纯代码怀旧皮肤（含 Cover Flow 3D 双面翻转）、Metal 可视化（高清/低清与暂停冻结）、中英双语设置与本地统计
+- [x] GitHub Actions macOS 云端构建工作流（`.github/workflows/ios.yml`），产出无签名 `.ipa` 供 Windows 侧载
+- [x] `v1.8` 已通过 Sideloadly 侧载到 iPhone 12（iOS 27.4 / `24D5036h`）并完成自动真机检查：0 份崩溃日志、`library.db` v3 WAL 就绪、推送 9 个音频样本与 LRC/CUE、DVT 冷启动并截图验证
+- [x] 阶段二功能对齐：智能播放列表、备份/恢复（`oldplayer-backup` v1）、M3U 导入导出、重复歌曲查找、听歌年报（含图片分享）、AutoEq 参数均衡器、WebDAV/Subsonic 网络曲库（Keychain + 1024 MB LRU 缓存）、WebDAV 跨设备同步、Last.fm（默认关闭 + 离线队列）、JavaScriptCore 插件系统（`api: 1`）与本地错误日志
+- [x] 阶段三 / v1.9 全功能对齐：全部 8 套纯代码皮肤（`iphone`/`ipod`/`wmp9`/`wmp10`/`wmp11`/`wmp12`/`winamp`/`zune` + 插件主题配色）、双卡座 Crossfade 交叉淡入淡出与 ReplayGain 前级增益、EBU R128 曲库响度扫描、在线封面（MusicBrainz + Cover Art Archive，默认关闭）、AirPlay 2 与 DLNA/UPnP 局域网投送、官方插件目录浏览安装、GitHub 更新检查、增强多时间范围本地统计、多选批量操作栏、A–Z 索引条与歌曲技术信息页
+- [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
 
 ## 不打算做
 

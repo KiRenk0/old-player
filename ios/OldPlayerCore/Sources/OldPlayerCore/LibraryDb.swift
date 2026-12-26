@@ -438,6 +438,24 @@ public final class LibraryDb {
         if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
     }
 
+    public func setAlbumGain(ids: [Int64], gain: Double, peak: Double) throws {
+        guard !ids.isEmpty else { return }
+        try inTransaction {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE tracks SET album_gain=?, album_peak=? WHERE id=?;", -1, &stmt, nil) == SQLITE_OK else {
+                throw DbError.prepareFailed(errorMessage())
+            }
+            defer { sqlite3_finalize(stmt) }
+            for id in ids {
+                sqlite3_reset(stmt)
+                sqlite3_bind_double(stmt, 1, gain)
+                sqlite3_bind_double(stmt, 2, peak)
+                sqlite3_bind_int64(stmt, 3, id)
+                if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+            }
+        }
+    }
+
     // MARK: - History & Stats
 
     public func recordPlay(id: Int64, listenedMs: Int64) throws {
@@ -633,5 +651,201 @@ public final class LibraryDb {
                 nextPos += 1
             }
         }
+    }
+
+    // MARK: - Smart Playlists
+
+    public func allSmartPlaylists() throws -> [SmartPlaylist] {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT id, name, rules_json, created_at FROM smart_playlists ORDER BY name COLLATE NOCASE ASC;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        var out: [SmartPlaylist] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append(SmartPlaylist(
+                id: sqlite3_column_int64(stmt, 0),
+                name: colText(stmt, 1),
+                rulesJson: colText(stmt, 2),
+                createdAt: sqlite3_column_int64(stmt, 3)
+            ))
+        }
+        return out
+    }
+
+    @discardableResult
+    public func createSmartPlaylist(name: String, rulesJson: String, createdAt: Int64? = nil) throws -> Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "INSERT INTO smart_playlists(name, rules_json, created_at) VALUES (?, ?, ?);", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, name)
+        bindText(stmt, 2, rulesJson)
+        sqlite3_bind_int64(stmt, 3, createdAt ?? nowMs())
+        if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+        return sqlite3_last_insert_rowid(db)
+    }
+
+    public func updateSmartPlaylist(id: Int64, name: String, rulesJson: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "UPDATE smart_playlists SET name=?, rules_json=? WHERE id=?;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, name)
+        bindText(stmt, 2, rulesJson)
+        sqlite3_bind_int64(stmt, 3, id)
+        if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+    }
+
+    public func deleteSmartPlaylist(id: Int64) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "DELETE FROM smart_playlists WHERE id=?;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, id)
+        if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+    }
+
+    // MARK: - History & Metadata Restore (Backup / Sync / Year Report)
+
+    public func allHistory() throws -> [HistoryRow] {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT track_id, played_at, listened_ms FROM history ORDER BY played_at ASC;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        var out: [HistoryRow] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append(HistoryRow(
+                trackId: sqlite3_column_int64(stmt, 0),
+                playedAt: sqlite3_column_int64(stmt, 1),
+                listenedMs: sqlite3_column_int64(stmt, 2)
+            ))
+        }
+        return out
+    }
+
+    public func historyBetween(fromMs: Int64, toMs: Int64) throws -> [HistoryRow] {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT track_id, played_at, listened_ms FROM history WHERE played_at >= ? AND played_at < ? ORDER BY played_at ASC;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, fromMs)
+        sqlite3_bind_int64(stmt, 2, toMs)
+        var out: [HistoryRow] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            out.append(HistoryRow(
+                trackId: sqlite3_column_int64(stmt, 0),
+                playedAt: sqlite3_column_int64(stmt, 1),
+                listenedMs: sqlite3_column_int64(stmt, 2)
+            ))
+        }
+        return out
+    }
+
+    public func availableYears() throws -> [Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT played_at FROM history ORDER BY played_at DESC;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        let cal = Calendar.current
+        var years = Set<Int>()
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let ms = sqlite3_column_int64(stmt, 0)
+            let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+            years.insert(cal.component(.year, from: date))
+        }
+        return years.sorted(by: >)
+    }
+
+    @discardableResult
+    public func importHistory(_ rows: [HistoryRow]) throws -> Int {
+        guard !rows.isEmpty else { return 0 }
+        return try inTransaction {
+            var existsStmt: OpaquePointer?
+            var dupStmt: OpaquePointer?
+            var insStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT 1 FROM tracks WHERE id=? LIMIT 1;", -1, &existsStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "SELECT 1 FROM history WHERE track_id=? AND played_at=? LIMIT 1;", -1, &dupStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "INSERT INTO history(track_id, played_at, listened_ms) VALUES (?, ?, ?);", -1, &insStmt, nil) == SQLITE_OK else {
+                sqlite3_finalize(existsStmt)
+                sqlite3_finalize(dupStmt)
+                sqlite3_finalize(insStmt)
+                throw DbError.prepareFailed(errorMessage())
+            }
+            defer {
+                sqlite3_finalize(existsStmt)
+                sqlite3_finalize(dupStmt)
+                sqlite3_finalize(insStmt)
+            }
+            var added = 0
+            for h in rows {
+                sqlite3_reset(existsStmt)
+                sqlite3_bind_int64(existsStmt, 1, h.trackId)
+                guard sqlite3_step(existsStmt) == SQLITE_ROW else { continue }
+
+                sqlite3_reset(dupStmt)
+                sqlite3_bind_int64(dupStmt, 1, h.trackId)
+                sqlite3_bind_int64(dupStmt, 2, h.playedAt)
+                if sqlite3_step(dupStmt) == SQLITE_ROW { continue }
+
+                sqlite3_reset(insStmt)
+                sqlite3_bind_int64(insStmt, 1, h.trackId)
+                sqlite3_bind_int64(insStmt, 2, h.playedAt)
+                sqlite3_bind_int64(insStmt, 3, h.listenedMs)
+                if sqlite3_step(insStmt) == SQLITE_DONE { added += 1 }
+            }
+            return added
+        }
+    }
+
+    public func restoreTrackMeta(id: Int64, rating: Int?, playCount: Int?, lastPlayedAt: Int64?, lyricOffsetMs: Int?) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        let sql = """
+        UPDATE tracks SET
+            rating = CASE WHEN ? > 0 THEN ? ELSE rating END,
+            play_count = MAX(play_count, ?),
+            last_played_at = CASE WHEN ? IS NULL THEN last_played_at WHEN last_played_at IS NULL THEN ? ELSE MAX(last_played_at, ?) END,
+            lyric_offset_ms = CASE WHEN ? <> 0 THEN ? ELSE lyric_offset_ms END
+        WHERE id = ?;
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw DbError.prepareFailed(errorMessage())
+        }
+        defer { sqlite3_finalize(stmt) }
+        let r = Int32(min(5, max(0, rating ?? 0)))
+        let pc = Int32(max(0, playCount ?? 0))
+        let lo = Int32(lyricOffsetMs ?? 0)
+        sqlite3_bind_int(stmt, 1, r)
+        sqlite3_bind_int(stmt, 2, r)
+        sqlite3_bind_int(stmt, 3, pc)
+        bindOptionalInt64(stmt, 4, lastPlayedAt)
+        bindOptionalInt64(stmt, 5, lastPlayedAt)
+        bindOptionalInt64(stmt, 6, lastPlayedAt)
+        sqlite3_bind_int(stmt, 7, lo)
+        sqlite3_bind_int(stmt, 8, lo)
+        sqlite3_bind_int64(stmt, 9, id)
+        if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
     }
 }

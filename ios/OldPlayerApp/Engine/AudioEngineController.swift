@@ -12,11 +12,23 @@ final class AudioEngineController {
     let audioTap = AudioTap(capacity: AudioAnalyzer.snapshotSize)
 
     private let engine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
+    private let playerA = AVAudioPlayerNode()
+    private let playerB = AVAudioPlayerNode()
+    private let deckMixer = AVAudioMixerNode()
     private let timePitch = AVAudioUnitTimePitch()
     private let eqNode = AVAudioUnitEQ(numberOfBands: Equalizer.bands)
+    private let parametricEqNode = AVAudioUnitEQ(numberOfBands: 16)
+    private var activeDeckIsA = true
+    private var playerNode: AVAudioPlayerNode { activeDeckIsA ? playerA : playerB }
+    private var standbyNode: AVAudioPlayerNode { activeDeckIsA ? playerB : playerA }
+    private var crossfadeTimer: Timer?
+    private var isCrossfading = false
+    private var crossfadeSeconds: Double = 0.0
+    private var replayGainPreampDb: Double = 0.0
+    private var currentReplayGainMode: ReplayGainMode = .off
 
     private var currentFile: AVAudioFile?
+    private var currentResolvedUrl: URL?
     private var currentTrack: Track?
     private var nextTrackProvider: (() -> Track?)?
     private var activeSegmentStartFrame: AVAudioFramePosition = 0
@@ -71,9 +83,12 @@ final class AudioEngineController {
         guard !isEngineConfigured else { return }
         isEngineConfigured = true
 
-        engine.attach(playerNode)
+        engine.attach(playerA)
+        engine.attach(playerB)
+        engine.attach(deckMixer)
         engine.attach(timePitch)
         engine.attach(eqNode)
+        engine.attach(parametricEqNode)
 
         for i in 0..<Equalizer.bands {
             let band = eqNode.bands[i]
@@ -83,10 +98,16 @@ final class AudioEngineController {
             band.gain = 0.0
             band.bypass = true
         }
+        for i in 0..<parametricEqNode.bands.count {
+            parametricEqNode.bands[i].bypass = true
+        }
 
-        engine.connect(playerNode, to: timePitch, format: nil)
+        engine.connect(playerA, to: deckMixer, format: nil)
+        engine.connect(playerB, to: deckMixer, format: nil)
+        engine.connect(deckMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: eqNode, format: nil)
-        engine.connect(eqNode, to: engine.mainMixerNode, format: nil)
+        engine.connect(eqNode, to: parametricEqNode, format: nil)
+        engine.connect(parametricEqNode, to: engine.mainMixerNode, format: nil)
 
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self, let channelData = buffer.floatChannelData else { return }
@@ -114,6 +135,29 @@ final class AudioEngineController {
         }
     }
 
+    func applyParametricEq(enabled: Bool, profile: ParametricProfile) {
+        parametricEqNode.globalGain = enabled ? Float(profile.preampDb) : 0.0
+        let activeBands = enabled ? profile.bands.filter { $0.enabled && $0.frequency > 0 && $0.q > 0 && abs($0.gainDb) >= 0.01 } : []
+        for i in 0..<parametricEqNode.bands.count {
+            let node = parametricEqNode.bands[i]
+            if i < activeBands.count {
+                let b = activeBands[i]
+                switch b.kind {
+                case .lowShelf: node.filterType = .lowShelf
+                case .highShelf: node.filterType = .highShelf
+                case .peaking: node.filterType = .parametric
+                }
+                node.frequency = Float(min(20000, max(20, b.frequency)))
+                node.gain = Float(min(24, max(-24, b.gainDb)))
+                // Approximate bandwidth in octaves from Q
+                node.bandwidth = Float(max(0.05, min(5.0, 1.442695 / max(0.1, b.q))))
+                node.bypass = false
+            } else {
+                node.bypass = true
+            }
+        }
+    }
+
     func applySpeed(_ speed: Double) {
         let clamped = Float(min(2.0, max(0.5, speed)))
         timePitch.rate = clamped
@@ -125,25 +169,46 @@ final class AudioEngineController {
         engine.mainMixerNode.outputVolume = min(1.0, max(0.0, volume))
     }
 
-    func play(track: Track, startMs: Int64 = 0, replayGainMode: ReplayGainMode = .off) -> Bool {
+    func applyCrossfade(seconds: Double) {
+        crossfadeSeconds = min(8.0, max(0.0, seconds))
+    }
+
+    func applyReplayGainPreamp(db: Double) {
+        replayGainPreampDb = min(6.0, max(-6.0, db))
+    }
+
+    func play(track: Track, resolvedFileUrl: URL? = nil, startMs: Int64 = 0, replayGainMode: ReplayGainMode = .off) -> Bool {
         releaseScope()
-        guard let url = URL(string: track.uri), url.isFileURL else { return false }
-        if url.startAccessingSecurityScopedResource() {
-            activeScopedUrl = url
+        let fileUrl: URL
+        if let resolvedFileUrl {
+            fileUrl = resolvedFileUrl
+        } else if let url = URL(string: track.uri), url.isFileURL {
+            fileUrl = url
+            if url.startAccessingSecurityScopedResource() {
+                activeScopedUrl = url
+            }
+        } else {
+            return false
         }
 
-        guard let file = try? AVAudioFile(forReading: url) else {
+        guard let file = try? AVAudioFile(forReading: fileUrl) else {
+            ErrorLog.shared.record("Audio", "Failed to open \(fileUrl.lastPathComponent)")
             return false
         }
 
         configureAudioSession()
         ensureEngineRunning()
 
-        playerNode.stop()
+        cancelCrossfade()
+        playerA.stop()
+        playerB.stop()
+        activeDeckIsA = true
+        currentReplayGainMode = replayGainMode
         scheduledNextTrack = nil
         scheduledNextFile = nil
         isGaplessQueued = false
         currentFile = file
+        currentResolvedUrl = resolvedFileUrl
         currentTrack = track
         sampleRate = file.processingFormat.sampleRate > 0 ? file.processingFormat.sampleRate : 44100.0
 
@@ -175,7 +240,8 @@ final class AudioEngineController {
 
         // Apply ReplayGain directly to playerNode volume (clamped gently to avoid clipping).
         let rg = ReplayGain(trackDb: track.trackGain, trackPeak: track.trackPeak, albumDb: track.albumGain, albumPeak: track.albumPeak)
-        playerNode.volume = min(1.5, rg.linear(mode: replayGainMode))
+        playerNode.volume = min(1.5, rg.linear(mode: replayGainMode, preampDb: replayGainPreampDb))
+        standbyNode.volume = 0.0
 
         guard frameCount > 0 else { return false }
         let token = track.uri + "#\(track.cueStartMs)"
@@ -221,7 +287,8 @@ final class AudioEngineController {
     func pause() {
         guard state == .playing else { return }
         updatePositionFromNode()
-        playerNode.pause()
+        playerA.pause()
+        playerB.pause()
         state = .paused
         stopTimer()
         onStateChange?(.paused)
@@ -233,6 +300,7 @@ final class AudioEngineController {
         configureAudioSession()
         ensureEngineRunning()
         playerNode.play()
+        if isCrossfading { standbyNode.play() }
         lastTickDate = Date()
         state = .playing
         startTimer()
@@ -241,7 +309,9 @@ final class AudioEngineController {
     }
 
     func stop() {
-        playerNode.stop()
+        cancelCrossfade()
+        playerA.stop()
+        playerB.stop()
         stopTimer()
         audioTap.reset()
         scheduledNextTrack = nil
@@ -256,7 +326,7 @@ final class AudioEngineController {
     func seek(toMs: Int64, replayGainMode: ReplayGainMode) {
         guard let track = currentTrack else { return }
         let wasPlaying = (state == .playing)
-        _ = play(track: track, startMs: toMs, replayGainMode: replayGainMode)
+        _ = play(track: track, resolvedFileUrl: currentResolvedUrl, startMs: toMs, replayGainMode: replayGainMode)
         if !wasPlaying {
             pause()
         }
@@ -293,13 +363,78 @@ final class AudioEngineController {
             }
         }
 
-        // Pre-schedule next track within 5s of track end for gapless playback.
-        if !isGaplessQueued, durationMs - positionMs < 5000, durationMs > 5000 {
-            tryScheduleGaplessNext()
+        // Crossfade or gapless pre-scheduling near track end.
+        let triggerWindowMs = crossfadeSeconds > 0.1 ? Int64(crossfadeSeconds * 1000.0) : 5000
+        if !isGaplessQueued && !isCrossfading, durationMs - positionMs <= triggerWindowMs, durationMs > triggerWindowMs + 1000 {
+            if crossfadeSeconds > 0.1 {
+                tryStartCrossfadeNext()
+            } else {
+                tryScheduleGaplessNext()
+            }
         }
 
         if let t = currentTrack {
             updateNowPlayingTimeOnly(track: t)
+        }
+    }
+
+    private func cancelCrossfade() {
+        crossfadeTimer?.invalidate()
+        crossfadeTimer = nil
+        isCrossfading = false
+    }
+
+    private func tryStartCrossfadeNext() {
+        guard let next = onNextTrackQuery?(),
+              let url = URL(string: next.uri), url.isFileURL,
+              let nextFile = try? AVAudioFile(forReading: url) else {
+            return
+        }
+        let nextSr = nextFile.processingFormat.sampleRate > 0 ? nextFile.processingFormat.sampleRate : 44100.0
+        let startFrame = AVAudioFramePosition(Double(next.cueStartMs) / 1000.0 * nextSr)
+        let endFrame = next.cueEndMs.map { min(nextFile.length, AVAudioFramePosition(Double($0) / 1000.0 * nextSr)) } ?? nextFile.length
+        let count = AVAudioFrameCount(max(0, endFrame - startFrame))
+        guard count > 0 else { return }
+
+        let fadingOut = playerNode
+        let fadingIn = standbyNode
+        let outStartVol = fadingOut.volume
+        let rgIn = ReplayGain(trackDb: next.trackGain, trackPeak: next.trackPeak, albumDb: next.albumGain, albumPeak: next.albumPeak)
+        let inTargetVol = min(1.5, rgIn.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb))
+
+        fadingIn.stop()
+        fadingIn.volume = 0.0
+        fadingIn.scheduleSegment(nextFile, startingFrame: startFrame, frameCount: count, at: nil, completionHandler: nil)
+        fadingIn.play()
+
+        isCrossfading = true
+        let totalDur = max(0.25, crossfadeSeconds)
+        let startTime = Date()
+        crossfadeTimer?.invalidate()
+        crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let k = Float(min(1.0, max(0.0, Date().timeIntervalSince(startTime) / totalDur)))
+                fadingOut.volume = outStartVol * (1.0 - k)
+                fadingIn.volume = inTargetVol * k
+                if k >= 1.0 {
+                    self.cancelCrossfade()
+                    fadingOut.stop()
+                    self.activeDeckIsA.toggle()
+                    self.currentTrack = next
+                    self.currentFile = nextFile
+                    self.currentResolvedUrl = url
+                    self.sampleRate = nextSr
+                    self.baseFrameOffset = 0
+                    self.positionMs = 0
+                    self.durationMs = max(1, next.durationMs > 0 ? next.durationMs : Int64(Double(count) / nextSr * 1000.0))
+                    self.scrobbleAccumulatedMs = 0
+                    self.scrobbleFiredForCurrent = false
+                    self.lastTickDate = Date()
+                    self.onGaplessTransition?(next)
+                    self.updateNowPlaying(track: next)
+                }
+            }
         }
     }
 

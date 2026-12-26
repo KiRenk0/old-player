@@ -1,3 +1,4 @@
+import AVKit
 import OldPlayerCore
 import SwiftUI
 
@@ -30,6 +31,7 @@ func vGrad(_ top: UInt32, _ bottom: UInt32) -> LinearGradient {
 // MARK: - Artwork Views
 
 struct TrackArtworkView: View {
+    @EnvironmentObject private var store: PlayerStore
     let track: Track?
     var cornerRadius: CGFloat = 0
     @State private var image: UIImage?
@@ -58,7 +60,7 @@ struct TrackArtworkView: View {
                 image = cached
                 return
             }
-            image = await ArtworkCache.shared.load(for: track)
+            image = await store.loadArtwork(for: track)
         }
     }
 }
@@ -422,6 +424,11 @@ struct TrackContextMenuContent: View {
                 }
             }
         }
+        Button {
+            store.infoTrack = track
+        } label: {
+            Label(Tr("歌曲信息", "Track Info"), systemImage: "info.circle")
+        }
         if !store.playlists.isEmpty {
             Menu(Tr("添加到播放列表", "Add to Playlist")) {
                 ForEach(store.playlists) { pl in
@@ -431,5 +438,276 @@ struct TrackContextMenuContent: View {
                 }
             }
         }
+        let pluginCmds = store.pluginManager.allCommands
+        if !pluginCmds.isEmpty {
+            Divider()
+            ForEach(Array(pluginCmds.enumerated()), id: \.offset) { _, entry in
+                Button {
+                    store.pluginManager.runCommand(pluginId: entry.pluginId, index: entry.command.index, tracks: [track])
+                } label: {
+                    Label(entry.command.displayName, systemImage: "puzzlepiece")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - AirPlay Route Picker
+
+struct AirPlayRoutePicker: UIViewRepresentable {
+    var tintColor: UIColor = .white
+    var activeTintColor: UIColor = .systemBlue
+
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = tintColor
+        view.activeTintColor = activeTintColor
+        view.prioritizesVideoDevices = false
+        return view
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        uiView.tintColor = tintColor
+        uiView.activeTintColor = activeTintColor
+    }
+}
+
+// MARK: - Track Technical Info Sheet
+
+struct TrackInfoSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let track: Track
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        guard bytes > 0 else { return "—" }
+        let mb = Double(bytes) / (1024.0 * 1024.0)
+        if mb >= 1.0 { return String(format: "%.2f MB", mb) }
+        return String(format: "%.0f KB", Double(bytes) / 1024.0)
+    }
+
+    private func formatDb(_ val: Double?) -> String {
+        guard let val else { return "—" }
+        return String(format: "%+.2f dB", val)
+    }
+
+    private func formatPeak(_ val: Double?) -> String {
+        guard let val else { return "—" }
+        return String(format: "%.4f", val)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(Tr("基本信息", "Metadata")) {
+                    infoRow(Tr("标题", "Title"), track.displayTitle)
+                    infoRow(Tr("艺术家", "Artist"), track.displayArtist)
+                    infoRow(Tr("专辑", "Album"), track.displayAlbum)
+                    if !track.albumArtist.isEmpty {
+                        infoRow(Tr("专辑艺术家", "Album Artist"), track.albumArtist)
+                    }
+                    if !track.genre.isEmpty {
+                        infoRow(Tr("流派", "Genre"), track.genre)
+                    }
+                    if !track.composer.isEmpty {
+                        infoRow(Tr("作曲", "Composer"), track.composer)
+                    }
+                    if track.year > 0 {
+                        infoRow(Tr("年份", "Year"), "\(track.year)")
+                    }
+                    if track.trackNo > 0 {
+                        infoRow(Tr("音轨 / 碟号", "Track / Disc"), "\(track.trackNo) / \(max(1, track.discNo))")
+                    }
+                }
+
+                Section(Tr("音频参数", "Audio Details")) {
+                    infoRow(Tr("编码格式", "Codec"), track.codec.isEmpty ? "—" : track.codec.uppercased())
+                    infoRow(Tr("采样率", "Sample Rate"), track.sampleRate > 0 ? "\(track.sampleRate) Hz" : "—")
+                    infoRow(Tr("位深", "Bit Depth"), track.bitDepth > 0 ? "\(track.bitDepth)-bit" : "—")
+                    infoRow(Tr("声道", "Channels"), track.channels > 0 ? "\(track.channels)" : "—")
+                    infoRow(Tr("码率", "Bit Rate"), track.bitRate > 0 ? "\(track.bitRate) kbps" : "—")
+                    infoRow(Tr("时长", "Duration"), track.durationText)
+                    infoRow(Tr("文件大小", "File Size"), formatBytes(track.size))
+                }
+
+                Section(Tr("响度均衡 (ReplayGain)", "ReplayGain")) {
+                    infoRow(Tr("单曲增益 / 峰值", "Track Gain / Peak"), "\(formatDb(track.trackGain)) / \(formatPeak(track.trackPeak))")
+                    infoRow(Tr("专辑增益 / 峰值", "Album Gain / Peak"), "\(formatDb(track.albumGain)) / \(formatPeak(track.albumPeak))")
+                }
+
+                Section(Tr("播放与文件", "Playback & Source")) {
+                    infoRow(Tr("播放次数", "Play Count"), "\(track.playCount)")
+                    infoRow(Tr("星级评分", "Rating"), track.rating > 0 ? String(repeating: "★", count: track.rating) : "—")
+                    infoRow(Tr("歌词偏移", "Lyric Offset"), "\(track.lyricOffsetMs) ms")
+                    if track.isCue {
+                        let endText = track.cueEndMs.map { Track.formatTime(ms: $0) } ?? Tr("文件结尾", "EOF")
+                        infoRow(Tr("CUE 分轨区间", "CUE Range"), "\(Track.formatTime(ms: track.cueStartMs)) → \(endText)")
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Tr("路径 / URI", "URI"))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(track.uri)
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .navigationTitle(Tr("歌曲信息", "Track Info"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(Tr("完成", "Done")) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .foregroundColor(.secondary)
+            Spacer()
+            Text(value)
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+    }
+}
+
+// MARK: - A-Z Index Strip
+
+struct IndexStrip: View {
+    static let letters: [String] = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init) + ["#"]
+    var available: Set<String> = Set(letters)
+    var color: Color = Color(hex: 0x5A6B82)
+    var onSelect: (String) -> Void
+
+    @State private var lastLetter: String?
+
+    var body: some View {
+        GeometryReader { geo in
+            let count = Self.letters.count
+            let step = max(1, geo.size.height / CGFloat(count))
+            VStack(spacing: 0) {
+                ForEach(Self.letters, id: \.self) { ch in
+                    Text(ch)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(available.contains(ch) ? color : color.opacity(0.32))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let idx = min(count - 1, max(0, Int(value.location.y / step)))
+                        let letter = Self.letters[idx]
+                        if letter != lastLetter {
+                            lastLetter = letter
+                            if available.contains(letter) {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                onSelect(letter)
+                            }
+                        }
+                    }
+                    .onEnded { _ in
+                        lastLetter = nil
+                    }
+            )
+        }
+        .frame(width: 18)
+        .padding(.vertical, 4)
+    }
+}
+
+func indexBucket(for text: String) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let first = trimmed.first else { return "#" }
+    let upper = String(first).uppercased()
+    if upper.count == 1, let ascii = upper.unicodeScalars.first, ascii.value >= 65 && ascii.value <= 90 {
+        return upper
+    }
+    return "#"
+}
+
+// MARK: - Batch Selection Action Bar
+
+struct BatchSelectionBar: View {
+    @EnvironmentObject private var store: PlayerStore
+    let selectedTracks: [Track]
+    let allTracks: [Track]
+    var onSelectAll: () -> Void
+    var onCancel: () -> Void
+    var accentColor: Color = Color(hex: 0x058CF5)
+    var backgroundColor: Color = Color(hex: 0x1A222E).opacity(0.96)
+    var textColor: Color = .white
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(Tr("已选 \(selectedTracks.count)", "\(selectedTracks.count) selected"))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(textColor)
+                .lineLimit(1)
+
+            Button(Tr("全选", "All")) { onSelectAll() }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(accentColor)
+
+            Spacer(minLength: 4)
+
+            Button {
+                guard !selectedTracks.isEmpty else { return }
+                store.appendToQueue(selectedTracks)
+                store.toast(Tr("已加入队列 \(selectedTracks.count) 首", "Queued \(selectedTracks.count) track(s)"))
+                onCancel()
+            } label: {
+                Image(systemName: "text.append")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundColor(selectedTracks.isEmpty ? textColor.opacity(0.35) : accentColor)
+            .disabled(selectedTracks.isEmpty)
+
+            if !store.playlists.isEmpty {
+                Menu {
+                    ForEach(store.playlists) { pl in
+                        Button(pl.name) {
+                            for t in selectedTracks {
+                                store.addTrack(t, to: pl)
+                            }
+                            onCancel()
+                        }
+                    }
+                } label: {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundColor(selectedTracks.isEmpty ? textColor.opacity(0.35) : accentColor)
+                .disabled(selectedTracks.isEmpty)
+            }
+
+            Menu {
+                ForEach(0...5, id: \.self) { r in
+                    Button(r == 0 ? Tr("清除评分", "Clear rating") : String(repeating: "★", count: r)) {
+                        for t in selectedTracks {
+                            store.setRating(track: t, rating: r)
+                        }
+                        onCancel()
+                    }
+                }
+            } label: {
+                Image(systemName: "star")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundColor(selectedTracks.isEmpty ? textColor.opacity(0.35) : accentColor)
+            .disabled(selectedTracks.isEmpty)
+
+            Button(Tr("取消", "Done")) { onCancel() }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(textColor.opacity(0.85))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(backgroundColor)
+        .overlay(Rectangle().frame(height: 1).foregroundColor(textColor.opacity(0.14)), alignment: .bottom)
     }
 }

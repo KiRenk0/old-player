@@ -227,8 +227,12 @@ public enum PlaybackState: String, Sendable {
 public enum SkinId: String, CaseIterable, Identifiable, Codable, Sendable {
     case iphone
     case ipod
-    case wmp11
     case wmp9
+    case wmp10
+    case wmp11
+    case wmp12
+    case winamp
+    case zune
 
     public var id: String { rawValue }
 
@@ -236,8 +240,12 @@ public enum SkinId: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .iphone: return Tr("iPhone 经典", "iPhone Classic")
         case .ipod: return Tr("iPod Classic", "iPod Classic")
-        case .wmp11: return "Windows Media Player 11"
         case .wmp9: return "Windows Media Player 9"
+        case .wmp10: return "Windows Media Player 10"
+        case .wmp11: return "Windows Media Player 11"
+        case .wmp12: return "Windows Media Player 12"
+        case .winamp: return "Winamp Classic"
+        case .zune: return "Zune"
         }
     }
 }

@@ -347,7 +347,7 @@ public struct VizBook: Sendable {
         )
     }
 
-    private static func parsePreset(_ p: [String: Any]) -> VizPreset {
+    public static func parsePreset(_ p: [String: Any]) -> VizPreset {
         let palHex = (p["palette"] as? [String]) ?? ["#ffffff", "#ffffff", "#ffffff", "#ffffff"]
         let palette = (0..<4).map { color($0 < palHex.count ? palHex[$0] : "#ffffff") }
         let lines = ((p["lines"] as? [[String: Any]]) ?? []).map(parseLine)

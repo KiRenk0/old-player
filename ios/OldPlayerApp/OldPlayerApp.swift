@@ -30,22 +30,62 @@ struct OldPlayerApp: App {
                 SettingsSheet()
                     .environmentObject(store)
             }
-            .fileImporter(
-                isPresented: $store.showFolderImporter,
-                allowedContentTypes: [.folder],
-                allowsMultipleSelection: true
-            ) { result in
-                if case .success(let urls) = result {
-                    store.handleImportedUrls(urls)
-                }
+            .sheet(item: $store.infoTrack) { track in
+                TrackInfoSheet(track: track)
+                    .environmentObject(store)
             }
-            .fileImporter(
-                isPresented: $store.showFileImporter,
-                allowedContentTypes: [.audio],
-                allowsMultipleSelection: true
-            ) { result in
-                if case .success(let urls) = result {
-                    store.handleImportedUrls(urls)
+            .background {
+                ZStack {
+                    Color.clear.fileImporter(
+                        isPresented: $store.showFolderImporter,
+                        allowedContentTypes: [.folder],
+                        allowsMultipleSelection: true
+                    ) { result in
+                        if case .success(let urls) = result { store.handleImportedUrls(urls) }
+                    }
+                    Color.clear.fileImporter(
+                        isPresented: $store.showFileImporter,
+                        allowedContentTypes: [.audio],
+                        allowsMultipleSelection: true
+                    ) { result in
+                        if case .success(let urls) = result { store.handleImportedUrls(urls) }
+                    }
+                    Color.clear.fileImporter(
+                        isPresented: $store.showPluginImporter,
+                        allowedContentTypes: [.zip],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        if case .success(let urls) = result, let first = urls.first {
+                            store.pluginManager.beginInstall(zipUrl: first)
+                        }
+                    }
+                    Color.clear.fileImporter(
+                        isPresented: $store.showBackupImporter,
+                        allowedContentTypes: [.json],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        if case .success(let urls) = result, let first = urls.first {
+                            store.importBackup(from: first)
+                        }
+                    }
+                    Color.clear.fileImporter(
+                        isPresented: $store.showM3uImporter,
+                        allowedContentTypes: [.item],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        if case .success(let urls) = result, let first = urls.first {
+                            store.importM3u(from: first)
+                        }
+                    }
+                    Color.clear.fileImporter(
+                        isPresented: $store.showAutoEqImporter,
+                        allowedContentTypes: [.plainText],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        if case .success(let urls) = result, let first = urls.first {
+                            store.importAutoEq(from: first)
+                        }
+                    }
                 }
             }
             .onOpenURL { url in
@@ -61,10 +101,18 @@ struct OldPlayerApp: App {
             IphoneSkin()
         case .ipod:
             IpodSkin()
-        case .wmp11:
-            WmpSkin(style: .eleven)
         case .wmp9:
-            WmpSkin(style: .nine)
+            WmpSkin(style: .nine, pluginTheme: store.activePluginTheme)
+        case .wmp10:
+            WmpSkin(style: .ten, pluginTheme: store.activePluginTheme)
+        case .wmp11:
+            WmpSkin(style: .eleven, pluginTheme: store.activePluginTheme)
+        case .wmp12:
+            WmpSkin(style: .twelve, pluginTheme: store.activePluginTheme)
+        case .winamp:
+            WmpSkin(style: .winamp, pluginTheme: store.activePluginTheme)
+        case .zune:
+            WmpSkin(style: .zune, pluginTheme: store.activePluginTheme)
         }
     }
 }

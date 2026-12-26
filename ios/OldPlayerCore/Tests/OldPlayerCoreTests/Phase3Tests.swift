@@ -1,0 +1,184 @@
+import XCTest
+@testable import OldPlayerCore
+
+final class Phase3Tests: XCTestCase {
+    private func repoRoot() -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    private func tempUrl(_ ext: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("op-p3-\(UUID().uuidString).\(ext)")
+    }
+
+    func testAllEightSkinsAndAlbumGain() throws {
+        XCTAssertEqual(SkinId.allCases.map(\.rawValue), ["iphone", "ipod", "wmp9", "wmp10", "wmp11", "wmp12", "winamp", "zune"])
+
+        let dbUrl = tempUrl("db")
+        defer { try? FileManager.default.removeItem(at: dbUrl) }
+        let db = try LibraryDb(path: dbUrl.path)
+        try db.upsert([
+            Track(uri: "file:///a1.flac", title: "A1", album: "LP"),
+            Track(uri: "file:///a2.flac", title: "A2", album: "LP")
+        ])
+        let ids = try db.allTracks().map(\.id)
+        try db.setAlbumGain(ids: ids, gain: -6.5, peak: 0.92)
+        let after = try db.allTracks()
+        for t in after {
+            XCTAssertEqual(try XCTUnwrap(t.albumGain), -6.5, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(t.albumPeak), 0.92, accuracy: 1e-6)
+        }
+    }
+
+    func testOnlineCoversCacheAndMbidParsing() async {
+        let mbid = OnlineCovers.parseMbid(json: #"{"release-groups":[{"id":"12345678-abcd-efgh-ijkl-123456789012"}]}"#)
+        XCTAssertEqual(mbid, "12345678-abcd-efgh-ijkl-123456789012")
+        XCTAssertNil(OnlineCovers.parseMbid(json: "not json"))
+
+        let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("op-covers-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: cacheDir) }
+        let track = Track(uri: "file:///c.mp3", title: "T", artist: "Artist", album: "Album")
+        let key1 = OnlineCovers.cacheKey(for: track)
+        XCTAssertEqual(key1.count, 40) // SHA-1 hex
+
+        var calls = 0
+        let fakeJpg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        let first = await OnlineCovers.shared.find(track: track, cacheFolder: cacheDir) { _, _ in
+            calls += 1
+            return fakeJpg
+        }
+        let second = await OnlineCovers.shared.find(track: track, cacheFolder: cacheDir) { _, _ in
+            calls += 1
+            return Data()
+        }
+        XCTAssertEqual(first, fakeJpg)
+        XCTAssertEqual(second, fakeJpg)
+        XCTAssertEqual(calls, 1) // cached hit!
+
+        // Negative miss cache
+        let missTrack = Track(uri: "file:///m.mp3", title: "M", artist: "Nobody", album: "Missing")
+        var missCalls = 0
+        let m1 = await OnlineCovers.shared.find(track: missTrack, cacheFolder: cacheDir) { _, _ in
+            missCalls += 1
+            return nil
+        }
+        let m2 = await OnlineCovers.shared.find(track: missTrack, cacheFolder: cacheDir) { _, _ in
+            missCalls += 1
+            return fakeJpg
+        }
+        XCTAssertNil(m1)
+        XCTAssertNil(m2)
+        XCTAssertEqual(missCalls, 1) // cached miss!
+    }
+
+    func testPluginCatalogParsingAndVersionCompare() throws {
+        let json = try String(contentsOf: repoRoot().appendingPathComponent("plugins/catalog.json"), encoding: .utf8)
+        let entries = try PluginCatalog.parse(json: json)
+        XCTAssertEqual(entries.count, 3)
+        XCTAssertTrue(entries.contains { $0.id == "aurora" })
+        XCTAssertTrue(entries.contains { $0.id == "web-search" })
+        XCTAssertTrue(entries.contains { $0.id == "listenbrainz" })
+
+        XCTAssertEqual(PluginCatalog.compareVersions("1.10", "1.2"), 1)
+        XCTAssertEqual(PluginCatalog.compareVersions("1.0.0", "1.0"), 0)
+        XCTAssertEqual(PluginCatalog.compareVersions("0.9", "1.0"), -1)
+
+        let auroraManifest = PluginManifest(
+            api: 1, id: "aurora", name: "极光", nameEn: "Aurora",
+            version: "0.9", author: "Old Player", about: "", aboutEn: "",
+            hosts: [], permissions: [], settings: [], effects: [], eqPresets: [], themes: []
+        )
+        let auroraEntry = try XCTUnwrap(entries.first { $0.id == "aurora" })
+        XCTAssertEqual(PluginCatalog.statusOf(entry: auroraEntry, installed: []), .notInstalled)
+        XCTAssertEqual(PluginCatalog.statusOf(entry: auroraEntry, installed: [auroraManifest]), .updateAvailable)
+    }
+
+    func testUpdatesParseCompareAndRead() throws {
+        XCTAssertEqual(Updates.parse("v1.8"), [1, 8, 0])
+        XCTAssertEqual(Updates.parse("1.7.1"), [1, 7, 1])
+        XCTAssertNil(Updates.parse("invalid"))
+        XCTAssertTrue(Updates.isNewer("v1.9", than: "1.8"))
+        XCTAssertFalse(Updates.isNewer("v1.8", than: "1.8.0"))
+
+        let fakeSha = String(repeating: "a", count: 64)
+        let payload = """
+        {
+          "tag_name": "v1.9",
+          "html_url": "https://github.com/KiRenk0/old-player/releases/tag/v1.9",
+          "assets": [
+            {
+              "name": "OldPlayer-1.9-ios-arm64-unsigned.ipa",
+              "browser_download_url": "https://github.com/KiRenk0/old-player/releases/download/v1.9/OldPlayer-1.9-ios-arm64-unsigned.ipa",
+              "size": 950000,
+              "digest": "sha256:\(fakeSha)"
+            }
+          ]
+        }
+        """
+        let rel = try Updates.read(json: payload, ending: "-ios-arm64-unsigned.ipa")
+        XCTAssertEqual(rel.version, "1.9")
+        XCTAssertEqual(rel.sha256, fakeSha)
+        XCTAssertEqual(rel.size, 950000)
+
+        XCTAssertThrowsError(try Updates.read(json: payload, ending: ".apk"))
+    }
+
+    func testLocalStatsSnapshot() {
+        let now: Int64 = 1_767_225_600_000 // fixed epoch
+        let day: Int64 = 86_400_000
+        let t1 = Track(id: 1, uri: "file:///1.flac", title: "One", artist: "ArtA", album: "Alb1", genre: "Rock")
+        let t2 = Track(id: 2, uri: "file:///2.mp3", title: "Two", artist: "ArtB", album: "Alb2", genre: "Jazz")
+        let hist = [
+            HistoryRow(trackId: 1, playedAt: now - 1 * day, listenedMs: 180_000),
+            HistoryRow(trackId: 1, playedAt: now - 2 * day, listenedMs: 180_000),
+            HistoryRow(trackId: 2, playedAt: now - 15 * day, listenedMs: 120_000),
+            HistoryRow(trackId: 2, playedAt: now - 120 * day, listenedMs: 120_000)
+        ]
+
+        let s7 = LocalStats.summarize(tracks: [t1, t2], allHistory: hist, range: .days7, nowMs: now)
+        XCTAssertEqual(s7.periodPlays, 2)
+        XCTAssertEqual(s7.uniqueTracks, 1)
+        XCTAssertEqual(s7.uniqueArtists, 1)
+        XCTAssertEqual(s7.activeDays, 2)
+        XCTAssertEqual(s7.allTimePlays, 4)
+        XCTAssertEqual(s7.topGenres.first?.name, "Rock")
+
+        let s30 = LocalStats.summarize(tracks: [t1, t2], allHistory: hist, range: .days30, nowMs: now)
+        XCTAssertEqual(s30.periodPlays, 3)
+        XCTAssertEqual(s30.uniqueTracks, 2)
+        XCTAssertEqual(s30.uniqueArtists, 2)
+    }
+
+    func testDlnaXmlSoapAndRange() throws {
+        let xml = """
+        <root><device>
+          <friendlyName>Living Room Speaker</friendlyName>
+          <UDN>uuid:abc-123</UDN>
+          <serviceList><service>
+            <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+            <controlURL>/upnp/control/avtransport</controlURL>
+          </service></serviceList>
+        </device></root>
+        """
+        let dev = try XCTUnwrap(DlnaCaster.parseDeviceXml(locationUrl: "http://192.168.1.50:49152/desc.xml", xml: xml))
+        XCTAssertEqual(dev.name, "Living Room Speaker")
+        XCTAssertEqual(dev.controlUrl, "http://192.168.1.50:49152/upnp/control/avtransport")
+
+        let track = Track(uri: "file:///s.flac", title: "A & B", artist: "Art", album: "Alb")
+        let soap = DlnaCaster.buildSetUriSoap(mediaUrl: "http://192.168.1.10:8080/tok/s.flac", track: track, mimeType: "audio/flac")
+        XCTAssertTrue(soap.contains("SetAVTransportURI"))
+        XCTAssertTrue(soap.contains("A &amp; B"))
+
+        XCTAssertEqual(DlnaCaster.mimeTypeFor("song.flac"), "audio/flac")
+        XCTAssertEqual(DlnaCaster.mimeTypeFor("song.mp3"), "audio/mpeg")
+        XCTAssertEqual(DlnaCaster.parseRange(header: "bytes=0-99", total: 1000)?.start, 0)
+        XCTAssertEqual(DlnaCaster.parseRange(header: "bytes=0-99", total: 1000)?.end, 99)
+        XCTAssertEqual(DlnaCaster.parseRange(header: "bytes=500-", total: 1000)?.end, 999)
+        XCTAssertEqual(DlnaCaster.parseRange(header: "bytes=-200", total: 1000)?.start, 800)
+        XCTAssertNil(DlnaCaster.parseRange(header: "bytes=2000-3000", total: 1000))
+    }
+}

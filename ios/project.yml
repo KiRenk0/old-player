@@ -21,6 +21,8 @@ targets:
         buildPhase: resources
       - path: ../shared/eq-presets.json
         buildPhase: resources
+      - path: ../shared/plugin-api.js
+        buildPhase: resources
     dependencies:
       - package: OldPlayerCore
       - sdk: AVFoundation.framework
@@ -29,13 +31,16 @@ targets:
       - sdk: MetalKit.framework
       - sdk: Accelerate.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: JavaScriptCore.framework
+      - sdk: Security.framework
+      - sdk: Network.framework
     settings:
       base:
         SWIFT_VERSION: "5.9"
         PRODUCT_BUNDLE_IDENTIFIER: com.oldplayer.ios
         PRODUCT_NAME: OldPlayer
-        MARKETING_VERSION: "1.8"
-        CURRENT_PROJECT_VERSION: "10800"
+        MARKETING_VERSION: "1.9"
+        CURRENT_PROJECT_VERSION: "10900"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: OldPlayerApp/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
