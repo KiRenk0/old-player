@@ -32,6 +32,7 @@ import com.oldplayer.core.library.Track
 import com.oldplayer.core.t
 import kotlinx.coroutines.*
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private enum class Layer { Menu, Now, Flow, Words, Viz }
 private class Entry(val text: String, val leads: Boolean = false, val cover: Track? = null, val value: (() -> String)? = null, val go: () -> Unit)
@@ -99,6 +100,9 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("随机播放", "Shuffle"), value = { if (ui.shuffle) t("开", "On") else t("关", "Off") }) { ui.player.setShuffle(!ui.shuffle) },
         Entry(t("重复", "Repeat"), value = { when (ui.repeat) { RepeatMode.All -> t("全部", "All"); RepeatMode.One -> t("一首", "One"); else -> t("关", "Off") } }) { ui.cycleRepeat() },
         Entry(t("滴答声", "Clicker"), value = { if (clicks) t("开", "On") else t("关", "Off") }) { clicks = !clicks; ui.settings.wheelClicks = clicks },
+        Entry(t("唱歌", "Sing"), value = { if (ui.singEnabled) t("开", "On") else t("关", "Off") }) { ui.setSing(!ui.singEnabled) },
+        Entry(t("人声音量", "Vocals"), value = { "${(ui.vocalLevel * 100).roundToInt()}%" }) { ui.setSing(ui.singEnabled, if (ui.vocalLevel > 0.95f) 0f else ((ui.vocalLevel * 5).roundToInt() + 1) / 5f) },
+        Entry("Selfie Sing") { ui.openSelfieSing() },
         Entry(t("播放速度", "Playback speed"), value = { "${ui.settings.engine.playbackSpeed}x" }) { ui.speedMenu() },
         Entry(t("睡眠定时器", "Sleep timer"), value = { ui.sleepText }) { ui.sleepMenu() },
         Entry(t("画中画迷你模式", "Picture-in-picture")) { ui.wish(Wish.EnterPip) },
@@ -216,7 +220,7 @@ private fun Display(pod: Pod, modifier: Modifier) = Box(modifier.clip(RoundedCor
                         Layer.Menu -> MenuLayer(pod, screen)
                         Layer.Now -> NowLayer(pod)
                         Layer.Flow -> FlowLayer(pod)
-                        Layer.Words -> LyricsView(Color.White, 56.light, 14.5.sp, Modifier.fillMaxSize().background(Color.Black), adjust = false)
+                        Layer.Words -> LyricsView(Color.White, 18.sp, Modifier.fillMaxSize().background(Color.Black), tools = false)
                         Layer.Viz -> VizView(Modifier.fillMaxSize()) { pod.pressed(WheelKey.Centre) }
                     }
                 }

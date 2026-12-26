@@ -1,63 +1,58 @@
 package com.oldplayer.app
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.unit.sp
-import com.oldplayer.app.ui.LyricsView
 import com.oldplayer.app.ui.Skin
 import com.oldplayer.core.lyrics.LyricParser
-import com.oldplayer.core.lyrics.LyricStyle
 import org.junit.Test
 import org.robolectric.annotation.Config
 import java.io.File
 
 @Config(qualifiers = "zh-rCN-w411dp-h891dp-xhdpi")
 class SingAndKaraokeShots : SkinShots() {
-    @Test
-    fun karaokeAndSelfieSing() {
-        val lrc = LyricParser.parse(
-            "[00:00.00]晴天里的风轻轻吹过\n[00:04.00]我们跟着旋律大声唱歌\n[00:08.00]Hello karaoke world tonight\n[00:13.00]每一刻都在闪闪发光",
-        )
-        // 1. Apple Music Sing style lyrics screenshot
-        rule.runOnUiThread {
-            ui.setLyricStyle(LyricStyle.AppleMusic.id)
-            ui.setSing(true, 0.15f)
-            runCatching {
-                val m = ui.javaClass.getDeclaredMethod("setLyrics", com.oldplayer.core.lyrics.LyricDocument::class.java)
-                m.isAccessible = true
-                m.invoke(ui, lrc)
-            }
-            ui.openSelfieSing()
-        }
+    private val lrc = LyricParser.parse(
+        "[00:05.00]<00:05.00>夜<00:05.26>色<00:05.52>慢<00:05.78>慢<00:06.04>落<00:06.30>在<00:06.56>窗<00:06.82>台<00:07.72>\nNight comes slowly to the window\n" +
+            "[00:08.20]<00:08.20>We <00:08.48>keep <00:08.76>a <00:09.04>little <00:09.32>light <00:09.60>inside<00:11.40>\n我们心里留着一点光\n" +
+            "[00:12.60]v2:<00:12.60>你<00:12.83>的<00:13.06>声<00:13.29>音<00:13.52>像<00:13.75>远<00:13.98>处<00:14.21>的<00:14.44>海<00:15.84>\nYour voice is like the distant sea\n" +
+            "[00:16.30]<00:16.30>And <00:16.60>every <00:16.90>wave <00:17.20>is <00:17.50>calling <00:17.80>me <00:18.10>home<00:20.10>\n[bg:<00:18.10>(calling <00:18.70>home)<00:19.90>]\n每一道浪都在唤我回家\n" +
+            "[00:26.00]<00:26.00>风<00:26.30>停<00:26.60>了 <00:26.90>歌<00:27.20>还<00:27.50>在<00:27.80>唱<00:29.30>\n[00:30.20]a line without word times",
+    )
+
+    /** The song stands still at [ms], which the lyric offset can bring about. */
+    private fun at(ms: Int) = rule.runOnUiThread {
+        fun put(name: String, type: Class<*>, value: Any) = ui.javaClass.getDeclaredMethod(name, type).apply { isAccessible = true }.invoke(ui, value)
+        put("setLyrics", com.oldplayer.core.lyrics.LyricDocument::class.java, lrc)
+        put("setLyricOffsetMs", Int::class.java, ms - (ui.exactPosition() * 1000).toInt())
+    }
+
+    private fun shoot(name: String) {
         settle()
         val folder = File(System.getProperty("shots")!!).apply { mkdirs() }
-        val img1 = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(folder, "selfie-sing-apple-zh.png").outputStream().use { img1.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(folder, "$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 
-        // 2. Retro KTV style screenshot
-        rule.runOnUiThread {
-            ui.setLyricStyle(LyricStyle.RetroKaraoke.id)
-            ui.setSelfieFilter("retro")
-        }
-        settle()
-        val img2 = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(folder, "selfie-sing-retro-zh.png").outputStream().use { img2.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    @Test
+    fun lyrics() {
+        at(9900)
+        shot("lyrics-iphone", Skin.Iphone) { press("正在播放"); settle(); tap("歌词"); at(9900) }
+        rule.runOnUiThread { ui.setSing(true, 0.4f) }
+        shot("lyrics-iphone-sing", Skin.Iphone) { press("正在播放"); settle(); tap("歌词"); at(13500) }
+        shot("lyrics-w12", Skin.Wmp12) { tap("歌词"); at(18900) }
+        shot("lyrics-w10", Skin.Wmp10) { tap("歌词"); at(23000) }
+        rule.runOnUiThread { ui.setSing(false) }
+        shot("lyrics-ipod", Skin.Ipod) { tap("歌词"); at(27200) }
+    }
 
-        // 3. English UI Neon stage screenshot
-        rule.runOnUiThread {
-            ui.speak("en")
-            ui.setLyricStyle(LyricStyle.AppleMusic.id)
-            ui.setSelfieFilter("stage")
-        }
-        settle()
-        val img3 = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(folder, "selfie-sing-neon-en.png").outputStream().use { img3.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    @Test
+    fun selfieSing() {
+        at(9900)
+        rule.runOnUiThread { ui.setSing(true, 0.3f); ui.openSelfieSing() }
+        shoot("selfie-sing-zh")
+        rule.runOnUiThread { ui.speak("en"); ui.setSing(false) }
+        at(18900)
+        shoot("selfie-sing-en")
+        rule.runOnUiThread { ui.speak("zh"); ui.windows.clear() }
     }
 }

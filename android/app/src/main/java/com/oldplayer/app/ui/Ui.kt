@@ -55,7 +55,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -146,10 +146,10 @@ class Ui private constructor(val context: Context) {
     var scanning by mutableStateOf<String?>(null); private set
     var lyrics by mutableStateOf(NO_LYRICS); private set
     var lyricOffsetMs by mutableIntStateOf(0); private set
-    var lyricStyle by mutableStateOf(com.oldplayer.core.lyrics.LyricStyle.normalize(settings.lyricStyle)); private set
     var singEnabled by mutableStateOf(false); private set
+    /** Singing is on, but the first seconds are not separated yet. */
+    var singPreparing by mutableStateOf(false); private set
     var vocalLevel by mutableFloatStateOf(settings.singVocalLevel.coerceIn(0f, 1f)); private set
-    var selfieFilter by mutableStateOf(com.oldplayer.core.lyrics.SelfieFilter.normalize(settings.selfieFilter)); private set
     var cameraGranted by mutableStateOf(
         ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
     )
@@ -194,6 +194,7 @@ class Ui private constructor(val context: Context) {
         player.current.into { current = it; lyricOffsetMs = it?.track?.lyricOffsetMs ?: 0; refreshPosition() }
         player.playing.into { info = it?.second }
         player.output.into { output = it }
+        player.engine.onSingState = { s -> scope.launch { onSingState(s) } }
         player.state.into { playing = it == PlaybackState.Playing; refreshPosition() }
         player.queue.into { queue = it }
         player.shuffle.into { shuffle = it }
@@ -581,7 +582,6 @@ class Ui private constructor(val context: Context) {
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
                 vizLowRes = settings.vizLowRes,
-                lyricStyle = settings.lyricStyle,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -620,7 +620,6 @@ class Ui private constructor(val context: Context) {
                 s.repeat?.let { n -> RepeatMode.entries.firstOrNull { it.name == n }?.let { player.setRepeat(it) } }
                 s.wheelClicks?.let { settings.wheelClicks = it }
                 s.vizLowRes?.let(::setVizLowRes)
-                s.lyricStyle?.let { setLyricStyle(it) }
             }
             music.reload()
             music.message(t(
@@ -687,33 +686,29 @@ class Ui private constructor(val context: Context) {
     fun show(p: com.oldplayer.core.visuals.VizPreset) { viz = p; settings.viz = p.id }
     @JvmName("updateVizLowRes")
     fun setVizLowRes(low: Boolean) { vizLowRes = low; settings.vizLowRes = low }
-    @JvmName("updateLyricStyle")
-    fun setLyricStyle(id: String) {
-        val norm = com.oldplayer.core.lyrics.LyricStyle.normalize(id)
-        lyricStyle = norm
-        settings.lyricStyle = norm
-    }
-    fun cycleLyricStyle() = setLyricStyle(com.oldplayer.core.lyrics.LyricStyle.next(lyricStyle))
     fun setSing(enabled: Boolean, level: Float = vocalLevel) {
-        val clamped = level.coerceIn(0f, 1f)
-        val turnedOn = !singEnabled && enabled
-        singEnabled = enabled
-        vocalLevel = clamped
-        settings.singVocalLevel = clamped
-        player.engine.setSing(enabled, clamped)
-        if (turnedOn) {
-            if (player.engine.isDspBypass)
-                music.message(t("比特完美输出下无法衰减人声，请切换到标准输出", "Vocal attenuation is bypassed in bit-perfect mode"))
-            else
-                music.message(t("唱歌模式已开启（人声 ${(clamped * 100).toInt()}%）", "Sing mode on (vocals ${(clamped * 100).toInt()}%)"))
+        if (enabled && !player.engine.canSing) {
+            singEnabled = false
+            music.message(t("比特完美输出和多声道输出不改动声音，请先切换到标准输出再唱歌", "Bit-perfect and multichannel output leave the sound alone. Switch to standard output to sing."))
+            return
         }
+        vocalLevel = level.coerceIn(0f, 1f)
+        settings.singVocalLevel = vocalLevel
+        singEnabled = enabled
+        if (!enabled) singPreparing = false
+        player.engine.setSing(enabled, vocalLevel)
     }
-    @JvmName("updateSelfieFilter")
-    fun setSelfieFilter(id: String) {
-        val norm = com.oldplayer.core.lyrics.SelfieFilter.normalize(id)
-        selfieFilter = norm
-        settings.selfieFilter = norm
+    private fun onSingState(s: com.oldplayer.core.audio.SingState) {
+        singPreparing = s == com.oldplayer.core.audio.SingState.Preparing
+        if (s != com.oldplayer.core.audio.SingState.TooSlow && s != com.oldplayer.core.audio.SingState.Failed) return
+        singEnabled = false
+        music.message(
+            if (s == com.oldplayer.core.audio.SingState.TooSlow) t("这台设备来不及实时分离人声，已关闭唱歌", "This device is too slow to separate the vocals while playing. Sing is off.")
+            else t("无法分离人声：缺少模型文件或内存不足", "Cannot separate the vocals: the model file is missing or there is too little memory."),
+        )
     }
+    /** Runs once the user has answered about the microphone. */
+    var afterMicrophone: (() -> Unit)? = null
     fun openSelfieSing() {
         cameraGranted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (windows.lastOrNull() !== Window.SelfieSing) windows.add(Window.SelfieSing)
@@ -739,8 +734,7 @@ class Ui private constructor(val context: Context) {
             Icons.Full,
             on = inCarMode,
         ) { if (inCarMode) exitCarMode() else enterCarMode() }
-        val selfie = Action(t("唱歌 / Selfie Sing", "Sing / Selfie Sing"), Icons.Mic) { openSelfieSing() }
-        menu = Menu(t("皮肤", "Skin"), base + extra + selfie + car)
+        menu = Menu(t("皮肤", "Skin"), base + extra + car)
     }
     fun vizMenu() {
         val quality = Action(

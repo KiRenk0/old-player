@@ -351,7 +351,7 @@ private fun Player(modifier: Modifier, onBack: (() -> Unit)?, onFlow: () -> Unit
                 Face.Cover -> Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.radialGradient(listOf(22.light, 44.dark), Offset(size.width / 2, size.height * 0.35f), size.maxDimension * 0.7f)) }, Alignment.Center) {
                     ReflectedCover(ui.track, Modifier.fillMaxSize().padding(26.dp, 22.dp, 26.dp, 2.dp))
                 }
-                Face.Words -> LyricsView(Color.White, 56.light, 20.sp, Modifier.fillMaxSize().background(63.dark))
+                Face.Words -> LyricsView(Color.White, 27.sp, Modifier.fillMaxSize().background(63.dark))
                 Face.Viz -> VizView(Modifier.fillMaxSize())
                 Face.Queue -> Queue()
             }

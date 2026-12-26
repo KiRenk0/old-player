@@ -557,6 +557,9 @@ class PlaybackEngine(
         return state == PlaybackState.Playing && tap.snapshot(o.latencyFrames, left, right)
     }
 
+    /** For recording: what has been heard since [ear] listened last. Stereo. Returns frames. */
+    fun heard(ear: AudioTap.Ear, stereo: FloatArray): Int = output?.let { tap.heard(ear, it.latencyFrames, stereo) } ?: 0
+
     // ---- lifecycle -----------------------------------------------------------------------------
 
     /** Headphones changed or the sound server restarted. Open the device again where we were, unless that keeps failing. */

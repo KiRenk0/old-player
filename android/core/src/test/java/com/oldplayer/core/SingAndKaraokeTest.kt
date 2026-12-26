@@ -1,10 +1,7 @@
 package com.oldplayer.core
 
 import com.oldplayer.core.library.Backup
-import com.oldplayer.core.library.BackupSettings
-import com.oldplayer.core.library.LibraryDb
 import com.oldplayer.core.lyrics.LyricParser
-import com.oldplayer.core.lyrics.LyricStyle
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,7 +24,6 @@ class SingAndKaraokeTest {
 
         val eng = LyricParser.parse("[00:01.00]Hello world tonight\n[00:05.00]Bye")
         assertEquals(3, eng.lines[0].karaokeWords().size)
-        assertNotNull(eng.lines[0].activeWordState(2500))
 
         val enhanced = LyricParser.parse("[00:01.00]<00:01.00>Hi <00:02.00>there<00:03.00>\n[00:08.00]Again")
         val enhTokens = enhanced.lines[0].karaokeWords()
@@ -41,20 +37,8 @@ class SingAndKaraokeTest {
     }
 
     @Test
-    fun backupSettingsRoundTripsLyricStyle() {
-        val json = """
-            {
-              "format": "oldplayer-backup",
-              "version": 1,
-              "exportedAt": 1700000000000,
-              "settings": { "lyricStyle": "retro" },
-              "tracks": [],
-              "playlists": [],
-              "smartPlaylists": [],
-              "history": []
-            }
-        """.trimIndent()
-        val parsed = Backup.parse(json)
-        assertEquals(LyricStyle.RetroKaraoke.id, parsed.settings.lyricStyle)
+    fun aBackupThatStillNamesALyricStyleCanBeRead() {
+        val parsed = Backup.parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricStyle":"retro","shuffle":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""")
+        assertEquals(true, parsed.settings.shuffle)
     }
 }

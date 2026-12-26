@@ -361,6 +361,28 @@ class AudioTap {
         frames += count / channels
     }
 
+    /** Where a listener of [heard] goes on; -1 begins now. */
+    class Ear { var from = -1L }
+
+    /** What has been heard since the last time [ear] listened. Stereo. Returns frames. */
+    @Synchronized fun heard(ear: Ear, latency: Long, stereo: FloatArray): Int {
+        if (data.isEmpty()) return 0
+        val from = ear.from
+        val end = max(0, frames - max(0, latency))
+        val capacity = data.size / channels
+        if (from < 0 || from > frames || from < frames - capacity) { ear.from = end; return 0 }
+        val count = min(end - from, (stereo.size / 2).toLong()).toInt()
+        if (count <= 0) return 0
+        val r = if (channels > 1) 1 else 0
+        for (i in 0 until count) {
+            val at = ((from + i) % capacity).toInt() * channels
+            stereo[2 * i] = data[at]
+            stereo[2 * i + 1] = data[at + r]
+        }
+        ear.from = from + count
+        return count
+    }
+
     /** The newest samples the listener has actually heard, [latency] frames behind what was written. */
     @Synchronized fun snapshot(latency: Long, left: FloatArray, right: FloatArray): Boolean {
         if (data.isEmpty()) return false

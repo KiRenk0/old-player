@@ -51,7 +51,7 @@ fun WmpSkin(skin: Skin) {
                         when (tab) {
                             Tab.Now -> NowPane(wide)
                             Tab.Library -> LibraryPane(wide)
-                            Tab.Lyrics -> LyricsView(look.fieldText.takeIf { skin == Skin.Wmp10 } ?: Color.White, 45.light, 19.sp, Modifier.fillMaxSize().background(color(if (skin == Skin.Wmp9) 0x101829 else if (skin == Skin.Wmp10) 0x101C38 else 0x0B0E12)))
+                            Tab.Lyrics -> LyricsView(look.fieldText.takeIf { skin == Skin.Wmp10 } ?: Color.White, 26.sp, Modifier.fillMaxSize().background(color(if (skin == Skin.Wmp9) 0x101829 else if (skin == Skin.Wmp10) 0x101C38 else 0x0B0E12)))
                         }
                         Toast()
                     }
