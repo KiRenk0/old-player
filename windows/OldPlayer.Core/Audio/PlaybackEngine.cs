@@ -75,7 +75,8 @@ public sealed class PlaybackEngine : IDisposable
 
     private Equalizer? _eq;
     private ParametricEqualizer? _peq;
-    private VocalRemover? _vocalRemover;
+    private readonly SingStage _sing;
+    private int _epoch;                       // counts the starts, so that the voice of an old one is never used
     private Limiter? _limiter;
     private bool _eqEnabled;
     private double _eqPreamp;
@@ -83,8 +84,6 @@ public sealed class PlaybackEngine : IDisposable
     private bool _peqEnabled;
     private double _peqPreamp;
     private List<ParametricBand> _peqBands = [];
-    private bool _singEnabled;
-    private float _vocalLevel = 1f;
     private float _volume = 1, _appliedVolume = 1;
     private volatile bool _nextInvalidated;
     private volatile bool _dspBypass;
@@ -94,7 +93,7 @@ public sealed class PlaybackEngine : IDisposable
     /// <param name="createOutput">Tests pass a stand-in for the sound card.</param>
     /// <param name="next">Told after which item the new one will be heard. Items are asked for well before they are heard, short ones several at a time.</param>
     public PlaybackEngine(Func<PlayItem, PlayItem?> next, Func<OutputRequest, FillBuffer, IOutput>? createOutput = null) =>
-        (_next, _createOutput) = (next, createOutput ?? OutputFactory.Create);
+        (_next, _createOutput, _sing) = (next, createOutput ?? OutputFactory.Create, new SingStage(_ringLock, RingNow, CopyMix));
 
     public AudioTap Tap { get; } = new();
     public PlaybackState State { get; private set; }
@@ -126,11 +125,18 @@ public sealed class PlaybackEngine : IDisposable
         _peq?.Set(enabled, preampDb, _peqBands);
     }
 
+    /// <summary>Sing: separates the voice from the music while it plays. <paramref name="vocalLevel"/> 1 leaves it alone, 0 takes it out.</summary>
     public void SetSing(bool enabled, float vocalLevel)
     {
-        (_singEnabled, _vocalLevel) = (enabled, Math.Clamp(vocalLevel, 0f, 1f));
-        _vocalRemover?.Set(_singEnabled, _vocalLevel);
+        _sing.Set(enabled, vocalLevel);
+        _wake.Set();
     }
+
+    public SingState SingState => _sing.State;
+    public event Action<SingState>? SingStateChanged { add => _sing.StateChanged += value; remove => _sing.StateChanged -= value; }
+
+    /// <summary>False where the samples must not be touched (bit-perfect) or are not stereo.</summary>
+    public bool CanSing => !_dspBypass && _output is not { Channels: not 2 };
 
     public bool IsDspBypass => _dspBypass;
 
@@ -234,7 +240,10 @@ public sealed class PlaybackEngine : IDisposable
             lock (_ringLock)
             {
                 var rate = _output!.SampleRate;
-                _ring = new float[rate * _output.Channels]; // one second
+                // Five seconds: one ahead of what is heard, three when singing, and the past the separation looks back at.
+                var size = rate * 5 * _output.Channels;
+                if (_ring.Length != size) _ring = new float[size];
+                _epoch++;
                 _written = _read = 0;
                 _drained = _endRaised = false;
                 _reopenWith = null;
@@ -245,6 +254,7 @@ public sealed class PlaybackEngine : IDisposable
                 if (changed) ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(item, info));
             }
             Tap.Reset(_output.SampleRate, _output.Channels);
+            _sing.Configure(_output.SampleRate, _ring.Length / _output.Channels);
             _stopThread = false;
             _nextInvalidated = false;
             var first = voice;
@@ -292,8 +302,6 @@ public sealed class PlaybackEngine : IDisposable
         _eq.Set(_eqEnabled, _eqPreamp, _eqGains);
         _peq = new ParametricEqualizer(_output.SampleRate, _output.Channels);
         _peq.Set(_peqEnabled, _peqPreamp, _peqBands);
-        _vocalRemover = new VocalRemover(_output.SampleRate, _output.Channels);
-        _vocalRemover.Set(_singEnabled, _vocalLevel);
         _limiter = new Limiter(_output.SampleRate, _output.Channels);
         _dspBypass = _settings.BitPerfect && _settings.Output != OutputKind.WasapiShared;
     }
@@ -481,13 +489,12 @@ public sealed class PlaybackEngine : IDisposable
 
     private void WriteWaiting(ReadOnlySpan<float> samples, int channels)
     {
-        var capacity = Math.Max(1, _ring.Length / channels);
         var offset = 0;
         while (offset < samples.Length && !_stopThread)
         {
             var remainingFrames = (samples.Length - offset) / channels;
             int free;
-            lock (_ringLock) free = Math.Max(0, capacity - (int)(_written - _read));
+            lock (_ringLock) free = Math.Max(0, AheadFrames - (int)(_written - _read));
             if (free == 0) { _wake.WaitOne(20); continue; }
             var take = Math.Min(remainingFrames, free) * channels;
             Write(samples.Slice(offset, take));
@@ -503,7 +510,27 @@ public sealed class PlaybackEngine : IDisposable
 
     private bool HasRoom(int frames)
     {
-        lock (_ringLock) return _written - _read + frames <= _ring.Length / _output!.Channels;
+        lock (_ringLock) return _written - _read + frames <= AheadFrames;
+    }
+
+    /// <summary>How far decoding may run ahead of what is heard. The voice takes about a second of future to tell apart.</summary>
+    private int AheadFrames => _output!.SampleRate * (_sing.Wanted && CanSing ? 3 : 1);
+
+    private RingState RingNow() => new(_epoch, _read, _written, _drained);
+
+    /// <summary>For the voice separation, under _ringLock. Silence where there is nothing, or nothing any more.</summary>
+    private void CopyMix(long from, Span<float> stereo)
+    {
+        var capacity = _ring.Length / 2;
+        long start = Math.Max(from, Math.Max(0, _written - capacity)), end = Math.Min(from + stereo.Length / 2, _written);
+        stereo.Clear();
+        if (end <= start) return;
+        var to = stereo[(int)((start - from) * 2)..];
+        var at = (int)(start % capacity) * 2;
+        var count = (int)(end - start) * 2;
+        var head = Math.Min(count, _ring.Length - at);
+        _ring.AsSpan(at, head).CopyTo(to);
+        _ring.AsSpan(0, count - head).CopyTo(to[head..]);
     }
 
     private void Write(ReadOnlySpan<float> samples)
@@ -517,6 +544,7 @@ public sealed class PlaybackEngine : IDisposable
             samples[head..].CopyTo(_ring);
             _written += samples.Length / channels;
         }
+        if (_sing.Wanted) _sing.Wake();
     }
 
     // ---- device callback -----------------------------------------------------------------------
@@ -524,11 +552,14 @@ public sealed class PlaybackEngine : IDisposable
     /// <summary>Always fills the whole buffer; silence when starved so the device keeps running.</summary>
     private void FillDevice(Span<float> buffer)
     {
-        int frames;
+        int frames, voiceFrom = 0, voiceTo = 0;
         var channels = _output?.Channels ?? 2;
+        var sing = !_dspBypass && channels == 2;
         lock (_ringLock)
         {
-            frames = (int)Math.Min(buffer.Length / channels, _written - _read);
+            var now = RingNow();
+            frames = sing && _sing.Hold(now) ? 0 : (int)Math.Min(buffer.Length / channels, _written - _read);
+            if (sing && frames > 0) (voiceFrom, voiceTo) = _sing.Take(now, frames);
             if (frames > 0)
             {
                 var at = (int)(_read * channels % _ring.Length);
@@ -543,7 +574,8 @@ public sealed class PlaybackEngine : IDisposable
         _wake.Set();
 
         var audio = buffer[..(frames * channels)];
-        if (!_dspBypass) { _eq?.Process(audio); _peq?.Process(audio); _vocalRemover?.Process(audio); }
+        if (sing && frames > 0) _sing.Mix(audio, voiceFrom, voiceTo);
+        if (!_dspBypass) { _eq?.Process(audio); _peq?.Process(audio); }
         // Ahead of the volume, so the visuals look the same however quietly you listen.
         if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(audio);
         if (!_dspBypass && frames > 0)
@@ -652,6 +684,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public void Dispose()
     {
+        _sing.Set(false, 1);
         Stop();
         _wake.Dispose();
     }
