@@ -342,7 +342,7 @@ public struct LyricDocument: Equatable, Sendable {
             let gap = Double(max(1, lines[0].startMs))
             return CountdownState(active: true, nextLineIndex: 0, remainingMs: lines[0].startMs - ms, progress: min(1.0, max(0.0, Double(ms) / gap)))
         }
-        let cur = indexAt(ms)
+        let cur = indexAt(ms: ms)
         if cur >= 0 && cur + 1 < lines.count {
             let next = lines[cur + 1]
             let curEnd = lines[cur].effectiveEndMs
