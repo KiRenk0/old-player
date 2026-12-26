@@ -281,6 +281,14 @@ public partial class SettingsDialog
         await FoldersChanged();
     }
 
+    private async void OnStreamingDownloads(object sender, RoutedEventArgs e)
+    {
+        var dialog = new StreamingDialog(Settings.Folders) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        Settings.Folders.AddRange(dialog.Chosen.Where(f => !Settings.Folders.Contains(f, StringComparer.OrdinalIgnoreCase)));
+        await FoldersChanged();
+    }
+
     private void OnDuplicates(object sender, RoutedEventArgs e) =>
         new DuplicatesDialog(_model) { Owner = this }.ShowDialog();
 

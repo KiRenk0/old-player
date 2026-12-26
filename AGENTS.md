@@ -12,7 +12,9 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-26，版本 1.10.0）
+## 当前状态（2026-12-27，版本 1.11.0）
+
+- **`v1.11.0` 导入流媒体下载（Windows / Android / iOS）**：新增三端 `StreamingDownloads`（共用答案 `shared/testdata/streaming.json`）。Windows `StreamingDialog` 自动查找下载文件夹；Android `StreamingPage` 在常见位置打开文件夹选择器；iOS `StreamingDownloadsView` 从“文件”导入。加密格式只识别、计数、说明原因，不解密。同时修复 Windows 把整个盘符加入曲库、拔掉硬盘后歌曲被移除的问题。自动测试：Windows 170 项通过，Android `:core` 61 项（`SmbTest` 跳过）、`:app` 18 项通过。**没有验证**：真实手机上的下载位置和选择器、iOS 真机。
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
@@ -43,7 +45,7 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 推送 `v1.10.0` 至 `origin/main`，确认 GitHub Actions `macos-15-intel` 跑通 `swift test` 与无签名 `.ipa` 构建，下载产物并执行 `native/package.sh windows windows-setup android plugins` 与 `native/release.sh` 发布 GitHub Release `v1.10.0`。
+1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
 2. 在 Windows / Android / iPhone 真机实测 `v1.10.0` 的逐字卡拉OK动效、唱歌人声衰减听感与 Selfie Sing 摄像头舞台。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。

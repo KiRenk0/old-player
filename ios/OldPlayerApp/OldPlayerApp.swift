@@ -59,7 +59,7 @@ private struct RootSkinHost: View {
                 store.promptedUpdateRelease = nil
             }
         } message: { rel in
-            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.10.0"
+            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.11.0"
             Text(Tr("有新版本 v\(rel.version) 可用（当前 v\(curVer)）。可前往 GitHub Release 页面下载新版安装包。", "Version v\(rel.version) is available (current v\(curVer)). Visit the GitHub Release page to download the update."))
         }
         .fullScreenCover(isPresented: $store.showSelfieSing) {

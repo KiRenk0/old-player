@@ -14,6 +14,8 @@ actor LibraryScanner {
         let addedOrUpdated: Int
         let removed: Int
         let skippedFolders: Int
+        /// Protected downloads that were seen and left out, counted by the id of their streaming client.
+        let locked: [String: Int]
     }
 
     static func documentsDirectory() -> URL {
@@ -32,6 +34,7 @@ actor LibraryScanner {
         var seenUris: Set<String> = []
         var foundFiles: [(url: URL, size: Int64, modifiedAt: Int64)] = []
         var foundCues: [URL] = []
+        var locked: [String: String] = [:] // by path, because imported folders may lie inside each other
 
         for root in roots {
             let scoped = root.startAccessingSecurityScopedResource()
@@ -49,6 +52,8 @@ actor LibraryScanner {
                     }
                 } else if ext == "cue" {
                     foundCues.append(root)
+                } else if let app = StreamingDownloads.lockedBy(root.lastPathComponent) {
+                    locked[root.standardizedFileURL.path] = app.id
                 }
                 continue
             }
@@ -70,6 +75,8 @@ actor LibraryScanner {
                         let mod = Int64((values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000.0)
                         foundFiles.append((next, size, mod))
                     }
+                } else if let app = StreamingDownloads.lockedBy(next.lastPathComponent) {
+                    locked[next.standardizedFileURL.path] = app.id
                 }
             }
         }
@@ -156,7 +163,7 @@ actor LibraryScanner {
             }
         }
 
-        return ScanReport(addedOrUpdated: toUpsert.count, removed: removedCount, skippedFolders: roots.count - accessibleRoots)
+        return ScanReport(addedOrUpdated: toUpsert.count, removed: removedCount, skippedFolders: roots.count - accessibleRoots, locked: Dictionary(grouping: locked.values, by: { $0 }).mapValues(\.count))
     }
 
     private func fileStamp(_ url: URL) -> (size: Int64, modifiedAt: Int64)? {

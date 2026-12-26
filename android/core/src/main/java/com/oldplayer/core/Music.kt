@@ -284,9 +284,11 @@ class Music private constructor(val context: Context) {
             try { scanner.scanSource(sources.source(c.id), stopped) { say(t("正在读取 ${c.name}：$it 首", "Reading ${c.name}: $it songs"), false) }.let { (a, g) -> added += a; removed += g } }
             catch (e: IOException) { ensureActive(); ErrorLog.write("source", "${c.name}: ${e.message}", e); troubles.add("${c.name}：${e.message}") } // its songs stay, and the others are still asked
         }
+        val shut = if (byHand && r.locked.isNotEmpty()) "\n" + t("有加密的下载文件不能播放：${StreamingDownloads.describe(r.locked)}。它们只能在原来的软件里播放。",
+            "Protected downloads cannot be played: ${StreamingDownloads.describe(r.locked)}. Only their own app can play them.") else ""
         if (troubles.isNotEmpty()) message(troubles.joinToString("\n"))
-        else if (added + removed + r.failed.size > 0) message(t("更新了 $added 首，移除 $removed 首", "$added updated, $removed removed") + if (r.failed.isEmpty()) "" else t("，${r.failed.size} 个文件无法读取", ", ${r.failed.size} unreadable"))
-        else if (byHand) message(t("曲库已是最新", "The library is up to date"))
+        else if (added + removed + r.failed.size > 0) message(t("更新了 $added 首，移除 $removed 首", "$added updated, $removed removed") + if (r.failed.isEmpty()) "" else t("，${r.failed.size} 个文件无法读取", ", ${r.failed.size} unreadable") + shut)
+        else if (byHand) message(t("曲库已是最新", "The library is up to date") + shut)
     }
 
     /** Blocks; throws with a readable message. */

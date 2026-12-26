@@ -12,7 +12,8 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-data class ScanResult(val added: Int, val removed: Int, val failed: List<String>)
+/** @property locked protected downloads that were seen and left out, counted by the id of their streaming client */
+data class ScanResult(val added: Int, val removed: Int, val failed: List<String>, val locked: Map<String, Int>)
 
 /** Finds songs through the system's media index and in folders the user picked. Never writes to them. */
 class LibraryScanner(private val context: Context, private val db: LibraryDb, private val files: SongFiles) {
@@ -21,10 +22,11 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
     suspend fun scan(folders: List<String>, useIndex: Boolean, progress: (Int, Int) -> Unit): ScanResult = withContext(Dispatchers.IO) {
         val audio = LinkedHashMap<String, Found>()
         val cues = ArrayList<Found>()
+        val locked = HashMap<String, String>()
         val lost = ArrayList<String>()
         val treePaths = ArrayList<String>()
         for (folder in folders) try {
-            walk(Uri.parse(folder), audio, cues)
+            walk(Uri.parse(folder), audio, cues, locked)
             pathOf(DocumentsContract.getTreeDocumentId(Uri.parse(folder)))?.let { treePaths.add(it) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -55,7 +57,7 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
         // Without permission the index looks empty; that must not empty the library.
         val gone = known.keys.filter { u -> !u.startsWith("src://") && u !in audio && lost.none { u.startsWith(it) } && (useIndex || u.startsWith("content:")) }
         db.remove(gone)
-        ScanResult(todo.size - failed.size, gone.size, failed)
+        ScanResult(todo.size - failed.size, gone.size, failed, locked.values.groupingBy { it }.eachCount())
     }
 
     /** Reads what a server has. Returns how many songs are new and how many are gone. Blocks. */
@@ -105,7 +107,7 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
         }
     }
 
-    private fun walk(tree: Uri, audio: MutableMap<String, Found>, cues: MutableList<Found>) {
+    private fun walk(tree: Uri, audio: MutableMap<String, Found>, cues: MutableList<Found>, locked: MutableMap<String, String>) {
         val waiting = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
         val seen = HashSet<String>()
         while (waiting.isNotEmpty()) {
@@ -118,7 +120,10 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
                     val name = c.getString(1) ?: continue
                     if (c.getString(2) == Document.MIME_TYPE_DIR) { if (!name.startsWith('.')) waiting.add(id); continue }
                     val isCue = name.endsWith(".cue", true)
-                    if (!isCue && !AudioFiles.isAudio(name)) continue
+                    if (!isCue && !AudioFiles.isAudio(name)) {
+                        StreamingDownloads.lockedBy(name)?.let { locked[id] = it.id } // by document, because picked folders may lie inside each other
+                        continue
+                    }
                     val f = Found(DocumentsContract.buildDocumentUriUsingTree(tree, id).toString(), name, folder, c.getLong(3), c.getLong(4))
                     if (isCue) cues.add(f) else audio[f.uri] = f
                 }

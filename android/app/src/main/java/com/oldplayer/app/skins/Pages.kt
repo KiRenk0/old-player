@@ -69,6 +69,7 @@ fun Windows() {
                 is Window.Name -> NamePage(w)
                 is Window.SmartPlaylistEdit -> SmartPlaylistPage(w.id)
                 Window.Duplicates -> DuplicatesPage()
+                Window.Streaming -> StreamingPage()
                 Window.ErrorLogView -> ErrorLogPage()
                 Window.YearReport -> YearReportPage()
                 Window.Cast -> CastPage()

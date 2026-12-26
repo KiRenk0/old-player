@@ -43,8 +43,8 @@ targets:
         SWIFT_VERSION: "5.9"
         PRODUCT_BUNDLE_IDENTIFIER: com.oldplayer.ios
         PRODUCT_NAME: OldPlayer
-        MARKETING_VERSION: "1.10.0"
-        CURRENT_PROJECT_VERSION: "11000"
+        MARKETING_VERSION: "1.11.0"
+        CURRENT_PROJECT_VERSION: "11100"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: OldPlayerApp/Info.plist
         GENERATE_INFOPLIST_FILE: NO

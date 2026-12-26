@@ -17,7 +17,7 @@ jobs:
       - name: Build Windows app
         run: dotnet build windows/OldPlayer.App -m:1 -nodeReuse:false
       - name: Run portable Windows unit tests
-        run: dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false --filter "FullyQualifiedName~TextTests|FullyQualifiedName~SharedDataTests|FullyQualifiedName~PluginTests|FullyQualifiedName~Step2Tests|FullyQualifiedName~Step3Tests|FullyQualifiedName~Step4Tests|FullyQualifiedName~Step5Tests"
+        run: dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false --filter "FullyQualifiedName~TextTests|FullyQualifiedName~SharedDataTests|FullyQualifiedName~PluginTests|FullyQualifiedName~Step2Tests|FullyQualifiedName~Step3Tests|FullyQualifiedName~Step4Tests|FullyQualifiedName~Step5Tests|FullyQualifiedName~StreamingTests"
 
   android:
     runs-on: ubuntu-latest

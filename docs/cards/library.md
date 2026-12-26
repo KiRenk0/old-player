@@ -13,6 +13,7 @@ verified: e85faa1
 - 指纹 = 大小 + 修改时间，CUE 计入对应音频的指纹。大小和时间写 0 表示下次扫描再读。
 - `rating` 和 `added_at` 均有界面入口：两端都支持星级评分、“我喜欢的”（评分 ≥ 4）、“最近添加”和列表排序。
 - 响度只写数据库，不写文件。目标 −18 LUFS。
+- `StreamingDownloads`（三端）认识流媒体软件的加密扩展名和文件夹名，答案在 `shared/testdata/streaming.json`。扫描只统计加密文件（`ScanResult` 的 `Locked` / `locked`），不读取、不解密、不进数据库。下载位置只是候选：Windows 要真的找到歌曲、并且不是程序目录才列出，Android 只用来决定文件夹选择器从哪里打开。
 - `history` 是统计和“最近播放”的唯一来源。`LocalStats` 在内存里按时间范围（7 天、30 天、90 天、今年、全部）汇总曲目/艺术家/活跃天数与流派排行。
 
 ## 不变式
@@ -35,4 +36,4 @@ verified: e85faa1
 
 ## 检查
 
-`LibraryTests` 类（在 `EngineTests.cs` 里）、`TextTests.cs`、`SharedDataTest.kt`、`LibraryDbUpgradeTest.kt`。Android 的扫描和标签写入没有单元测试，要在设备上试 MP3、FLAC、M4A、OGG。
+`LibraryTests` 类（在 `EngineTests.cs` 里）、`TextTests.cs`、`SharedDataTest.kt`、`LibraryDbUpgradeTest.kt`、`StreamingTests.cs` / `StreamingTest.kt` / `StreamingTests.swift`。Android 的扫描和标签写入没有单元测试，要在设备上试 MP3、FLAC、M4A、OGG。

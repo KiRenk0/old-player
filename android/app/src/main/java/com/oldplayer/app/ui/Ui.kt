@@ -73,6 +73,7 @@ sealed interface Window {
     class Name(val title: String, val text: String, val done: (String) -> Unit) : Window
     class SmartPlaylistEdit(val id: Long?) : Window
     data object Duplicates : Window
+    data object Streaming : Window
     data object ErrorLogView : Window
     data object YearReport : Window
     data object Cast : Window
@@ -90,6 +91,8 @@ class Ui private constructor(val context: Context) {
     val settings = music.settings
     val covers = Covers(context, music.files, { settings.onlineCovers }, { music.plugins.cover(it) })
     var pendingExportName = ""
+    /** Where the folder picker opens next, null for where it was last. */
+    var folderHint: Uri? = null
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
@@ -162,6 +165,8 @@ class Ui private constructor(val context: Context) {
     val wishes = MutableSharedFlow<Wish>(extraBufferCapacity = 1)
     fun askToRead() { wishes.tryEmit(Wish.ReadMusic) }
     fun askForFolder() { wishes.tryEmit(Wish.PickFolder) }
+    /** @param place below the shared storage. The picker falls back to its own start when there is no such folder. */
+    fun askForFolder(place: String) { folderHint = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$place"); askForFolder() }
     fun wish(w: Wish) { wishes.tryEmit(w) }
     val writeAsks = MutableSharedFlow<WriteAsk>(extraBufferCapacity = 1)
     fun openSettings() { windows.add(Window.Settings) }
@@ -477,6 +482,10 @@ class Ui private constructor(val context: Context) {
         val all = if (ready) tracks else music.db.allTracks()
         val known = all.filter { it.uri == path }.sortedBy { it.cueStartMs }
         if (known.isNotEmpty()) { player.playAll(known, 0); return@launch }
+        StreamingDownloads.lockedBy(displayName ?: path)?.let {
+            music.message(t("这是${it.name}的加密下载文件，只能在原来的软件里播放", "This is a protected download of ${it.name} and only plays in its own app"))
+            return@launch
+        }
         try {
             val track = music.files.open(path).use { d ->
                 SongFiles.read(d, Track(uri = path), displayName?.takeIf { it.isNotBlank() } ?: Track.nameOf(path))

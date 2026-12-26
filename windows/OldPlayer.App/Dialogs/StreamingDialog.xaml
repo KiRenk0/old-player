@@ -1,0 +1,21 @@
+<d:DialogWindow x:Class="OldPlayer.App.Dialogs.StreamingDialog"
+                xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs"
+                xmlns:c="clr-namespace:OldPlayer.App.Controls"
+                Title="{c:Tr '导入流媒体下载的歌曲', 'Import streaming downloads'}"
+                Width="620" Height="460" MinWidth="520" MinHeight="380">
+    <DockPanel Margin="18">
+        <TextBlock x:Name="Status" DockPanel.Dock="Top" FontSize="13.5" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
+            <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '取消', 'Cancel'}" IsCancel="True" Margin="8,0,0,0"/>
+            <Button x:Name="AddButton" DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '加入曲库', 'Add to library'}" IsDefault="True" IsEnabled="False" Click="OnAdd"/>
+            <Button Style="{StaticResource GlossButton}" Content="{c:Tr '选择其他文件夹…', 'Choose another folder…'}" Click="OnBrowse"/>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" Foreground="{DynamicResource Pane.Dim}" FontSize="11.5" TextWrapping="Wrap" Margin="0,10,0,0"
+                   Text="{c:Tr '普通的 MP3、FLAC、M4A、OGG 可以直接播放，文件留在原处，之后新下载的歌曲会自动出现。会员歌曲常见的加密格式（.ncm、.mflac、.mgg、.kgm、.kwm 等）只能在原来的软件里播放，Old Player 不解密。YouTube Music 的离线内容存在它自己的应用里，其他软件读不到；你上传或购买并已导出的歌曲可以加入。', 'Ordinary MP3, FLAC, M4A and OGG files play directly. They stay where they are, and later downloads appear by themselves. Protected formats, common for members-only songs (.ncm, .mflac, .mgg, .kgm, .kwm and others), only play in their own app; Old Player does not decrypt them. Offline songs of YouTube Music are kept inside its app, out of reach of other programs; songs you uploaded or bought and have exported can be added.'}"/>
+        <Border BorderBrush="{DynamicResource Pane.Line}" BorderThickness="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Rows" Margin="10,4"/></ScrollViewer>
+        </Border>
+    </DockPanel>
+</d:DialogWindow>
