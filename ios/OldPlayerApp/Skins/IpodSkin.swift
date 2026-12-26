@@ -950,7 +950,7 @@ struct IpodSkin: View {
         var items: [PodItem] = [
             PodItem(
                 title: store.settings.vizLowRes ? Tr("画质：低清", "Quality: Low-res") : Tr("画质：高清", "Quality: HD"),
-                value: Tr("切换", "Toggle")
+                value: { Tr("切换", "Toggle") }
             ) {
                 store.settings.vizLowRes.toggle()
                 slideForward = true
