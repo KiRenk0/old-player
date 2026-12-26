@@ -12,6 +12,32 @@ public struct YearReportData: Sendable {
     public let topAlbums: [PlayStat]
     public let topGenre: String
     public let availableYears: [Int]
+
+    public init(
+        year: Int,
+        totalPlays: Int,
+        totalMs: Int64,
+        uniqueTracks: Int,
+        uniqueArtists: Int,
+        monthlyPlays: [Int],
+        topArtists: [PlayStat],
+        topSongs: [PlayStat],
+        topAlbums: [PlayStat],
+        topGenre: String,
+        availableYears: [Int]
+    ) {
+        self.year = year
+        self.totalPlays = totalPlays
+        self.totalMs = totalMs
+        self.uniqueTracks = uniqueTracks
+        self.uniqueArtists = uniqueArtists
+        self.monthlyPlays = monthlyPlays
+        self.topArtists = topArtists
+        self.topSongs = topSongs
+        self.topAlbums = topAlbums
+        self.topGenre = topGenre
+        self.availableYears = availableYears
+    }
 }
 
 /// Exact port of `YearReport.kt` / `YearReport.cs`.

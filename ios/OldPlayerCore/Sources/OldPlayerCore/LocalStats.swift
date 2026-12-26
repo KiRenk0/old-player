@@ -33,6 +33,34 @@ public struct LocalStatsSnapshot: Sendable {
     public let topSongs: [PlayStat]
     public let topAlbums: [PlayStat]
     public let topGenres: [PlayStat]
+
+    public init(
+        range: LocalStatsRange,
+        periodPlays: Int,
+        periodMs: Int64,
+        uniqueTracks: Int,
+        uniqueArtists: Int,
+        activeDays: Int,
+        allTimePlays: Int,
+        allTimeMs: Int64,
+        topArtists: [PlayStat],
+        topSongs: [PlayStat],
+        topAlbums: [PlayStat],
+        topGenres: [PlayStat]
+    ) {
+        self.range = range
+        self.periodPlays = periodPlays
+        self.periodMs = periodMs
+        self.uniqueTracks = uniqueTracks
+        self.uniqueArtists = uniqueArtists
+        self.activeDays = activeDays
+        self.allTimePlays = allTimePlays
+        self.allTimeMs = allTimeMs
+        self.topArtists = topArtists
+        self.topSongs = topSongs
+        self.topAlbums = topAlbums
+        self.topGenres = topGenres
+    }
 }
 
 /// Exact port of `LocalStats.kt` / `LocalStats.cs`.
