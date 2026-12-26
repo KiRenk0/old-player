@@ -1,6 +1,7 @@
 # Source this from Git Bash before any build:  source "/f/old player/env.sh"
 # Keeps every cache and temp file on F: and changes nothing system-wide.
-export OP_ROOT="/f/old player"
+# The checkout this file is in, so a second worktree builds itself and not the first one.
+export OP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # No spaces allowed here: the NDK and FFmpeg build scripts break on them.
 export OP_TOOLS="/f/oldplayer-tools"
 OP_TOOLS_W="F:/oldplayer-tools"
