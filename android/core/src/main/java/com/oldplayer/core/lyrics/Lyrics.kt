@@ -7,7 +7,59 @@ import org.w3c.dom.Element
 import org.w3c.dom.Node
 import kotlin.math.max
 
+enum class LyricStyle(val id: String) {
+    AppleMusic("apple"),
+    RetroKaraoke("retro"),
+    Standard("standard");
+
+    companion object {
+        fun normalize(id: String?): String = when (id?.lowercase()) {
+            RetroKaraoke.id -> RetroKaraoke.id
+            Standard.id -> Standard.id
+            else -> AppleMusic.id
+        }
+
+        fun parse(id: String?): LyricStyle = when (normalize(id)) {
+            RetroKaraoke.id -> RetroKaraoke
+            Standard.id -> Standard
+            else -> AppleMusic
+        }
+
+        fun next(id: String?): String = when (normalize(id)) {
+            AppleMusic.id -> RetroKaraoke.id
+            RetroKaraoke.id -> Standard.id
+            else -> AppleMusic.id
+        }
+    }
+}
+
+enum class SelfieFilter(val id: String) {
+    Natural("natural"),
+    StageNeon("stage"),
+    RetroKtv("retro"),
+    Noir("noir"),
+    WarmConcert("warm");
+
+    companion object {
+        fun normalize(id: String?): String = when (id?.lowercase()) {
+            StageNeon.id -> StageNeon.id
+            RetroKtv.id -> RetroKtv.id
+            Noir.id -> Noir.id
+            WarmConcert.id -> WarmConcert.id
+            else -> Natural.id
+        }
+
+        fun parse(id: String?): SelfieFilter = entries.firstOrNull { it.id == normalize(id) } ?: Natural
+    }
+}
+
 data class LyricWord(val startMs: Int, val endMs: Int, val text: String)
+
+data class KaraokeToken(val startMs: Int, val endMs: Int, val text: String, val charStart: Int, val charLength: Int)
+
+data class ActiveWordState(val tokenIndex: Int, val progress: Double, val charStart: Int, val charLength: Int)
+
+data class CountdownState(val active: Boolean, val nextLineIndex: Int, val remainingMs: Int, val progress: Double)
 
 data class LyricLine(val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?) {
     val hasWords get() = words.size > 1
@@ -24,6 +76,137 @@ data class LyricLine(val startMs: Int, val endMs: Int, val text: String, val wor
         }
         return done / max(1, words.sumOf { it.text.length })
     }
+
+    val effectiveEndMs: Int
+        get() {
+            if (hasWords && words.isNotEmpty()) return max(startMs, words.last().endMs)
+            val rawDur = endMs - startMs
+            if (rawDur <= 0) return startMs
+            return startMs + minOf(rawDur, maxOf(1200, minOf(9500, rawDur)))
+        }
+
+    /** Word-by-word tokens for karaoke rendering (true timings if present, else deterministic CJK/word split). */
+    fun karaokeWords(): List<KaraokeToken> {
+        if (text.isEmpty()) return emptyList()
+        if (hasWords) {
+            val mapped = ArrayList<KaraokeToken>(words.size)
+            var cursor = 0
+            for (w in words) {
+                if (w.text.isEmpty()) continue
+                val idx = text.indexOf(w.text, cursor)
+                val start: Int
+                val len: Int
+                if (idx >= 0) {
+                    start = idx
+                    len = w.text.length
+                    cursor = idx + len
+                } else {
+                    start = minOf(cursor, text.length)
+                    len = minOf(w.text.length, maxOf(0, text.length - start))
+                    cursor = start + len
+                }
+                mapped.add(KaraokeToken(w.startMs, max(w.startMs, w.endMs), w.text, start, len))
+            }
+            if (mapped.isNotEmpty()) return mapped
+        }
+
+        val rawDur = endMs - startMs
+        val span = if (rawDur > 0) minOf(rawDur, maxOf(1200, minOf(9500, rawDur))) else 3000
+        val effEnd = startMs + span
+        val pieces = tokenizeKaraoke(text)
+        if (pieces.isEmpty()) return listOf(KaraokeToken(startMs, effEnd, text, 0, text.length))
+
+        val weights = DoubleArray(pieces.size) { tokenWeight(pieces[it].third) }
+        val totalWeight = weights.sum().let { if (it > 0) it else 1.0 }
+        val tokens = ArrayList<KaraokeToken>(pieces.size)
+        var acc = 0.0
+        for (i in pieces.indices) {
+            val p = pieces[i]
+            val t0 = startMs + Math.round(span * acc / totalWeight).toInt()
+            acc += weights[i]
+            val t1 = if (i == pieces.lastIndex) effEnd else startMs + Math.round(span * acc / totalWeight).toInt()
+            tokens.add(KaraokeToken(t0, max(t0 + 1, t1), p.third, p.first, p.second))
+        }
+        return tokens
+    }
+
+    /** Smooth 0..1 character progress using [karaokeWords]. */
+    fun karaokeProgress(ms: Int): Double {
+        if (text.isEmpty() || ms <= startMs) return 0.0
+        val tokens = karaokeWords()
+        if (tokens.isEmpty()) return if (ms >= endMs) 1.0 else 0.0
+        if (ms >= tokens.last().endMs) return 1.0
+        var done = 0.0
+        val total = max(1, tokens.sumOf { it.charLength }).toDouble()
+        for (t in tokens) {
+            if (ms >= t.endMs) { done += t.charLength; continue }
+            if (ms > t.startMs) done += t.charLength * (ms - t.startMs) / max(1, t.endMs - t.startMs).toDouble()
+            break
+        }
+        return (done / total).coerceIn(0.0, 1.0)
+    }
+
+    fun activeWordState(ms: Int): ActiveWordState? {
+        val tokens = karaokeWords()
+        if (tokens.isEmpty() || ms < tokens.first().startMs || ms > tokens.last().endMs) return null
+        for (i in tokens.indices) {
+            val t = tokens[i]
+            if (ms < t.startMs) return null
+            if (ms <= t.endMs || i == tokens.lastIndex) {
+                val p = ((ms - t.startMs) / max(1, t.endMs - t.startMs).toDouble()).coerceIn(0.0, 1.0)
+                return ActiveWordState(i, p, t.charStart, t.charLength)
+            }
+        }
+        return null
+    }
+
+    private fun isCjk(c: Char): Boolean =
+        c in '\u4E00'..'\u9FFF' ||
+            c in '\u3400'..'\u4DBF' ||
+            c in '\u3040'..'\u30FF' ||
+            c in '\uAC00'..'\uD7AF' ||
+            c in '\u3005'..'\u3007'
+
+    private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c == '\'' || c == '’' || c == '-'
+
+    private fun tokenizeKaraoke(s: String): List<Triple<Int, Int, String>> {
+        val list = ArrayList<Triple<Int, Int, String>>()
+        var i = 0
+        val n = s.length
+        while (i < n) {
+            val start = i
+            val c = s[i]
+            if (isCjk(c)) {
+                i++
+            } else if (isWordChar(c)) {
+                i++
+                while (i < n && !isCjk(s[i]) && isWordChar(s[i])) i++
+            } else {
+                i++
+                while (i < n && !isCjk(s[i]) && !isWordChar(s[i])) i++
+                if (list.isNotEmpty()) {
+                    val prev = list.last()
+                    list[list.lastIndex] = Triple(prev.first, i - prev.first, s.substring(prev.first, i))
+                    continue
+                }
+            }
+            while (i < n && !isCjk(s[i]) && !isWordChar(s[i])) i++
+            list.add(Triple(start, i - start, s.substring(start, i)))
+        }
+        return list
+    }
+
+    private fun tokenWeight(s: String): Double {
+        var cjk = 0
+        var letters = 0
+        for (c in s) {
+            if (isCjk(c)) cjk++
+            else if (c.isLetterOrDigit()) letters++
+        }
+        if (cjk > 0) return cjk.toDouble()
+        if (letters > 0) return (letters * 0.35).coerceIn(0.7, 2.4)
+        return 0.25
+    }
 }
 
 data class LyricDocument(val lines: List<LyricLine>, val synced: Boolean) {
@@ -35,6 +218,25 @@ data class LyricDocument(val lines: List<LyricLine>, val synced: Boolean) {
             if (lines[mid].startMs <= ms) { found = mid; lo = mid + 1 } else hi = mid - 1
         }
         return found
+    }
+
+    /** Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`). */
+    fun countdownState(ms: Int): CountdownState {
+        if (!synced || lines.isEmpty()) return CountdownState(false, -1, 0, 0.0)
+        if (ms < lines[0].startMs && lines[0].startMs >= 2400) {
+            val gap = max(1, lines[0].startMs).toDouble()
+            return CountdownState(true, 0, lines[0].startMs - ms, (ms / gap).coerceIn(0.0, 1.0))
+        }
+        val cur = indexAt(ms)
+        if (cur >= 0 && cur + 1 < lines.size) {
+            val next = lines[cur + 1]
+            val curEnd = lines[cur].effectiveEndMs
+            if (ms > curEnd && ms < next.startMs && next.startMs - curEnd >= 2400) {
+                val gap = max(1, next.startMs - curEnd).toDouble()
+                return CountdownState(true, cur + 1, next.startMs - ms, ((ms - curEnd) / gap).coerceIn(0.0, 1.0))
+            }
+        }
+        return CountdownState(false, -1, 0, 0.0)
     }
 
     companion object { val EMPTY = LyricDocument(emptyList(), false) }

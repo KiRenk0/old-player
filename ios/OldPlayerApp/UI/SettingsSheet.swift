@@ -346,7 +346,21 @@ struct SettingsSheet: View {
                 }
 
                 // Lyrics (Opt-in Online)
-                Section(Tr("歌词", "Lyrics")) {
+                Section(Tr("歌词与唱歌", "Lyrics & Sing")) {
+                    Picker(Tr("卡拉OK歌词样式", "Karaoke Lyric Style"), selection: Binding(
+                        get: { store.settings.lyricStyle },
+                        set: { store.settings.lyricStyle = $0 }
+                    )) {
+                        ForEach(LyricStyle.allCases) { st in
+                            Text(st.title).tag(st)
+                        }
+                    }
+                    Button {
+                        dismiss()
+                        store.showSelfieSing = true
+                    } label: {
+                        Label(Tr("打开 Selfie Sing（唱歌模式）", "Open Selfie Sing (Karaoke Stage)"), systemImage: "music.mic")
+                    }
                     Toggle(Tr("启用在线歌词查找（LRCLIB）", "Online Lyrics Lookup (LRCLIB)"), isOn: Binding(
                         get: { store.settings.onlineLyricsEnabled },
                         set: { store.settings.onlineLyricsEnabled = $0 }

@@ -571,6 +571,7 @@ struct WmpSkin: View {
                         Image(systemName: store.playbackState == .playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 22, weight: .bold))
                             .foregroundColor(.white)
+                            .offset(x: store.playbackState == .playing ? 0 : 2)
                     }
                 }
                 Button { store.nextTrack() } label: {

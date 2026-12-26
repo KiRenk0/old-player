@@ -304,6 +304,7 @@ struct CarModeView: View {
                     Image(systemName: store.playbackState == .playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundColor(Color(hex: 0x08101A))
+                        .offset(x: store.playbackState == .playing ? 0 : 2.5)
                         .frame(width: 72, height: 72)
                         .background(accent, in: Circle())
                 }
@@ -634,6 +635,7 @@ struct CarModeView: View {
                 Image(systemName: store.playbackState == .playing ? "pause.fill" : "play.fill")
                     .font(.system(size: 22))
                     .foregroundColor(Color(hex: 0x08101A))
+                    .offset(x: store.playbackState == .playing ? 0 : 2)
                     .frame(width: 48, height: 48)
                     .background(accent, in: Circle())
             }

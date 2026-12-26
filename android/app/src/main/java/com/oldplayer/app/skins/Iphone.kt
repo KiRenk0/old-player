@@ -101,7 +101,7 @@ fun BarButton(text: String?, modifier: Modifier = Modifier, back: Boolean = fals
             drawPath(shape, color(0x70101C30), style = Stroke(1.dp.toPx()))
             if (down) drawPath(shape, 32.dark)
         }.padding(start = if (back) 17.dp else 10.dp, end = 10.dp), Alignment.Center) {
-            if (icon != null) Glyph(icon, Color.White, 18.dp)
+            if (icon != null) Glyph(icon, Color.White, 18.dp, Modifier.offset(x = if (icon === Icons.Play && text == null) 1.dp else 0.dp))
             if (text != null) Words(text, Color.White, if ('\n' in text) 10.5.sp else 13.sp, bold = true, lines = 2, align = TextAlign.Center, shadow = engraved)
         }
     }
@@ -374,7 +374,7 @@ private fun Player(modifier: Modifier, onBack: (() -> Unit)?, onFlow: () -> Unit
 @Composable
 private fun Big(name: String, icon: Path, onClick: () -> Unit) = Press(name, onClick, Modifier.size(84.dp, 52.dp)) { down ->
     if (down) Canvas(Modifier.fillMaxSize()) { drawCircle(Brush.radialGradient(listOf(56.light, Color.Transparent), radius = size.height * 0.75f), size.height * 0.75f) }
-    Glyph(icon, glass(0.0 to 0xFFFFFF, 0.5 to 0xF2F2F2, 0.51 to 0xD4D4D4, 1.0 to 0xEDEDED), 36.dp)
+    Glyph(icon, glass(0.0 to 0xFFFFFF, 0.5 to 0xF2F2F2, 0.51 to 0xD4D4D4, 1.0 to 0xEDEDED), 36.dp, Modifier.offset(x = if (icon === Icons.Play) 1.5.dp else 0.dp))
 }
 
 /** A chrome knob on a blue groove. */

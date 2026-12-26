@@ -125,119 +125,334 @@ struct StarRatingView: View {
     }
 }
 
-// MARK: - Synced Lyrics View (with word-level highlight & per-track offset)
+// MARK: - Synced Karaoke Lyrics View (Apple Music / Retro KTV / Standard + Sing Controls)
 
 struct LyricsScrollView: View {
     @EnvironmentObject private var store: PlayerStore
     var primaryColor: Color = .white
     var secondaryColor: Color = .white.opacity(0.45)
     var fontSize: CGFloat = 18
+    var showControlsBar: Bool = true
+    var styleOverride: LyricStyle? = nil
 
     var body: some View {
         let doc = store.lyrics
+        let style = styleOverride ?? store.settings.lyricStyle
         let offsetMs = store.currentTrack?.lyricOffsetMs ?? 0
-        let adjustedMs = Int(store.positionMs) + offsetMs
-        let activeIdx = doc.synced ? doc.indexAt(ms: adjustedMs) : -1
 
-        VStack(spacing: 0) {
-            if doc.lines.isEmpty {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Image(systemName: "text.quote")
-                        .font(.system(size: 36))
-                        .foregroundColor(secondaryColor)
-                    Text(Tr("暂无歌词", "No lyrics"))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(primaryColor.opacity(0.8))
-                    if !store.settings.onlineLyricsEnabled {
-                        Text(Tr("可在设置中启用在线歌词查找（LRCLIB）", "Online lyrics lookup (LRCLIB) can be enabled in Settings"))
-                            .font(.system(size: 12))
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: store.playbackState != .playing)) { context in
+            let adjustedMs = Int(store.interpolatedPositionMs(at: context.date)) + offsetMs
+            let activeIdx = doc.synced ? doc.indexAt(ms: adjustedMs) : -1
+            let countdown = doc.synced ? doc.countdownState(ms: adjustedMs) : CountdownState(active: false, nextLineIndex: -1, remainingMs: 0, progress: 0)
+
+            VStack(spacing: 0) {
+                if doc.lines.isEmpty {
+                    VStack(spacing: 10) {
+                        Spacer()
+                        Image(systemName: "text.quote")
+                            .font(.system(size: 36))
                             .foregroundColor(secondaryColor)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 28)
-                    }
-                    Spacer()
-                }
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 14) {
-                            Spacer().frame(height: 36)
-                            ForEach(Array(doc.lines.enumerated()), id: \.offset) { idx, line in
-                                let isActive = idx == activeIdx
-                                VStack(spacing: 4) {
-                                    Text(line.text)
-                                        .font(.system(size: isActive ? fontSize + 2 : fontSize, weight: isActive ? .bold : .regular))
-                                        .foregroundColor(isActive ? primaryColor : secondaryColor)
-                                        .multilineTextAlignment(.center)
-                                        .scaleEffect(isActive ? 1.03 : 1.0)
-                                    if let trans = line.translation, !trans.isEmpty {
-                                        Text(trans)
-                                            .font(.system(size: max(12, fontSize - 4)))
-                                            .foregroundColor(isActive ? primaryColor.opacity(0.8) : secondaryColor.opacity(0.75))
-                                            .multilineTextAlignment(.center)
-                                    }
-                                    if isActive && line.hasWords {
-                                        GeometryReader { barGeo in
-                                            let p = line.progress(ms: adjustedMs)
-                                            RoundedRectangle(cornerRadius: 1.5)
-                                                .fill(primaryColor.opacity(0.55))
-                                                .frame(width: barGeo.size.width * p, height: 2)
-                                                .frame(maxWidth: .infinity, alignment: .center)
-                                        }
-                                        .frame(width: 90, height: 2)
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                .id(idx)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if doc.synced {
-                                        store.seek(toMs: Int64(max(0, line.startMs - offsetMs)))
-                                    }
-                                }
-                            }
-                            Spacer().frame(height: 60)
+                        Text(Tr("暂无歌词", "No lyrics"))
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(primaryColor.opacity(0.8))
+                        if !store.settings.onlineLyricsEnabled {
+                            Text(Tr("可在设置中启用在线歌词查找（LRCLIB）", "Online lyrics lookup (LRCLIB) can be enabled in Settings"))
+                                .font(.system(size: 12))
+                                .foregroundColor(secondaryColor)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 28)
                         }
+                        Spacer()
                     }
-                    .onChange(of: activeIdx) { _, newIdx in
-                        if newIdx >= 0 {
-                            withAnimation(.easeInOut(duration: 0.28)) {
-                                proxy.scrollTo(newIdx, anchor: .center)
-                            }
-                        }
-                    }
-                }
-            }
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: style == .appleMusic ? 18 : 14) {
+                                Spacer().frame(height: 36)
+                                ForEach(Array(doc.lines.enumerated()), id: \.offset) { idx, line in
+                                    let isActive = idx == activeIdx
+                                    let dist = activeIdx >= 0 ? abs(idx - activeIdx) : 0
+                                    let rowOpacity = (style == .appleMusic && doc.synced)
+                                        ? max(0.28, 1.0 - Double(dist) * 0.14)
+                                        : 1.0
 
-            if !doc.lines.isEmpty && doc.synced && store.currentTrack != nil {
-                HStack(spacing: 12) {
-                    Button {
-                        store.adjustLyricOffset(by: -500)
-                    } label: {
-                        Text("-0.5s")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.14), in: Capsule())
-                    }
-                    Text(String(format: "%@ %+d ms", Tr("歌词时间", "Offset"), offsetMs))
-                        .font(.system(size: 11))
-                        .foregroundColor(secondaryColor)
-                    Button {
-                        store.adjustLyricOffset(by: 500)
-                    } label: {
-                        Text("+0.5s")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.14), in: Capsule())
+                                    VStack(spacing: 6) {
+                                        if countdown.active && countdown.nextLineIndex == idx && style != .standard {
+                                            karaokeCountdownView(style: style, cd: countdown)
+                                                .padding(.bottom, 2)
+                                        }
+
+                                        if isActive {
+                                            activeLineView(line: line, style: style, adjustedMs: adjustedMs)
+                                                .scaleEffect(style == .appleMusic ? 1.05 : 1.03)
+                                        } else {
+                                            Text(line.text)
+                                                .font(.system(size: fontSize, weight: style == .retroKaraoke ? .bold : .semibold))
+                                                .foregroundColor(secondaryColor)
+                                                .multilineTextAlignment(.center)
+                                                .scaleEffect(style == .appleMusic ? max(0.90, 0.96 - Double(max(0, dist - 1)) * 0.015) : 1.0)
+                                        }
+
+                                        if let trans = line.translation, !trans.isEmpty {
+                                            Text(trans)
+                                                .font(.system(size: max(12, fontSize - 4)))
+                                                .foregroundColor(isActive ? primaryColor.opacity(0.82) : secondaryColor.opacity(0.75))
+                                                .multilineTextAlignment(.center)
+                                        }
+                                    }
+                                    .opacity(rowOpacity)
+                                    .padding(.horizontal, 20)
+                                    .id(idx)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        if doc.synced {
+                                            store.seek(toMs: Int64(max(0, line.startMs - offsetMs)))
+                                        }
+                                    }
+                                }
+                                Spacer().frame(height: 60)
+                            }
+                        }
+                        .onChange(of: activeIdx) { _, newIdx in
+                            if newIdx >= 0 {
+                                withAnimation(.easeInOut(duration: 0.30)) {
+                                    proxy.scrollTo(newIdx, anchor: .center)
+                                }
+                            }
+                        }
                     }
                 }
-                .foregroundColor(primaryColor)
-                .padding(.vertical, 6)
+
+                if showControlsBar && store.currentTrack != nil {
+                    karaokeBottomBar(doc: doc, offsetMs: offsetMs)
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private func activeLineView(line: LyricLine, style: LyricStyle, adjustedMs: Int) -> some View {
+        switch style {
+        case .appleMusic:
+            let tokens = line.karaokeWords()
+            let active = line.activeWordState(ms: adjustedMs)
+            let p = line.karaokeProgress(ms: adjustedMs)
+            let activeSize = fontSize + 3
+            ZStack {
+                Text(line.text)
+                    .font(.system(size: activeSize, weight: .bold))
+                    .foregroundColor(secondaryColor)
+                    .multilineTextAlignment(.center)
+
+                Text(line.text)
+                    .font(.system(size: activeSize, weight: .bold))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.white, Color(hex: 0xFFF4CC)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .shadow(color: Color(hex: 0xFFF2C6).opacity(0.55), radius: active != nil ? 8 : 3)
+                    .multilineTextAlignment(.center)
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            let sweep = min(1.0, max(0.0, p))
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .white, location: max(0, sweep - 0.08)),
+                                    .init(color: .white.opacity(0.85), location: sweep),
+                                    .init(color: .clear, location: min(1.0, sweep + 0.08))
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: geo.size.width)
+                        }
+                    }
+                    .offset(y: active.map { -2.5 * sin($0.progress * .pi) } ?? 0)
+            }
+            .animation(.linear(duration: 0.04), value: tokens.count)
+
+        case .retroKaraoke:
+            let p = line.karaokeProgress(ms: adjustedMs)
+            let activeSize = fontSize + 2
+            ZStack {
+                // Dark KTV outline + crisp white base
+                Text(line.text)
+                    .font(.system(size: activeSize, weight: .heavy))
+                    .foregroundColor(Color(hex: 0xF4FAFF))
+                    .shadow(color: Color(hex: 0x0A1424), radius: 0, x: -1.5, y: -1.5)
+                    .shadow(color: Color(hex: 0x0A1424), radius: 0, x: 1.5, y: -1.5)
+                    .shadow(color: Color(hex: 0x0A1424), radius: 0, x: -1.5, y: 1.5)
+                    .shadow(color: Color(hex: 0x0A1424), radius: 0, x: 1.5, y: 1.5)
+                    .multilineTextAlignment(.center)
+
+                // Classic cyan-to-gold KTV wipe
+                Text(line.text)
+                    .font(.system(size: activeSize, weight: .heavy))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [Color(hex: 0x00E5FF), Color(hex: 0x7FF5C8), Color(hex: 0xFFE066)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .multilineTextAlignment(.center)
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .frame(width: max(0, geo.size.width * p))
+                        }
+                    }
+            }
+
+        case .standard:
+            let p = line.hasWords ? line.progress(ms: adjustedMs) : 1.0
+            ZStack {
+                Text(line.text)
+                    .font(.system(size: fontSize + 2, weight: .bold))
+                    .foregroundColor(line.hasWords ? secondaryColor : primaryColor)
+                    .multilineTextAlignment(.center)
+                if line.hasWords {
+                    Text(line.text)
+                        .font(.system(size: fontSize + 2, weight: .bold))
+                        .foregroundColor(primaryColor)
+                        .multilineTextAlignment(.center)
+                        .mask(alignment: .leading) {
+                            GeometryReader { geo in
+                                Rectangle().frame(width: max(0, geo.size.width * p))
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func karaokeCountdownView(style: LyricStyle, cd: CountdownState) -> some View {
+        if style == .appleMusic {
+            HStack(spacing: 10) {
+                ForEach(0..<3, id: \.self) { i in
+                    let segStart = Double(i) / 3.0
+                    let segFill = min(1.0, max(0.0, (cd.progress - segStart) * 3.0))
+                    Circle()
+                        .fill(Color.white.opacity(0.28 + 0.72 * segFill))
+                        .frame(width: 9, height: 9)
+                        .scaleEffect(0.85 + 0.30 * sin(segFill * .pi * 0.5))
+                }
+            }
+        } else {
+            let secs = max(1, min(3, Int(ceil(Double(cd.remainingMs) / 1000.0))))
+            let filled = 4 - secs
+            HStack(spacing: 8) {
+                Text("\(secs)")
+                    .font(.system(size: 16, weight: .heavy))
+                    .foregroundColor(Color(hex: 0xFFE066))
+                    .shadow(color: Color(hex: 0x0A1424), radius: 1)
+                ForEach(0..<3, id: \.self) { i in
+                    Circle()
+                        .fill(i < filled ? Color(hex: 0xFFE066) : Color.white.opacity(0.32))
+                        .frame(width: 8, height: 8)
+                }
+            }
+        }
+    }
+
+    private func karaokeBottomBar(doc: LyricDocument, offsetMs: Int) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                // Lyric Style toggle chip
+                Button {
+                    store.settings.lyricStyle = store.settings.lyricStyle.next
+                } label: {
+                    Text(store.settings.lyricStyle.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                }
+
+                // Sing vocal attenuation toggle
+                Button {
+                    store.setSing(enabled: !store.singEnabled)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "music.mic")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(Tr("唱歌", "Sing"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(store.singEnabled ? Color(hex: 0xFF3B6B).opacity(0.88) : Color.white.opacity(0.16), in: Capsule())
+                }
+
+                // Selfie Sing camera stage
+                Button {
+                    store.showSelfieSing = true
+                } label: {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.16), in: Capsule())
+                }
+
+                if !doc.lines.isEmpty && doc.synced {
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        Button {
+                            store.adjustLyricOffset(by: -500)
+                        } label: {
+                            Text("-0.5s")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(Color.white.opacity(0.14), in: Capsule())
+                        }
+                        Text(String(format: "%+d", offsetMs))
+                            .font(.system(size: 10))
+                            .foregroundColor(secondaryColor)
+                            .monospacedDigit()
+                        Button {
+                            store.adjustLyricOffset(by: 500)
+                        } label: {
+                            Text("+0.5s")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(Color.white.opacity(0.14), in: Capsule())
+                        }
+                    }
+                }
+            }
+            .foregroundColor(primaryColor)
+
+            if store.singEnabled {
+                HStack(spacing: 8) {
+                    Text(Tr("人声", "Vocal"))
+                        .font(.system(size: 11))
+                        .foregroundColor(secondaryColor)
+                    Slider(
+                        value: Binding(
+                            get: { Double(store.settings.singVocalLevel) },
+                            set: { store.setSing(enabled: true, vocalLevel: Float($0)) }
+                        ),
+                        in: 0...1
+                    )
+                    .tint(Color(hex: 0xFF3B6B))
+                    Text("\(Int((store.settings.singVocalLevel * 100).rounded()))%")
+                        .font(.system(size: 11))
+                        .foregroundColor(primaryColor)
+                        .monospacedDigit()
+                        .frame(width: 36, alignment: .trailing)
+                }
+                .padding(.horizontal, 4)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }
 

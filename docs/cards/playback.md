@@ -8,7 +8,8 @@ verified: e85faa1
 
 ## 事实
 
-- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（均衡器 → `AudioTap` → 音量 → 限幅）。
+- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（均衡器 → 参数均衡器 → `VocalRemover` 人声衰减 → `AudioTap` → 音量 → 限幅）。
+- **唱歌模式（Apple Music Sing 本地人声衰减）**（三端）：`VocalRemover` 使用零延迟、零内存分配的 3 段 TPT 状态变量滤波器（SVF，180 Hz / 6800 Hz 严格互补拆分）+ 自适应 Mid/Side 衰减（保留低频鼓点与宽声场伴奏），支持 `0%–100%` 实时人声滑块调节；关闭或 `100%` 时零开销直通。Windows 在 `FillDevice`、Android 在 `fill`、iOS 通过零分配 `VocalRemoverAudioUnit`（`AUAudioUnit`）在音频渲染线程内执行；比特完美输出时自动旁路。
 - 剩余 < 5 秒 + 淡化时长时，用 `next(after)` 要下一首并提前打开，写进同一个缓冲，这就是无缝衔接。
 - 每首歌一个 `Segment`。位置、`ItemStarted`、可视化都按“听到的帧”算：`_read - LatencyFrames`。
 - 下一首的设备格式不合适：设 `_reopenWith`，缓冲放完后重开设备。只发生在跟随歌曲采样率的输出上。

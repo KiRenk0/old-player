@@ -94,6 +94,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _skin = Skins.Any(s => s.Id == settings.Skin) ? settings.Skin : "wmp11";
         _currentViz = AllViz.FirstOrDefault(p => p.Id == settings.Viz) ?? AllViz[0];
         _vizLowRes = settings.VizLowRes;
+        _lyricStyle = LyricStyles.Normalize(settings.LyricStyle);
+        _vocalLevel = Math.Clamp(settings.SingVocalLevel, 0f, 1f);
+        _selfieFilter = SelfieFilters.Normalize(settings.SelfieFilter);
+        Player.Engine.SetSing(false, _vocalLevel);
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         Reload();
@@ -866,7 +870,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReplayGain: Settings.Engine.ReplayGain.ToString(), ReplayGainPreampDb: Settings.Engine.ReplayGainPreampDb,
         CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
         OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
-        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes);
+        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes, LyricStyle: Settings.LyricStyle);
 
     public void ExportBackup(string path)
     {
@@ -911,6 +915,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (Enum.TryParse<RepeatMode>(s.Repeat, out var rep)) Repeat = rep;
             if (s.WheelClicks != null) Settings.WheelClicks = s.WheelClicks.Value;
             if (s.VizLowRes != null) VizLowRes = s.VizLowRes.Value;
+            if (s.LyricStyle != null) LyricStyle = LyricStyles.Normalize(s.LyricStyle);
             Settings.Save();
 
             var res = Backup.Restore(Library, data);
@@ -935,8 +940,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _skin;
     [ObservableProperty] private VizPreset _currentViz;
     [ObservableProperty] private bool _vizLowRes;
+    [ObservableProperty] private string _lyricStyle;
+    [ObservableProperty] private bool _singEnabled;
+    [ObservableProperty] private float _vocalLevel;
+    [ObservableProperty] private string _selfieFilter;
 
     public string VizQualityLabel => VizLowRes ? Tr("低清", "SD") : Tr("高清", "HD");
+    public string LyricStyleLabel => LyricStyle switch
+    {
+        LyricStyles.RetroKaraoke => Tr("老式 KTV", "Retro KTV"),
+        LyricStyles.Standard => Tr("标准", "Standard"),
+        _ => "Apple Music",
+    };
+    public bool IsAppleLyricStyle => LyricStyle == LyricStyles.AppleMusic;
+    public bool IsRetroLyricStyle => LyricStyle == LyricStyles.RetroKaraoke;
+    public bool IsStandardLyricStyle => LyricStyle == LyricStyles.Standard;
+    public string VocalLevelText => $"{(int)Math.Round(VocalLevel * 100)}%";
 
     partial void OnSkinChanged(string value) => Settings.Skin = value;
     partial void OnCurrentVizChanged(VizPreset value) => Settings.Viz = value.Id;
@@ -946,10 +965,49 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings.Save();
         OnPropertyChanged(nameof(VizQualityLabel));
     }
+    partial void OnLyricStyleChanged(string value)
+    {
+        var norm = LyricStyles.Normalize(value);
+        if (norm != value) { _lyricStyle = norm; }
+        Settings.LyricStyle = norm;
+        Settings.Save();
+        OnPropertyChanged(nameof(LyricStyleLabel));
+        OnPropertyChanged(nameof(IsAppleLyricStyle));
+        OnPropertyChanged(nameof(IsRetroLyricStyle));
+        OnPropertyChanged(nameof(IsStandardLyricStyle));
+    }
+    partial void OnSingEnabledChanged(bool value)
+    {
+        Player.Engine.SetSing(value, VocalLevel);
+        if (value && Player.Engine.IsDspBypass)
+            ShowMessage(Tr("比特完美输出下无法衰减人声，请切换到共享输出", "Vocal attenuation is bypassed in bit-perfect mode"));
+        else if (value)
+            ShowMessage(Tr($"唱歌模式已开启（人声 {VocalLevelText}）", $"Sing mode on (vocals {VocalLevelText})"));
+    }
+    partial void OnVocalLevelChanged(float value)
+    {
+        var clamped = Math.Clamp(value, 0f, 1f);
+        if (Math.Abs(clamped - value) > 1e-4f) _vocalLevel = clamped;
+        Settings.SingVocalLevel = clamped;
+        Settings.Save();
+        Player.Engine.SetSing(SingEnabled, clamped);
+        OnPropertyChanged(nameof(VocalLevelText));
+    }
+    partial void OnSelfieFilterChanged(string value)
+    {
+        var norm = SelfieFilters.Normalize(value);
+        if (norm != value) _selfieFilter = norm;
+        Settings.SelfieFilter = norm;
+        Settings.Save();
+    }
+
     [RelayCommand] private void SetSkin(string id) => Skin = id;
     [RelayCommand] private void NextViz() => StepViz(1);
     [RelayCommand] private void PreviousViz() => StepViz(-1);
     [RelayCommand] private void ToggleVizLowRes() => VizLowRes = !VizLowRes;
+    [RelayCommand] private void ToggleSing() => SingEnabled = !SingEnabled;
+    [RelayCommand] private void CycleLyricStyle() => LyricStyle = LyricStyles.Next(LyricStyle);
+    [RelayCommand] public void SetLyricStyle(string id) => LyricStyle = LyricStyles.Normalize(id);
 
     private void StepViz(int by)
     {

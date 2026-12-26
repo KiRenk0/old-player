@@ -12,7 +12,7 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-26，版本 1.9.2）
+## 当前状态（2026-12-26，版本 1.10.0）
 
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
@@ -32,12 +32,19 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 - **新增 CarPlay（iOS）与 CarLife / 车载大屏界面（Android + iOS，仅移动端）**：
   - **iOS**：新增 `CarPlayBrowser`（含 `Phase3Tests.testCarPlayBrowserTreeSearchAndQueue` 单测）、`CarPlaySceneDelegate`（原生 `CPTabBarTemplate` 4 标签 + `CPNowPlayingTemplate` 喜欢/随机/循环与队列联动 + 异步缩略图）、`CarModeView`（高对比度应用内驾驶界面）、`OldPlayer.carplay.entitlements`，并在 `PlayerStore.shared` / `AudioEngineController` / `Info.plist` / `project.yml` / `.github/workflows/ios.yml` 完成接入与校验（`swift test` / `xcodebuild` 待 macOS CI 验证）。
   - **Android**：增强 `AutoBrowser`（`NodeKind`、`coverTrack`、`SONGS_ID`/`GENRES_ID`/`CAR_RECENT_ID`/`SUGGESTED_ID` 与语音搜索 `resolveSearchQueue`）和 `PlaybackService`（封面缩略图 `LruCache`、`CONTENT_STYLE`、语音搜索 `onAddMediaItems` 及喜欢/随机/循环自定义按钮）；`AndroidManifest.xml` 增加 `resizeableActivity`、`android.car.app.car_compatibility` 与 `com.baidu.carlife.media_support`；新增 `CarMode.kt` 大按钮车载大屏界面、`Settings.autoCarMode`（连接 `UI_MODE_TYPE_CAR` 自动切换）、`SettingsPages.kt` 与 `Ui.skinMenu` 入口；扩展 `AndroidAutoAndWidgetTest` 并新增 `CarLifeShots` / `CarLifePortraitShot`（均通过并目检截图）。
-- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
+- **新增逐字卡拉OK动效、Apple Music 唱歌（本机实时人声衰减）与 Selfie Sing 舞台（`v1.10.0`，Windows / Android / iOS 全端）**：
+  - **内核对齐（不改动 `shared/testdata/core.json`）**：三端 `Lyrics.cs`/`Lyrics.kt`/`Lyrics.swift` 新增 `LyricStyle`（`apple` / `retro` / `standard`）、`SelfieFilter`（`natural` / `stage` / `retro` / `noir` / `warm`）、`KaraokeToken` / `ActiveWordState` / `CountdownState`、`LyricLine.KaraokeWords()`（保留真实逐字时间，整行歌词确定性拆分中日韩单字与英文单词）、`KaraokeProgress()` 与间奏倒计时；三端 `Dsp.cs`/`Dsp.kt`/`Dsp.swift` 新增零延迟零内存分配 3 段 TPT SVF（180 Hz / 6800 Hz 互补拆分）自适应 Mid/Side `VocalRemover`（接入 Windows `FillDevice`、Android `fill`、iOS `VocalRemoverAudioUnit`）；`BackupSettings` 新增可选 `lyricStyle` 字段。
+  - **Windows**：升级 `LyricsView.cs`（Apple Music 逐字径向柔光+微浮+距离淡出+`• • •`、老式 KTV 粗描边青金擦除+`3·2·1`、标准样式）与 `DesktopLyrics.cs`；`LyricsPane` / `SkinWindow`（`Ctrl+K`）/ `SettingsDialog` 接入样式与唱歌/人声滑块；新增 `SelfieCamera.cs`（WinRT `MediaCapture` 仅视频，不影响 WASAPI）与 `SelfieSingWindow.xaml/.cs`（5 种滤镜、节拍光框、镜像/切镜、封面舞台降级）。
+  - **Android**：升级 `LyricsView.kt`（含径向柔光优化与控制条）与 `FloatingLyrics.kt`；`AndroidManifest.xml` 增加可选 `CAMERA` 权限；新增 `SelfieSing.kt`（Camera2 → GPU `TextureView` 零拷贝 + `ColorMatrixColorFilter` 滤镜 + 封面舞台降级）及 `Icons.Mic`/`Camera`；`App.kt` 避让 Selfie Sing 底部栏显示 Toast 并保持屏幕常亮。
+  - **iOS**：`project.yml` 升至 `1.10.0`（`11000`）并链接 `AudioToolbox.framework`，`Info.plist` 增加 `NSCameraUsageDescription`；`AudioEngineController.swift` 接入 `VocalRemoverAudioUnit`（`OSAllocatedUnfairLock.withLockIfAvailable` 零阻塞）；升级 `SharedUI.swift` `LyricsScrollView` 为 60fps `TimelineView` 卡拉OK渲染与控制条；新增 `SelfieSingView.swift`（`AVCaptureSession` 仅视频 + `automaticallyConfiguresApplicationAudioSession = false` + `AVCaptureVideoPreviewLayer`）。
+  - **自动测试与截图**：Windows `164/164` 全部通过（含新增 `SingAndKaraokeTests` 6 项）；Android `:core` `56/56` 通过（含 `SingAndKaraokeTest` 4 项），`:app` `SingAndKaraokeShots` 通过并目检 `selfie-sing-apple-zh.png`、`selfie-sing-retro-zh.png`、`selfie-sing-neon-en.png`；iOS `Phase3Tests.testVocalRemoverAndKaraokeLyrics` 待 macOS CI 跑通。
+  - **播放图标光学居中微调**：三端皮肤中三角形播放图标略微右移以实现视觉居中。
+- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真机实测 **Selfie Sing 摄像头预览、滤镜、听感人声衰减与逐字卡拉OK帧率**；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
-1. 发布 `v1.9.2`（含 CarPlay / CarLife 改动），待 GitHub Actions `macos-15-intel` 跑通 `swift test`（含 `testCarPlayBrowserTreeSearchAndQueue`）与 `xcodebuild` 无签名 `.ipa`，并完成 Windows/Android/插件打包与 Release。
-2. 使用 Sideloadly / 爱思助手将 `v1.9.2` `.ipa` 覆盖更新到已连接的 iPhone 12（iOS 27.4），实测皮肤即时切换、Cover Flow 动效、转盘震动强度与车载大屏模式；Android 真机连接 CarLife / Android Auto 实测。
+1. 推送 `v1.10.0` 至 `origin/main`，确认 GitHub Actions `macos-15-intel` 跑通 `swift test` 与无签名 `.ipa` 构建，下载产物并执行 `native/package.sh windows windows-setup android plugins` 与 `native/release.sh` 发布 GitHub Release `v1.10.0`。
+2. 在 Windows / Android / iPhone 真机实测 `v1.10.0` 的逐字卡拉OK动效、唱歌人声衰减听感与 Selfie Sing 摄像头舞台。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

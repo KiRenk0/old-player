@@ -84,7 +84,7 @@
                     <TextBlock DockPanel.Dock="Right" Text="{Binding FormatText}" FontFamily="Consolas" FontSize="11" Foreground="#39FF6A" VerticalAlignment="Center" Margin="10,0"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Previous}" Command="{Binding PreviousCommand}" Width="34"/>
-                        <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Play}" Command="{Binding PlayPauseCommand}" Width="38"/>
+                        <Button Style="{StaticResource PlayIconButton}" Width="38"/>
                         <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Stop}" Command="{Binding StopCommand}" Width="34"/>
                         <Button Style="{StaticResource IconButton}" Content="{StaticResource I.Next}" Command="{Binding NextCommand}" Width="34"/>
                         <Button Style="{StaticResource ShuffleButton}" Margin="10,0,0,0"/>

@@ -414,7 +414,7 @@ private fun CarNowPlayingCard(modifier: Modifier, portrait: Boolean = false) {
                             .background(if (down) color(0x72BEFF) else CarAccent),
                         Alignment.Center,
                     ) {
-                        Glyph(if (ui.playing) Icons.Pause else Icons.Play, CarAccentInk, 30.dp)
+                        Glyph(if (ui.playing) Icons.Pause else Icons.Play, CarAccentInk, 30.dp, Modifier.offset(x = if (ui.playing) 0.dp else 1.5.dp))
                     }
                 }
 
@@ -761,7 +761,7 @@ private fun CarCompactMiniBar() {
         }
         Press(if (ui.playing) t("暂停", "Pause") else t("播放", "Play"), ui.player::toggle, Modifier.size(48.dp)) {
             Box(Modifier.fillMaxSize().clip(CircleShape).background(CarAccent), Alignment.Center) {
-                Glyph(if (ui.playing) Icons.Pause else Icons.Play, CarAccentInk, 22.dp)
+                Glyph(if (ui.playing) Icons.Pause else Icons.Play, CarAccentInk, 22.dp, Modifier.offset(x = if (ui.playing) 0.dp else 1.dp))
             }
         }
         Press(t("下一首", "Next"), ui.player::next, Modifier.size(44.dp)) {

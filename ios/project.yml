@@ -35,13 +35,14 @@ targets:
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: CarPlay.framework
+      - sdk: AudioToolbox.framework
     settings:
       base:
         SWIFT_VERSION: "5.9"
         PRODUCT_BUNDLE_IDENTIFIER: com.oldplayer.ios
         PRODUCT_NAME: OldPlayer
-        MARKETING_VERSION: "1.9.2"
-        CURRENT_PROJECT_VERSION: "10903"
+        MARKETING_VERSION: "1.10.0"
+        CURRENT_PROJECT_VERSION: "11000"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: OldPlayerApp/Info.plist
         GENERATE_INFOPLIST_FILE: NO

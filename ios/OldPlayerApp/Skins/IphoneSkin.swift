@@ -96,6 +96,7 @@ struct IphoneSkin: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 14, weight: .bold))
+                        .offset(x: icon == "play.fill" && title == nil ? 1 : 0)
                 }
                 if let title {
                     Text(title)
@@ -620,6 +621,7 @@ struct IphoneSkin: View {
                         Image(systemName: store.playbackState == .playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 32))
                             .foregroundStyle(vGrad((0.0, 0xFFFFFF), (0.5, 0xF2F2F2), (0.51, 0xD4D4D4), (1.0, 0xEDEDED)))
+                            .offset(x: store.playbackState == .playing ? 0 : 2.5)
                     }
                     Button { store.nextTrack() } label: {
                         Image(systemName: "forward.fill")

@@ -29,7 +29,7 @@
                     </TextBlock>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource IconButton}" Width="28" Height="26" Content="{StaticResource I.Previous}" Command="{Binding PreviousCommand}" ToolTip="{c:Tr '上一首', 'Previous'}"/>
-                        <Button Style="{StaticResource IconButton}" Width="30" Height="26" Content="{StaticResource I.Play}" Command="{Binding PlayPauseCommand}" ToolTip="{c:Tr '播放 / 暂停', 'Play / Pause'}"/>
+                        <Button Style="{StaticResource PlayIconButton}" Width="30" Height="26"/>
                         <Button Style="{StaticResource IconButton}" Width="28" Height="26" Content="{StaticResource I.Next}" Command="{Binding NextCommand}" ToolTip="{c:Tr '下一首', 'Next'}"/>
                     </StackPanel>
                 </DockPanel>

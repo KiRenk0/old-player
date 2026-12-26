@@ -75,6 +75,7 @@ public sealed class PlaybackEngine : IDisposable
 
     private Equalizer? _eq;
     private ParametricEqualizer? _peq;
+    private VocalRemover? _vocalRemover;
     private Limiter? _limiter;
     private bool _eqEnabled;
     private double _eqPreamp;
@@ -82,6 +83,8 @@ public sealed class PlaybackEngine : IDisposable
     private bool _peqEnabled;
     private double _peqPreamp;
     private List<ParametricBand> _peqBands = [];
+    private bool _singEnabled;
+    private float _vocalLevel = 1f;
     private float _volume = 1, _appliedVolume = 1;
     private volatile bool _nextInvalidated;
     private volatile bool _dspBypass;
@@ -122,6 +125,14 @@ public sealed class PlaybackEngine : IDisposable
         (_peqEnabled, _peqPreamp, _peqBands) = (enabled, preampDb, [.. bands]);
         _peq?.Set(enabled, preampDb, _peqBands);
     }
+
+    public void SetSing(bool enabled, float vocalLevel)
+    {
+        (_singEnabled, _vocalLevel) = (enabled, Math.Clamp(vocalLevel, 0f, 1f));
+        _vocalRemover?.Set(_singEnabled, _vocalLevel);
+    }
+
+    public bool IsDspBypass => _dspBypass;
 
     public void Apply(EngineSettings settings)
     {
@@ -281,6 +292,8 @@ public sealed class PlaybackEngine : IDisposable
         _eq.Set(_eqEnabled, _eqPreamp, _eqGains);
         _peq = new ParametricEqualizer(_output.SampleRate, _output.Channels);
         _peq.Set(_peqEnabled, _peqPreamp, _peqBands);
+        _vocalRemover = new VocalRemover(_output.SampleRate, _output.Channels);
+        _vocalRemover.Set(_singEnabled, _vocalLevel);
         _limiter = new Limiter(_output.SampleRate, _output.Channels);
         _dspBypass = _settings.BitPerfect && _settings.Output != OutputKind.WasapiShared;
     }
@@ -530,7 +543,7 @@ public sealed class PlaybackEngine : IDisposable
         _wake.Set();
 
         var audio = buffer[..(frames * channels)];
-        if (!_dspBypass) { _eq?.Process(audio); _peq?.Process(audio); }
+        if (!_dspBypass) { _eq?.Process(audio); _peq?.Process(audio); _vocalRemover?.Process(audio); }
         // Ahead of the volume, so the visuals look the same however quietly you listen.
         if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(audio);
         if (!_dspBypass && frames > 0)

@@ -1,8 +1,116 @@
+import AudioToolbox
 import AVFoundation
 import Foundation
 import MediaPlayer
 import OldPlayerCore
+import os
 import UIKit
+
+/// Zero-allocation, zero-latency AUAudioUnit wrapping `OldPlayerCore.VocalRemover`.
+/// Only reads parameters via `OSAllocatedUnfairLock.withLockIfAvailable` on the render thread.
+final class VocalRemoverAudioUnit: AUAudioUnit {
+    struct Params: Sendable {
+        var enabled: Bool = false
+        var vocalLevel: Float = 1.0
+    }
+
+    static let componentDesc = AudioComponentDescription(
+        componentType: kAudioUnitType_Effect,
+        componentSubType: 0x7663726D,       // 'vcrm'
+        componentManufacturer: 0x4F4C4450,  // 'OLDP'
+        componentFlags: 0,
+        componentFlagsMask: 0
+    )
+
+    static let isRegistered: Bool = {
+        AUAudioUnit.registerSubclass(
+            VocalRemoverAudioUnit.self,
+            as: componentDesc,
+            name: "OldPlayerVocalRemover",
+            version: 1
+        )
+        return true
+    }()
+
+    private let paramLock = OSAllocatedUnfairLock(initialState: Params())
+    private var inputBus: AUAudioUnitBus!
+    private var outputBus: AUAudioUnitBus!
+    private var _inputBusses: AUAudioUnitBusArray!
+    private var _outputBusses: AUAudioUnitBusArray!
+    private var dsp: VocalRemover?
+    private var pullBuffer: AVAudioPCMBuffer?
+
+    override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
+        try super.init(componentDescription: componentDescription, options: options)
+        let defaultFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
+        inputBus = try AUAudioUnitBus(format: defaultFormat)
+        outputBus = try AUAudioUnitBus(format: defaultFormat)
+        _inputBusses = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [inputBus])
+        _outputBusses = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [outputBus])
+        maximumFramesToRender = 4096
+    }
+
+    override var inputBusses: AUAudioUnitBusArray { _inputBusses }
+    override var outputBusses: AUAudioUnitBusArray { _outputBusses }
+
+    func setSing(enabled: Bool, vocalLevel: Float) {
+        let clamped = min(1.0, max(0.0, vocalLevel))
+        paramLock.withLock { state in
+            state.enabled = enabled
+            state.vocalLevel = clamped
+        }
+    }
+
+    override func allocateRenderResources() throws {
+        try super.allocateRenderResources()
+        let fmt = outputBus.format
+        dsp = VocalRemover(rate: Int(fmt.sampleRate.rounded()), channels: Int(fmt.channelCount))
+        pullBuffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: maximumFramesToRender)
+    }
+
+    override func deallocateRenderResources() {
+        dsp = nil
+        pullBuffer = nil
+        super.deallocateRenderResources()
+    }
+
+    override var internalRenderBlock: AUInternalRenderBlock {
+        let localLock = paramLock
+        let localDsp = dsp
+        let localPull = pullBuffer
+        return { actionFlags, timestamp, frameCount, _, outputData, _, pullInputBlock in
+            guard let pullInputBlock else { return kAudioUnitErr_NoConnection }
+
+            var abl = UnsafeMutableAudioBufferListPointer(outputData)
+            if abl.count > 0 && abl[0].mData == nil, let buf = localPull, frameCount <= buf.frameCapacity {
+                let srcList = UnsafeMutableAudioBufferListPointer(buf.mutableAudioBufferList)
+                for i in 0..<min(abl.count, srcList.count) {
+                    abl[i].mData = srcList[i].mData
+                    abl[i].mDataByteSize = frameCount * UInt32(MemoryLayout<Float>.size)
+                }
+            }
+
+            let status = pullInputBlock(actionFlags, timestamp, frameCount, 0, outputData)
+            if status != noErr { return status }
+
+            guard let remover = localDsp else { return noErr }
+            if let p = localLock.withLockIfAvailable({ $0 }) {
+                remover.set(enabled: p.enabled, vocalLevel: p.vocalLevel)
+            }
+            if !remover.enabled || remover.vocalLevel >= 0.999 { return noErr }
+
+            if abl.count >= 2,
+               let lPtr = abl[0].mData?.assumingMemoryBound(to: Float.self),
+               let rPtr = abl[1].mData?.assumingMemoryBound(to: Float.self) {
+                remover.processNonInterleaved(left: lPtr, right: rPtr, frameCount: Int(frameCount))
+            } else if abl.count >= 1,
+                      let lPtr = abl[0].mData?.assumingMemoryBound(to: Float.self) {
+                remover.processNonInterleaved(left: lPtr, right: nil, frameCount: Int(frameCount))
+            }
+            return noErr
+        }
+    }
+}
 
 /// Native AVAudioEngine playback controller:
 /// PlayerNode -> TimePitch (0.5x..2.0x) -> 10-band EQ -> mainMixer (with AudioTap) -> Output.
@@ -18,6 +126,9 @@ final class AudioEngineController {
     private let timePitch = AVAudioUnitTimePitch()
     private let eqNode = AVAudioUnitEQ(numberOfBands: Equalizer.bands)
     private let parametricEqNode = AVAudioUnitEQ(numberOfBands: 16)
+    private var vocalRemoverAVUnit: AVAudioUnit?
+    private var vocalRemoverUnit: VocalRemoverAudioUnit?
+    private var pendingSingState: (enabled: Bool, vocalLevel: Float) = (false, 0.15)
     private var activeDeckIsA = true
     private var playerNode: AVAudioPlayerNode { activeDeckIsA ? playerA : playerB }
     private var standbyNode: AVAudioPlayerNode { activeDeckIsA ? playerB : playerA }
@@ -114,6 +225,24 @@ final class AudioEngineController {
         engine.connect(eqNode, to: parametricEqNode, format: nil)
         engine.connect(parametricEqNode, to: engine.mainMixerNode, format: nil)
 
+        _ = VocalRemoverAudioUnit.isRegistered
+        AVAudioUnit.instantiate(with: VocalRemoverAudioUnit.componentDesc, options: []) { [weak self] avUnit, _ in
+            guard let avUnit else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasRunning = self.engine.isRunning
+                if wasRunning { self.engine.pause() }
+                self.engine.disconnectNodeOutput(self.parametricEqNode)
+                self.engine.attach(avUnit)
+                self.engine.connect(self.parametricEqNode, to: avUnit, format: nil)
+                self.engine.connect(avUnit, to: self.engine.mainMixerNode, format: nil)
+                self.vocalRemoverAVUnit = avUnit
+                self.vocalRemoverUnit = avUnit.auAudioUnit as? VocalRemoverAudioUnit
+                self.vocalRemoverUnit?.setSing(enabled: self.pendingSingState.enabled, vocalLevel: self.pendingSingState.vocalLevel)
+                if wasRunning { try? self.engine.start() }
+            }
+        }
+
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self, let channelData = buffer.floatChannelData else { return }
             let frames = Int(buffer.frameLength)
@@ -180,6 +309,32 @@ final class AudioEngineController {
 
     func applyReplayGainPreamp(db: Double) {
         replayGainPreampDb = min(6.0, max(-6.0, db))
+    }
+
+    func applySing(enabled: Bool, vocalLevel: Float) {
+        let clamped = min(1.0, max(0.0, vocalLevel))
+        pendingSingState = (enabled, clamped)
+        vocalRemoverUnit?.setSing(enabled: enabled, vocalLevel: clamped)
+    }
+
+    /// Reads the current render position directly for smooth 60 fps karaoke rendering.
+    func currentPrecisePositionMs() -> Int64 {
+        guard state == .playing else { return positionMs }
+        if isUsingSystemMusicPlayer {
+            let t = systemMusicPlayer.currentPlaybackTime
+            if t.isFinite && t >= 0 {
+                return min(durationMs, Int64((t * 1000.0).rounded()))
+            }
+            return positionMs
+        }
+        if let nodeTime = playerNode.lastRenderTime,
+           let playerTime = playerNode.playerTime(forNodeTime: nodeTime),
+           sampleRate > 0 {
+            let framesPlayed = baseFrameOffset + max(0, playerTime.sampleTime)
+            let ms = Int64(Double(framesPlayed) / sampleRate * 1000.0)
+            return min(durationMs, max(0, ms))
+        }
+        return positionMs
     }
 
     func play(track: Track, resolvedFileUrl: URL? = nil, startMs: Int64 = 0, replayGainMode: ReplayGainMode = .off) -> Bool {

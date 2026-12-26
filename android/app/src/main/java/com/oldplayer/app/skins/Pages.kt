@@ -75,6 +75,7 @@ fun Windows() {
                 Window.WebDavSync -> WebDavSyncPage()
                 Window.PluginCatalog -> PluginCatalogPage()
                 Window.LastFm -> LastFmPage()
+                Window.SelfieSing -> SelfieSingPage()
             }
         }
     }

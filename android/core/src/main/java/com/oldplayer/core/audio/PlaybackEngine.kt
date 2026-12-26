@@ -93,6 +93,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
 
     private var eq: Equalizer? = null
     private var peq: ParametricEqualizer? = null
+    private var vocalRemover: VocalRemover? = null
     private var limiter: Limiter? = null
     private var eqEnabled = false
     private var eqPreamp = 0.0
@@ -100,6 +101,8 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
     private var peqEnabled = false
     private var peqPreamp = 0.0
     private var peqBands: List<ParametricBand> = emptyList()
+    private var singEnabled = false
+    private var vocalLevel = 1f
     @Volatile private var nextInvalidated = false
     @Volatile private var bypass = false
     private var breaks = 0
@@ -128,6 +131,14 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         peqBands = bands.toList()
         peq?.set(enabled, preampDb, peqBands)
     }
+
+    fun setSing(enabled: Boolean, level: Float) {
+        singEnabled = enabled
+        vocalLevel = level.coerceIn(0f, 1f)
+        vocalRemover?.set(singEnabled, vocalLevel)
+    }
+
+    val isDspBypass: Boolean get() = bypass
 
     fun apply(wanted: EngineSettings): Unit = synchronized(control) {
         val reopen = wanted.output != settings.output
@@ -245,6 +256,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         outputDescription = o.description
         eq = Equalizer(o.sampleRate, o.channels).apply { set(eqEnabled, eqPreamp, eqGains) }
         peq = ParametricEqualizer(o.sampleRate, o.channels).apply { set(peqEnabled, peqPreamp, peqBands) }
+        vocalRemover = VocalRemover(o.sampleRate, o.channels).apply { set(singEnabled, vocalLevel) }
         limiter = Limiter(o.sampleRate, o.channels)
         bypass = o.exact
     }
@@ -457,7 +469,7 @@ class PlaybackEngine(private val next: (PlayItem) -> PlayItem?, private val crea
         val count = frames * channels
         buffer.fill(0f, count, size)
         if (count > 0) {
-            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count) }
+            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count); vocalRemover?.process(buffer, count) }
             tap.write(buffer, count)
             if (!bypass) limiter?.process(buffer, count)
         }

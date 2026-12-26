@@ -1,0 +1,192 @@
+<Window x:Class="OldPlayer.App.Views.SelfieSingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:OldPlayer.App.Controls"
+        Title="{c:Tr 'Selfie Sing · 沉浸式卡拉 OK', 'Selfie Sing · Karaoke Stage'}"
+        Width="1120" Height="720" MinWidth="680" MinHeight="460"
+        Background="#0A0C12" WindowStartupLocation="CenterOwner" KeyDown="OnKeyDown">
+    <Window.Resources>
+        <Style x:Key="PillBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#4D1A202E"/>
+            <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#7A2D3952"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.8"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PillToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#4D1A202E"/>
+            <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#CCFF3B6B"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFF8EA8"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="StageRoot" ClipToBounds="True">
+        <!-- Fallback animated artwork stage when camera is unavailable -->
+        <Grid x:Name="FallbackStage">
+            <Image Source="{Binding Backdrop}" Stretch="UniformToFill" Opacity="0.72" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Rectangle Fill="#6607090F"/>
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,90" Opacity="0.28">
+                <c:ReflectedCover Track="{Binding Current}" MaxWidth="260"/>
+            </Border>
+        </Grid>
+
+        <!-- Live camera feed (mirrored for selfie feel) -->
+        <Image x:Name="CameraImage" Stretch="UniformToFill" RenderTransformOrigin="0.5,0.5" Visibility="Collapsed">
+            <Image.RenderTransform>
+                <ScaleTransform x:Name="CameraScale" ScaleX="-1" ScaleY="1"/>
+            </Image.RenderTransform>
+        </Image>
+
+        <!-- Filter tint / stage lighting overlays (pure GPU) -->
+        <Rectangle x:Name="FilterOverlay" IsHitTestVisible="False" Fill="Transparent"/>
+        <Rectangle x:Name="ScanlinesOverlay" IsHitTestVisible="False" Visibility="Collapsed" Opacity="0.22">
+            <Rectangle.Fill>
+                <DrawingBrush TileMode="Tile" Viewport="0,0,1,6" ViewportUnits="Absolute">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Brush="#FF000000">
+                            <GeometryDrawing.Geometry>
+                                <RectangleGeometry Rect="0,0,1,2"/>
+                            </GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+        <!-- Vignette & lyric readability scrim -->
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Offset="0.0" Color="#9906080E"/>
+                    <GradientStop Offset="0.25" Color="#2606080E"/>
+                    <GradientStop Offset="0.62" Color="#4406080E"/>
+                    <GradientStop Offset="1.0" Color="#D806080E"/>
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <!-- Beat-reactive concert border glow -->
+        <Border x:Name="BeatBorder" IsHitTestVisible="False" BorderThickness="4" BorderBrush="#00FF4D88" CornerRadius="0"/>
+
+        <!-- Karaoke lyrics centered/lower stage -->
+        <Grid Margin="40,72,40,126" IsHitTestVisible="True">
+            <c:LyricsView x:Name="KaraokeLyrics" ActiveBrush="White" IdleBrush="#9EFFFFFF" FontSize="34"/>
+        </Grid>
+
+        <!-- Top HUD -->
+        <Grid x:Name="TopHud" VerticalAlignment="Top" Margin="20,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="#660C1018" CornerRadius="14" Padding="12,6" BorderBrush="#33FFFFFF" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Current.DisplayTitle}" Foreground="White" FontWeight="SemiBold" FontSize="14" MaxWidth="280" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text=" · " Foreground="#99FFFFFF" FontSize="13"/>
+                        <TextBlock Text="{Binding Current.DisplayArtist}" Foreground="#D8FFFFFF" FontSize="13" MaxWidth="220" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock x:Name="CameraStatus" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#E0FFE099" FontSize="12"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <ComboBox x:Name="CameraPicker" Width="160" Margin="0,0,8,0" DisplayMemberPath="Name" SelectionChanged="OnCameraPicked" Visibility="Collapsed" VerticalContentAlignment="Center"/>
+                <Button x:Name="MirrorBtn" Style="{StaticResource PillBtn}" Content="{c:Tr '镜像', 'Mirror'}" Click="OnToggleMirror" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource PillBtn}" Content="{c:Tr '隐藏栏', 'Hide HUD'}" Click="OnToggleHud" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource PillBtn}" Content="{c:Tr '全屏', 'Full Screen'}" Click="OnToggleFullScreen" Margin="0,0,6,0"/>
+                <Button Style="{StaticResource PillBtn}" Content="{c:Tr '关闭', 'Close'}" Click="OnClose"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Discrete HUD restore chip when HUD is hidden -->
+        <Button x:Name="ShowHudBtn" Style="{StaticResource PillBtn}" Content="{c:Tr '显示控制栏', 'Show HUD'}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="20,16" Visibility="Collapsed" Click="OnToggleHud"/>
+
+        <!-- Bottom HUD -->
+        <Border x:Name="BottomHud" VerticalAlignment="Bottom" Margin="20,0,20,16" Background="#880A0E17" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <!-- Row 1: Filters + Lyric Style + Sing Vocal Slider -->
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="FilterNatural" Style="{StaticResource PillBtn}" Content="{c:Tr '自然', 'Natural'}" Tag="natural" Click="OnPickFilter" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterStage" Style="{StaticResource PillBtn}" Content="{c:Tr '霓虹舞台', 'Neon'}" Tag="stage" Click="OnPickFilter" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterRetro" Style="{StaticResource PillBtn}" Content="{c:Tr '复古 KTV', 'KTV'}" Tag="retro" Click="OnPickFilter" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterNoir" Style="{StaticResource PillBtn}" Content="{c:Tr '黑白', 'Noir'}" Tag="noir" Click="OnPickFilter" Margin="0,0,4,0"/>
+                        <Button x:Name="FilterWarm" Style="{StaticResource PillBtn}" Content="{c:Tr '暖光', 'Warm'}" Tag="warm" Click="OnPickFilter"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource PillBtn}" Content="{Binding LyricStyleLabel}" Command="{Binding CycleLyricStyleCommand}" ToolTip="{c:Tr '切换歌词动画样式', 'Switch lyric animation style'}" Margin="0,0,10,0"/>
+                        <ToggleButton Style="{StaticResource PillToggle}" IsChecked="{Binding SingEnabled, Mode=TwoWay}" Content="{c:Tr '🎤 唱歌', '🎤 Sing'}" Margin="0,0,8,0"/>
+                        <TextBlock Text="{c:Tr '人声', 'Vocal'}" Foreground="#D0FFFFFF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Slider Width="110" Minimum="0" Maximum="1" SmallChange="0.02" LargeChange="0.1" Value="{Binding VocalLevel, Mode=TwoWay}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding VocalLevelText}" Foreground="White" FontSize="11.5" Width="36" TextAlignment="Right" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Row 2: Transport + Seek -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <Button Style="{StaticResource PillBtn}" Content="⏮" Command="{Binding PreviousCommand}" Padding="9,4" Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource PillBtn}" Content="{Binding IsPlaying, Converter={StaticResource Pick}, ConverterParameter='⏸|▶'}" Command="{Binding PlayPauseCommand}" Padding="13,4" Margin="0,0,4,0"/>
+                        <Button Style="{StaticResource PillBtn}" Content="⏭" Command="{Binding NextCommand}" Padding="9,4"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding PositionText}" Foreground="#D0FFFFFF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Slider Grid.Column="2" Minimum="0" Maximum="1" Value="{Binding Progress, Mode=TwoWay}" VerticalAlignment="Center"
+                            PreviewMouseLeftButtonDown="OnSeekStart" PreviewMouseLeftButtonUp="OnSeekEnd"/>
+                    <TextBlock Grid.Column="3" Text="{Binding DurationText}" Foreground="#D0FFFFFF" FontSize="11.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

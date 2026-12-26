@@ -2,7 +2,7 @@
 
 [English](README.en.md) | **中文** [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
-怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写。
+怀旧外观、现代内核的本地音乐播放器。Windows 版用 C#/.NET 10 + WPF 编写，Android 版用 Kotlin + Jetpack Compose 编写，iOS 版用 Swift + SwiftUI + AVAudioEngine/Metal 编写。
 
 ## 下载
 
@@ -21,7 +21,8 @@
 - **可视化效果**：炼金术、波形、条形、海雾、火焰风暴、环境、电池，共 14 个，两端共用同一套着色器。
 - **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
-- **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词，逐字高亮；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
+- **歌词与卡拉 OK**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词；**三端均支持逐字卡拉 OK 动画**，可选 **Apple Music 样式**（柔光逐字浮动 + `• • •` 间奏提示）、**老式卡拉 OK / KTV 样式**（粗描边青金擦除 + `3 · 2 · 1` 倒计时）与标准样式；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
+- **唱歌模式与 Selfie Sing**：三端内置**本机实时人声衰减**（Apple Music 唱歌 / Sing：零延迟 3 段 TPT SVF 自适应 Mid/Side，`0%–100%` 实时人声滑块，极低 CPU 开销）以及 **Selfie Sing 摄像头舞台**（5 种舞台滤镜、镜像/切镜、无摄像头时自动降级为封面舞台背景）。
 - **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、多时间范围本地听歌统计与 **Last.fm 听歌记录及统计**（默认关闭）、1080×1920 听歌年报。
 - **插件**：用一个 JSON 文件加上可选的 JavaScript，增加可视化效果、均衡器预设、歌词来源、歌曲菜单命令和听歌记录。同一个插件两端通用，见[编写插件](docs/plugins.md)。
 - **中文和英文界面**。

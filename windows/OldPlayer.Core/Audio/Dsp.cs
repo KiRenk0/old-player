@@ -415,3 +415,138 @@ public sealed class TimeStretcher
         return bestOffset;
     }
 }
+
+/// <summary>
+/// Ultra-low-overhead, zero-latency, zero-allocation real-time vocal attenuator (Apple Music Sing style).
+/// Uses an exact-complementary 3-band TPT State-Variable Filter (180 Hz / 6800 Hz) with adaptive Mid/Side attenuation.
+/// Mirrors android/core/src/main/java/com/oldplayer/core/audio/Dsp.kt and ios/OldPlayerCore/.../Dsp.swift.
+/// </summary>
+public sealed class VocalRemover
+{
+    private readonly int _channels;
+    private readonly double _a1Low, _a2Low, _a3Low;
+    private readonly double _a1High, _a2High, _a3High;
+    private readonly double _k;
+    private readonly double _envAlpha;
+    private readonly double _gainAlpha;
+
+    private double _ic1Low, _ic2Low;
+    private double _ic1High, _ic2High;
+    private double _eM, _eS;
+    private double _currentGain = 1.0;
+
+    private volatile bool _enabled;
+    private float _vocalLevel = 1f;
+
+    public VocalRemover(int sampleRate, int channels)
+    {
+        _channels = Math.Max(1, channels);
+        var sr = Math.Max(8000, sampleRate);
+        _k = Math.Sqrt(2.0); // Q = 0.7071 (Butterworth)
+
+        var g1 = Math.Tan(Math.PI * Math.Min(180.0, sr * 0.45) / sr);
+        _a1Low = 1.0 / (1.0 + g1 * (g1 + _k));
+        _a2Low = g1 * _a1Low;
+        _a3Low = g1 * _a2Low;
+
+        var g2 = Math.Tan(Math.PI * Math.Min(6800.0, sr * 0.45) / sr);
+        _a1High = 1.0 / (1.0 + g2 * (g2 + _k));
+        _a2High = g2 * _a1High;
+        _a3High = g2 * _a2High;
+
+        _envAlpha = 1.0 - Math.Exp(-1.0 / (0.015 * sr));
+        _gainAlpha = 1.0 - Math.Exp(-1.0 / (0.005 * sr));
+    }
+
+    public bool Enabled => _enabled;
+    public float VocalLevel => Volatile.Read(ref _vocalLevel);
+
+    /// <summary>Safe to call while audio is running. <paramref name="vocalLevel"/>: 0 = max removal, 1 = full vocal.</summary>
+    public void Set(bool enabled, float vocalLevel)
+    {
+        Volatile.Write(ref _vocalLevel, Math.Clamp(vocalLevel, 0f, 1f));
+        _enabled = enabled;
+    }
+
+    public void Reset()
+    {
+        _ic1Low = _ic2Low = 0;
+        _ic1High = _ic2High = 0;
+        _eM = _eS = 0;
+        _currentGain = 1.0;
+    }
+
+    public void Process(Span<float> samples)
+    {
+        var level = Volatile.Read(ref _vocalLevel);
+        if (!_enabled || level >= 0.999f) return;
+
+        var minGain = 0.04 + 0.96 * level;
+        var ch = _channels;
+
+        if (ch >= 2)
+        {
+            for (var i = 0; i + ch <= samples.Length; i += ch)
+            {
+                double l = samples[i];
+                double r = samples[i + 1];
+                var m = 0.5 * (l + r);
+                var s = 0.5 * (l - r);
+
+                // SVF #1 (180 Hz) on Mid -> exact low + rest split
+                var v3Low = m - _ic2Low;
+                var v1Low = _a1Low * _ic1Low + _a2Low * v3Low;
+                var v2Low = _ic2Low + _a2Low * _ic1Low + _a3Low * v3Low;
+                _ic1Low = 2.0 * v1Low - _ic1Low;
+                _ic2Low = 2.0 * v2Low - _ic2Low;
+                var low = v2Low;
+                var rest = m - low;
+
+                // SVF #2 (6800 Hz) on rest -> exact vocal + air split (low + vocal + air == m)
+                var v3High = rest - _ic2High;
+                var v1High = _a1High * _ic1High + _a2High * v3High;
+                var v2High = _ic2High + _a2High * _ic1High + _a3High * v3High;
+                _ic1High = 2.0 * v1High - _ic1High;
+                _ic2High = 2.0 * v2High - _ic2High;
+                var vocal = v2High;
+                var air = rest - vocal;
+
+                _eM += _envAlpha * (vocal * vocal - _eM);
+                _eS += _envAlpha * (s * s - _eS);
+                var centerRatio = _eM / (_eM + _eS + 1e-7);
+                var targetGain = minGain + (1.0 - minGain) * 0.22 * (1.0 - centerRatio);
+                _currentGain += _gainAlpha * (targetGain - _currentGain);
+
+                var mOut = low + vocal * _currentGain + air * (0.35 + 0.65 * _currentGain);
+                var sOut = s * (1.0 + 0.18 * (1.0 - _currentGain));
+                samples[i] = (float)(mOut + sOut);
+                samples[i + 1] = (float)(mOut - sOut);
+            }
+        }
+        else
+        {
+            for (var i = 0; i < samples.Length; i++)
+            {
+                double x = samples[i];
+                var v3Low = x - _ic2Low;
+                var v1Low = _a1Low * _ic1Low + _a2Low * v3Low;
+                var v2Low = _ic2Low + _a2Low * _ic1Low + _a3Low * v3Low;
+                _ic1Low = 2.0 * v1Low - _ic1Low;
+                _ic2Low = 2.0 * v2Low - _ic2Low;
+                var low = v2Low;
+                var rest = x - low;
+
+                var v3High = rest - _ic2High;
+                var v1High = _a1High * _ic1High + _a2High * v3High;
+                var v2High = _ic2High + _a2High * _ic1High + _a3High * v3High;
+                _ic1High = 2.0 * v1High - _ic1High;
+                _ic2High = 2.0 * v2High - _ic2High;
+                var vocal = v2High;
+                var air = rest - vocal;
+
+                _currentGain += _gainAlpha * (minGain - _currentGain);
+                samples[i] = (float)(low + vocal * (0.25 + 0.75 * _currentGain) + air);
+            }
+        }
+    }
+}

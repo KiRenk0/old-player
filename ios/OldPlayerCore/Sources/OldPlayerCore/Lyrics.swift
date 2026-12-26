@@ -1,5 +1,61 @@
 import Foundation
 
+public enum LyricStyle: String, CaseIterable, Identifiable, Codable, Sendable {
+    case appleMusic = "apple"
+    case retroKaraoke = "retro"
+    case standard = "standard"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .appleMusic: return "Apple Music"
+        case .retroKaraoke: return Tr("老式 KTV", "Retro KTV")
+        case .standard: return Tr("标准", "Standard")
+        }
+    }
+
+    public var next: LyricStyle {
+        switch self {
+        case .appleMusic: return .retroKaraoke
+        case .retroKaraoke: return .standard
+        case .standard: return .appleMusic
+        }
+    }
+
+    public static func from(_ raw: String?) -> LyricStyle {
+        switch raw?.lowercased() {
+        case "retro": return .retroKaraoke
+        case "standard": return .standard
+        default: return .appleMusic
+        }
+    }
+}
+
+public enum SelfieFilter: String, CaseIterable, Identifiable, Codable, Sendable {
+    case natural = "natural"
+    case stageNeon = "stage"
+    case retroKtv = "retro"
+    case noir = "noir"
+    case warmConcert = "warm"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .natural: return Tr("自然", "Natural")
+        case .stageNeon: return Tr("霓虹舞台", "Neon Stage")
+        case .retroKtv: return Tr("复古 KTV", "Retro KTV")
+        case .noir: return Tr("黑白", "Noir")
+        case .warmConcert: return Tr("暖光", "Warm")
+        }
+    }
+
+    public static func from(_ raw: String?) -> SelfieFilter {
+        Self.allCases.first { $0.rawValue == raw?.lowercased() } ?? .natural
+    }
+}
+
 public struct LyricWord: Equatable, Sendable {
     public let startMs: Int
     public let endMs: Int
@@ -9,6 +65,50 @@ public struct LyricWord: Equatable, Sendable {
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
+    }
+}
+
+public struct KaraokeToken: Equatable, Sendable {
+    public let startMs: Int
+    public let endMs: Int
+    public let text: String
+    public let charStart: Int
+    public let charLength: Int
+
+    public init(startMs: Int, endMs: Int, text: String, charStart: Int, charLength: Int) {
+        self.startMs = startMs
+        self.endMs = endMs
+        self.text = text
+        self.charStart = charStart
+        self.charLength = charLength
+    }
+}
+
+public struct ActiveWordState: Equatable, Sendable {
+    public let tokenIndex: Int
+    public let progress: Double
+    public let charStart: Int
+    public let charLength: Int
+
+    public init(tokenIndex: Int, progress: Double, charStart: Int, charLength: Int) {
+        self.tokenIndex = tokenIndex
+        self.progress = progress
+        self.charStart = charStart
+        self.charLength = charLength
+    }
+}
+
+public struct CountdownState: Equatable, Sendable {
+    public let active: Bool
+    public let nextLineIndex: Int
+    public let remainingMs: Int
+    public let progress: Double
+
+    public init(active: Bool, nextLineIndex: Int, remainingMs: Int, progress: Double) {
+        self.active = active
+        self.nextLineIndex = nextLineIndex
+        self.remainingMs = remainingMs
+        self.progress = progress
     }
 }
 
@@ -47,6 +147,164 @@ public struct LyricLine: Equatable, Sendable {
         let total = max(1, words.reduce(0) { $0 + $1.text.count })
         return done / Double(total)
     }
+
+    public var effectiveEndMs: Int {
+        if hasWords, let last = words.last { return max(startMs, last.endMs) }
+        let rawDur = endMs - startMs
+        if rawDur <= 0 { return startMs }
+        return startMs + min(rawDur, max(1200, min(9500, rawDur)))
+    }
+
+    /// Word-by-word tokens for karaoke rendering (true word timings when available, else deterministic CJK/word split).
+    public func karaokeWords() -> [KaraokeToken] {
+        let chars = Array(text)
+        if chars.isEmpty { return [] }
+        if hasWords {
+            var mapped: [KaraokeToken] = []
+            mapped.reserveCapacity(words.count)
+            var cursor = 0
+            for w in words where !w.text.isEmpty {
+                let wChars = Array(w.text)
+                var foundAt: Int?
+                if cursor + wChars.count <= chars.count {
+                    var i = cursor
+                    while i + wChars.count <= chars.count {
+                        var match = true
+                        for j in 0..<wChars.count where chars[i + j] != wChars[j] {
+                            match = false
+                            break
+                        }
+                        if match {
+                            foundAt = i
+                            break
+                        }
+                        i += 1
+                    }
+                }
+                let start: Int
+                let len: Int
+                if let idx = foundAt {
+                    start = idx
+                    len = wChars.count
+                    cursor = idx + len
+                } else {
+                    start = min(cursor, chars.count)
+                    len = min(wChars.count, max(0, chars.count - start))
+                    cursor = start + len
+                }
+                mapped.append(KaraokeToken(startMs: w.startMs, endMs: max(w.startMs, w.endMs), text: w.text, charStart: start, charLength: len))
+            }
+            if !mapped.isEmpty { return mapped }
+        }
+
+        let rawDur = endMs - startMs
+        let span = rawDur > 0 ? min(rawDur, max(1200, min(9500, rawDur))) : 3000
+        let effEnd = startMs + span
+        let pieces = Self.tokenizeKaraoke(chars)
+        if pieces.isEmpty {
+            return [KaraokeToken(startMs: startMs, endMs: effEnd, text: text, charStart: 0, charLength: chars.count)]
+        }
+
+        let weights = pieces.map { Self.tokenWeight($0.2) }
+        let totalWeight = max(1e-9, weights.reduce(0, +))
+        var tokens: [KaraokeToken] = []
+        tokens.reserveCapacity(pieces.count)
+        var acc = 0.0
+        for i in 0..<pieces.count {
+            let p = pieces[i]
+            let t0 = startMs + Int((Double(span) * acc / totalWeight).rounded())
+            acc += weights[i]
+            let t1 = i == pieces.count - 1 ? effEnd : startMs + Int((Double(span) * acc / totalWeight).rounded())
+            tokens.append(KaraokeToken(startMs: t0, endMs: max(t0 + 1, t1), text: p.2, charStart: p.0, charLength: p.1))
+        }
+        return tokens
+    }
+
+    public func karaokeProgress(ms: Int) -> Double {
+        if text.isEmpty || ms <= startMs { return 0.0 }
+        let tokens = karaokeWords()
+        guard let last = tokens.last else { return ms >= endMs ? 1.0 : 0.0 }
+        if ms >= last.endMs { return 1.0 }
+        var done = 0.0
+        let total = Double(max(1, tokens.reduce(0) { $0 + $1.charLength }))
+        for t in tokens {
+            if ms >= t.endMs {
+                done += Double(t.charLength)
+                continue
+            }
+            if ms > t.startMs {
+                done += Double(t.charLength) * Double(ms - t.startMs) / Double(max(1, t.endMs - t.startMs))
+            }
+            break
+        }
+        return min(1.0, max(0.0, done / total))
+    }
+
+    public func activeWordState(ms: Int) -> ActiveWordState? {
+        let tokens = karaokeWords()
+        guard let first = tokens.first, let last = tokens.last, ms >= first.startMs, ms <= last.endMs else { return nil }
+        for i in 0..<tokens.count {
+            let t = tokens[i]
+            if ms < t.startMs { return nil }
+            if ms <= t.endMs || i == tokens.count - 1 {
+                let p = min(1.0, max(0.0, Double(ms - t.startMs) / Double(max(1, t.endMs - t.startMs))))
+                return ActiveWordState(tokenIndex: i, progress: p, charStart: t.charStart, charLength: t.charLength)
+            }
+        }
+        return nil
+    }
+
+    private static func isCjk(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return (0x4E00...0x9FFF).contains(v) ||
+            (0x3400...0x4DBF).contains(v) ||
+            (0x3040...0x30FF).contains(v) ||
+            (0xAC00...0xD7AF).contains(v) ||
+            (0x3005...0x3007).contains(v)
+    }
+
+    private static func isWordChar(_ c: Character) -> Bool {
+        c.isLetter || c.isNumber || c == "'" || c == "’" || c == "-"
+    }
+
+    private static func tokenizeKaraoke(_ chars: [Character]) -> [(Int, Int, String)] {
+        var list: [(Int, Int, String)] = []
+        var i = 0
+        let n = chars.count
+        while i < n {
+            let start = i
+            let c = chars[i]
+            if isCjk(c) {
+                i += 1
+            } else if isWordChar(c) {
+                i += 1
+                while i < n && !isCjk(chars[i]) && isWordChar(chars[i]) { i += 1 }
+            } else {
+                i += 1
+                while i < n && !isCjk(chars[i]) && !isWordChar(chars[i]) { i += 1 }
+                if !list.isEmpty {
+                    let prev = list[list.count - 1]
+                    list[list.count - 1] = (prev.0, i - prev.0, String(chars[prev.0..<i]))
+                    continue
+                }
+            }
+            while i < n && !isCjk(chars[i]) && !isWordChar(chars[i]) { i += 1 }
+            list.append((start, i - start, String(chars[start..<i])))
+        }
+        return list
+    }
+
+    private static func tokenWeight(_ s: String) -> Double {
+        var cjk = 0
+        var letters = 0
+        for c in s {
+            if isCjk(c) { cjk += 1 }
+            else if c.isLetter || c.isNumber { letters += 1 }
+        }
+        if cjk > 0 { return Double(cjk) }
+        if letters > 0 { return min(2.4, max(0.7, Double(letters) * 0.35)) }
+        return 0.25
+    }
 }
 
 public struct LyricDocument: Equatable, Sendable {
@@ -75,6 +333,25 @@ public struct LyricDocument: Equatable, Sendable {
             }
         }
         return found
+    }
+
+    /// Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`).
+    public func countdownState(ms: Int) -> CountdownState {
+        guard synced, !lines.isEmpty else { return CountdownState(active: false, nextLineIndex: -1, remainingMs: 0, progress: 0) }
+        if ms < lines[0].startMs && lines[0].startMs >= 2400 {
+            let gap = Double(max(1, lines[0].startMs))
+            return CountdownState(active: true, nextLineIndex: 0, remainingMs: lines[0].startMs - ms, progress: min(1.0, max(0.0, Double(ms) / gap)))
+        }
+        let cur = indexAt(ms)
+        if cur >= 0 && cur + 1 < lines.count {
+            let next = lines[cur + 1]
+            let curEnd = lines[cur].effectiveEndMs
+            if ms > curEnd && ms < next.startMs && next.startMs - curEnd >= 2400 {
+                let gap = Double(max(1, next.startMs - curEnd))
+                return CountdownState(active: true, nextLineIndex: cur + 1, remainingMs: next.startMs - ms, progress: min(1.0, max(0.0, Double(ms - curEnd) / gap)))
+            }
+        }
+        return CountdownState(active: false, nextLineIndex: -1, remainingMs: 0, progress: 0)
     }
 }
 

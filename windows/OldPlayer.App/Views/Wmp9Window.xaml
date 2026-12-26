@@ -105,7 +105,7 @@
     </Window.Resources>
 
     <Grid>
-        <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="28"/><RowDefinition/><RowDefinition Height="100"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="28"/><RowDefinition/><RowDefinition Height="108"/></Grid.RowDefinitions>
         <Border Grid.RowSpan="4" Background="{DynamicResource Frame}" BorderBrush="{DynamicResource Frame.Edge}" BorderThickness="1"/>
 
         <!-- XP Luna royal-blue title bar -->
@@ -216,7 +216,7 @@
         <Grid Grid.Row="3" Margin="5,0,6,6" MouseRightButtonUp="OnBarMenu">
             <Border CornerRadius="8" Background="{DynamicResource Bar.Back}" BorderBrush="#465877" BorderThickness="1"/>
             <Border Margin="1" CornerRadius="7" BorderBrush="#A0FFFFFF" BorderThickness="0,1,0,0" IsHitTestVisible="False"/>
-            <Grid Margin="14,6,14,8">
+            <Grid Margin="14,5,14,5">
                 <Grid.RowDefinitions><RowDefinition Height="18"/><RowDefinition/></Grid.RowDefinitions>
                 <c:SeekSlider Style="{StaticResource SeekLine}" Value="{Binding Progress}" VerticalAlignment="Center"/>
                 <DockPanel Grid.Row="1" Margin="0,2,0,0">
@@ -245,7 +245,7 @@
                         <Button Style="{StaticResource IconButton}" Width="28" Height="26" Content="{StaticResource I.Full}" Click="OnFullScreen" ToolTip="{c:Tr '全屏效果', 'Full-screen effects'}"/>
                     </StackPanel>
                     <!-- Center: recessed dark LCD readout -->
-                    <Border Margin="10,7,10,7" CornerRadius="4" BorderBrush="#394B6A" BorderThickness="1" Background="#0B1220">
+                    <Border Margin="10,12,10,12" CornerRadius="4" BorderBrush="#394B6A" BorderThickness="1" Background="#0B1220">
                         <Grid>
                             <DockPanel Margin="10,0">
                                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#88F060" FontSize="12.5" FontWeight="SemiBold" Margin="10,0,0,0">

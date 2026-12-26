@@ -97,6 +97,9 @@ final class PlayerStore: ObservableObject {
     @Published private(set) var repeatMode: RepeatMode = .off
 
     @Published var lyrics: LyricDocument = .empty
+    @Published var singEnabled: Bool = false
+    @Published var showSelfieSing: Bool = false
+    private(set) var lastPositionTimestamp: Date = Date()
     @Published var searchQuery: String = ""
     @Published var scanningText: String? = nil
     @Published var toastMessage: String? = nil
@@ -157,6 +160,7 @@ final class PlayerStore: ObservableObject {
         audio.applyVolume(settings.volume)
         audio.applyCrossfade(seconds: settings.crossfadeSeconds)
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
+        audio.applySing(enabled: false, vocalLevel: settings.singVocalLevel)
         audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
         lastFmPendingCount = lastFmScrobbler.pendingCount
 
@@ -216,6 +220,7 @@ final class PlayerStore: ObservableObject {
             guard let self else { return }
             self.positionMs = pos
             self.durationMs = dur
+            self.lastPositionTimestamp = Date()
             if pos > 0 { self.settings.lastPositionMs = pos }
         }
         audio.onTrackFinished = { [weak self] in
@@ -714,6 +719,25 @@ final class PlayerStore: ObservableObject {
         }
     }
 
+    func setSing(enabled: Bool, vocalLevel: Float? = nil) {
+        let level = min(1.0, max(0.0, vocalLevel ?? settings.singVocalLevel))
+        let turnedOn = !singEnabled && enabled
+        singEnabled = enabled
+        settings.singVocalLevel = level
+        audio.applySing(enabled: enabled, vocalLevel: level)
+        if turnedOn {
+            toast(Tr("唱歌模式已开启（人声 \(Int((level * 100).rounded()))%）", "Sing mode on (vocals \(Int((level * 100).rounded()))%)"))
+        }
+    }
+
+    func interpolatedPositionMs(at date: Date) -> Int64 {
+        guard playbackState == .playing else { return positionMs }
+        let precise = audio.currentPrecisePositionMs()
+        if precise > 0 { return precise }
+        let elapsed = max(0, date.timeIntervalSince(lastPositionTimestamp) * 1000.0 * settings.playbackSpeed)
+        return min(max(1, durationMs), positionMs + Int64(elapsed.rounded()))
+    }
+
     func adjustLyricOffset(by deltaMs: Int) {
         guard var track = currentTrack, let db else { return }
         track.lyricOffsetMs += deltaMs
@@ -955,7 +979,8 @@ final class PlayerStore: ObservableObject {
             repeatMode: settings.repeatMode.rawValue,
             wheelClicks: settings.wheelClicks,
             vizLowRes: settings.vizLowRes,
-            wheelHapticIntensity: settings.wheelHapticIntensity
+            wheelHapticIntensity: settings.wheelHapticIntensity,
+            lyricStyle: settings.lyricStyle.rawValue
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -982,6 +1007,7 @@ final class PlayerStore: ObservableObject {
             if let wc = s.wheelClicks { settings.wheelClicks = wc }
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
+            if let ls = s.lyricStyle { settings.lyricStyle = LyricStyle.from(ls) }
             updateEq()
             reloadFromDb()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))

@@ -44,6 +44,9 @@ public sealed class Settings
     public string LastFmUsername { get; set; } = "";
     public string LastFmProtectedSessionKey { get; set; } = "";
     public int LyricOffsetMs { get; set; }
+    public string LyricStyle { get; set; } = "apple"; // "apple", "retro", "standard"
+    public float SingVocalLevel { get; set; } = 0.15f;
+    public string SelfieFilter { get; set; } = "natural";
     public bool DesktopLyrics { get; set; }
     public bool DesktopLyricsLocked { get; set; }
     public double DesktopLyricsSize { get; set; } = 34;

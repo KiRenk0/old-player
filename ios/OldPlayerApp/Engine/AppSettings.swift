@@ -115,6 +115,15 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
+    @Published var lyricStyle: LyricStyle {
+        didSet { defaults.set(lyricStyle.rawValue, forKey: Keys.lyricStyle) }
+    }
+    @Published var singVocalLevel: Float {
+        didSet { defaults.set(singVocalLevel, forKey: Keys.singVocalLevel) }
+    }
+    @Published var selfieFilter: SelfieFilter {
+        didSet { defaults.set(selfieFilter.rawValue, forKey: Keys.selfieFilter) }
+    }
 
     var ignoredUpdateVersion: String {
         get { defaults.string(forKey: Keys.ignoredUpdateVersion) ?? "" }
@@ -176,6 +185,9 @@ final class AppSettings: ObservableObject {
         static let includeCloudMediaItems = "op.includeCloudMediaItems"
         static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
         static let autoCheckUpdates = "op.autoCheckUpdates"
+        static let lyricStyle = "op.lyricStyle"
+        static let singVocalLevel = "op.singVocalLevel"
+        static let selfieFilter = "op.selfieFilter"
         static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
@@ -229,5 +241,9 @@ final class AppSettings: ObservableObject {
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
+        self.lyricStyle = LyricStyle.from(defaults.string(forKey: Keys.lyricStyle))
+        let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15
+        self.singVocalLevel = min(1.0, max(0.0, savedVocal))
+        self.selfieFilter = SelfieFilter.from(defaults.string(forKey: Keys.selfieFilter))
     }
 }

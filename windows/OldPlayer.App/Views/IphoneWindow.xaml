@@ -41,13 +41,13 @@
 
         <!-- big white transport glyph -->
         <Style x:Key="Big" TargetType="Button">
-            <Setter Property="Focusable" Value="False"/><Setter Property="Width" Value="78"/><Setter Property="Height" Value="46"/>
+            <Setter Property="Focusable" Value="False"/><Setter Property="Width" Value="78"/><Setter Property="Height" Value="46"/><Setter Property="Padding" Value="0"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="Transparent">
                             <Ellipse x:Name="Hot" Width="76" Height="46" Opacity="0"><Ellipse.Fill><RadialGradientBrush><GradientStop Offset="0" Color="#90FFFFFF"/><GradientStop Offset="1" Color="#00FFFFFF"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
-                            <Path x:Name="P" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Stretch="Uniform" Height="25" Width="34">
+                            <Path x:Name="P" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Stretch="Uniform" Height="25" Width="34" Margin="{TemplateBinding Padding}">
                                 <Path.Fill><LinearGradientBrush EndPoint="0,1"><GradientStop Offset="0" Color="#FFFFFF"/><GradientStop Offset="0.5" Color="#F2F2F2"/><GradientStop Offset="0.51" Color="#D4D4D4"/><GradientStop Offset="1" Color="#EDEDED"/></LinearGradientBrush></Path.Fill>
                             </Path>
                         </Grid>
@@ -313,7 +313,7 @@
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                             <Button Style="{StaticResource Big}" Content="{StaticResource I.Rewind}" Command="{Binding PreviousCommand}"/>
-                            <Button Command="{Binding PlayPauseCommand}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Big}"><Setter Property="Content" Value="{StaticResource I.Play}"/><Setter Property="Margin" Value="14,0"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Content" Value="{StaticResource I.Pause}"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
+                            <Button Command="{Binding PlayPauseCommand}"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Big}"><Setter Property="Content" Value="{StaticResource I.Play}"/><Setter Property="Padding" Value="6,0,0,0"/><Setter Property="Margin" Value="14,0"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Content" Value="{StaticResource I.Pause}"/><Setter Property="Padding" Value="0"/></DataTrigger></Style.Triggers></Style></Button.Style></Button>
                             <Button Style="{StaticResource Big}" Content="{StaticResource I.Forward}" Command="{Binding NextCommand}"/>
                         </StackPanel>
                         <DockPanel MaxWidth="420" Margin="28,6,28,0">
@@ -484,7 +484,7 @@
                 <TextBlock x:Name="FlowTitle" Foreground="White" FontWeight="Bold" FontSize="16" TextAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 <TextBlock x:Name="FlowArtist" Foreground="#A8AEB6" FontSize="13.5" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
             </StackPanel>
-            <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Width="42" Style="{StaticResource BlackButton}" Command="{Binding PlayPauseCommand}"><Path><Path.Style><Style TargetType="Path" BasedOn="{StaticResource BarIcon}"><Setter Property="Data" Value="{StaticResource I.Play}"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Data" Value="{StaticResource I.Pause}"/></DataTrigger></Style.Triggers></Style></Path.Style></Path></Button>
+            <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Width="42" Style="{StaticResource BlackButton}" Command="{Binding PlayPauseCommand}"><Path><Path.Style><Style TargetType="Path" BasedOn="{StaticResource BarIcon}"><Setter Property="Data" Value="{StaticResource I.Play}"/><Setter Property="Margin" Value="3.5,0,0,0"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Data" Value="{StaticResource I.Pause}"/><Setter Property="Margin" Value="0"/></DataTrigger></Style.Triggers></Style></Path.Style></Path></Button>
             <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Style="{StaticResource BlackButton}" Content="{c:Tr '完成', 'Done'}" Click="OnFlowDone"/>
         </Grid>
         <ContentControl Grid.Row="1" Style="{StaticResource Toast}" Margin="0,0,0,100"/>

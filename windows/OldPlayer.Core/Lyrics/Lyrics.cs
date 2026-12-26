@@ -4,7 +4,63 @@ using System.Xml.Linq;
 
 namespace OldPlayer.Core.Lyrics;
 
+public enum LyricStyle { AppleMusic, RetroKaraoke, Standard }
+
+public static class LyricStyles
+{
+    public const string AppleMusic = "apple";
+    public const string RetroKaraoke = "retro";
+    public const string Standard = "standard";
+
+    public static string Normalize(string? id) => id?.ToLowerInvariant() switch
+    {
+        RetroKaraoke => RetroKaraoke,
+        Standard => Standard,
+        _ => AppleMusic,
+    };
+
+    public static LyricStyle Parse(string? id) => Normalize(id) switch
+    {
+        RetroKaraoke => LyricStyle.RetroKaraoke,
+        Standard => LyricStyle.Standard,
+        _ => LyricStyle.AppleMusic,
+    };
+
+    public static string Next(string? id) => Normalize(id) switch
+    {
+        AppleMusic => RetroKaraoke,
+        RetroKaraoke => Standard,
+        _ => AppleMusic,
+    };
+}
+
+public static class SelfieFilters
+{
+    public const string Natural = "natural";
+    public const string StageNeon = "stage";
+    public const string RetroKtv = "retro";
+    public const string Noir = "noir";
+    public const string WarmConcert = "warm";
+
+    public static readonly string[] All = [Natural, StageNeon, RetroKtv, Noir, WarmConcert];
+
+    public static string Normalize(string? id) => id?.ToLowerInvariant() switch
+    {
+        StageNeon => StageNeon,
+        RetroKtv => RetroKtv,
+        Noir => Noir,
+        WarmConcert => WarmConcert,
+        _ => Natural,
+    };
+}
+
 public sealed record LyricWord(int StartMs, int EndMs, string Text);
+
+public sealed record KaraokeToken(int StartMs, int EndMs, string Text, int CharStart, int CharLength);
+
+public sealed record ActiveWordState(int TokenIndex, double Progress, int CharStart, int CharLength);
+
+public sealed record CountdownState(bool Active, int NextLineIndex, int RemainingMs, double Progress);
 
 public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation)
 {
@@ -24,6 +80,176 @@ public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyLis
         }
         return done / total;
     }
+
+    /// <summary>
+    /// Word-by-word tokens for karaoke rendering. Uses true word timings when available;
+    /// otherwise deterministically splits line-timed text (CJK chars + Latin words) and distributes duration.
+    /// </summary>
+    public IReadOnlyList<KaraokeToken> KaraokeWords()
+    {
+        if (Text.Length == 0) return [];
+        if (HasWords)
+        {
+            var mapped = new List<KaraokeToken>(Words.Count);
+            var cursor = 0;
+            foreach (var w in Words)
+            {
+                if (w.Text.Length == 0) continue;
+                var idx = Text.IndexOf(w.Text, cursor, StringComparison.Ordinal);
+                int start, len;
+                if (idx >= 0)
+                {
+                    start = idx;
+                    len = w.Text.Length;
+                    cursor = idx + len;
+                }
+                else
+                {
+                    start = Math.Min(cursor, Text.Length);
+                    len = Math.Min(w.Text.Length, Math.Max(0, Text.Length - start));
+                    cursor = start + len;
+                }
+                mapped.Add(new KaraokeToken(w.StartMs, Math.Max(w.StartMs, w.EndMs), w.Text, start, len));
+            }
+            if (mapped.Count > 0) return mapped;
+        }
+
+        var rawDur = EndMs - StartMs;
+        var span = rawDur > 0 ? Math.Min(rawDur, Math.Max(1200, Math.Min(9500, rawDur))) : 3000;
+        var effEnd = StartMs + span;
+
+        var pieces = TokenizeKaraoke(Text);
+        if (pieces.Count == 0) return [new KaraokeToken(StartMs, effEnd, Text, 0, Text.Length)];
+
+        var weights = new double[pieces.Count];
+        double totalWeight = 0;
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            weights[i] = TokenWeight(pieces[i].Text);
+            totalWeight += weights[i];
+        }
+        if (totalWeight <= 0) totalWeight = 1;
+
+        var tokens = new List<KaraokeToken>(pieces.Count);
+        double acc = 0;
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var p = pieces[i];
+            var t0 = StartMs + (int)Math.Round(span * acc / totalWeight);
+            acc += weights[i];
+            var t1 = i == pieces.Count - 1 ? effEnd : StartMs + (int)Math.Round(span * acc / totalWeight);
+            tokens.Add(new KaraokeToken(t0, Math.Max(t0 + 1, t1), p.Text, p.Start, p.Length));
+        }
+        return tokens;
+    }
+
+    /// <summary>Effective singing end time in ms (caps very long interlude gaps on line-timed lyrics).</summary>
+    public int EffectiveEndMs
+    {
+        get
+        {
+            if (HasWords && Words.Count > 0) return Math.Max(StartMs, Words[^1].EndMs);
+            var rawDur = EndMs - StartMs;
+            if (rawDur <= 0) return StartMs;
+            return StartMs + Math.Min(rawDur, Math.Max(1200, Math.Min(9500, rawDur)));
+        }
+    }
+
+    /// <summary>Smooth 0..1 character progress using <see cref="KaraokeWords"/>.</summary>
+    public double KaraokeProgress(int ms)
+    {
+        if (Text.Length == 0 || ms <= StartMs) return 0;
+        var tokens = KaraokeWords();
+        if (tokens.Count == 0) return ms >= EndMs ? 1 : 0;
+        if (ms >= tokens[^1].EndMs) return 1;
+        double done = 0;
+        double total = Math.Max(1, tokens.Sum(t => t.CharLength));
+        foreach (var t in tokens)
+        {
+            if (ms >= t.EndMs) { done += t.CharLength; continue; }
+            if (ms > t.StartMs)
+                done += t.CharLength * (ms - t.StartMs) / (double)Math.Max(1, t.EndMs - t.StartMs);
+            break;
+        }
+        return Math.Clamp(done / total, 0, 1);
+    }
+
+    public ActiveWordState? ActiveWordState(int ms)
+    {
+        var tokens = KaraokeWords();
+        if (tokens.Count == 0 || ms < tokens[0].StartMs || ms > tokens[^1].EndMs) return null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var t = tokens[i];
+            if (ms < t.StartMs) return null;
+            if (ms <= t.EndMs || i == tokens.Count - 1)
+            {
+                var p = Math.Clamp((ms - t.StartMs) / (double)Math.Max(1, t.EndMs - t.StartMs), 0, 1);
+                return new ActiveWordState(i, p, t.CharStart, t.CharLength);
+            }
+        }
+        return null;
+    }
+
+    private static bool IsCjk(char c) =>
+        (c >= '\u4E00' && c <= '\u9FFF') ||
+        (c >= '\u3400' && c <= '\u4DBF') ||
+        (c >= '\u3040' && c <= '\u30FF') ||
+        (c >= '\uAC00' && c <= '\uD7AF') ||
+        (c >= '\u3005' && c <= '\u3007');
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '\'' or '’' or '-';
+
+    private static List<(int Start, int Length, string Text)> TokenizeKaraoke(string text)
+    {
+        var list = new List<(int Start, int Length, string Text)>();
+        var i = 0;
+        var n = text.Length;
+        while (i < n)
+        {
+            var start = i;
+            var c = text[i];
+            if (IsCjk(c))
+            {
+                i++;
+            }
+            else if (IsWordChar(c))
+            {
+                i++;
+                while (i < n && !IsCjk(text[i]) && IsWordChar(text[i])) i++;
+            }
+            else
+            {
+                // Leading punctuation/whitespace before any token becomes its own token; otherwise attach to previous.
+                i++;
+                while (i < n && !IsCjk(text[i]) && !IsWordChar(text[i])) i++;
+                if (list.Count > 0)
+                {
+                    var prev = list[^1];
+                    list[^1] = (prev.Start, i - prev.Start, text[prev.Start..i]);
+                    continue;
+                }
+            }
+            // Attach trailing non-word, non-CJK characters (spaces, commas, periods) to this token.
+            while (i < n && !IsCjk(text[i]) && !IsWordChar(text[i])) i++;
+            list.Add((start, i - start, text[start..i]));
+        }
+        return list;
+    }
+
+    private static double TokenWeight(string s)
+    {
+        var cjk = 0;
+        var letters = 0;
+        foreach (var c in s)
+        {
+            if (IsCjk(c)) cjk++;
+            else if (char.IsLetterOrDigit(c)) letters++;
+        }
+        if (cjk > 0) return cjk;
+        if (letters > 0) return Math.Max(0.7, Math.Min(2.4, letters * 0.35));
+        return 0.25;
+    }
 }
 
 public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
@@ -41,6 +267,31 @@ public sealed record LyricDocument(IReadOnlyList<LyricLine> Lines, bool Synced)
             else hi = mid - 1;
         }
         return found;
+    }
+
+    /// <summary>Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`).</summary>
+    public CountdownState CountdownState(int ms)
+    {
+        if (!Synced || Lines.Count == 0) return new CountdownState(false, -1, 0, 0);
+        if (ms < Lines[0].StartMs && Lines[0].StartMs >= 2400)
+        {
+            var gap = Math.Max(1, Lines[0].StartMs);
+            var p = Math.Clamp(ms / (double)gap, 0, 1);
+            return new CountdownState(true, 0, Lines[0].StartMs - ms, p);
+        }
+        var cur = IndexAt(ms);
+        if (cur >= 0 && cur + 1 < Lines.Count)
+        {
+            var next = Lines[cur + 1];
+            var curEnd = Lines[cur].EffectiveEndMs;
+            if (ms > curEnd && ms < next.StartMs && next.StartMs - curEnd >= 2400)
+            {
+                var gap = Math.Max(1, next.StartMs - curEnd);
+                var p = Math.Clamp((ms - curEnd) / (double)gap, 0, 1);
+                return new CountdownState(true, cur + 1, next.StartMs - ms, p);
+            }
+        }
+        return new CountdownState(false, -1, 0, 0);
     }
 }
 

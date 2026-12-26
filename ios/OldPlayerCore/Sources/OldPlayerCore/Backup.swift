@@ -19,12 +19,13 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var wheelClicks: Bool?
     public var vizLowRes: Bool?
     public var wheelHapticIntensity: Double?
+    public var lyricStyle: String?
 
     enum CodingKeys: String, CodingKey {
         case skin, viz, language, eqEnabled, eqPreamp, eqGains, replayGain, replayGainPreampDb
         case crossfadeSeconds, playbackSpeed, onlineLyrics, onlineCovers, lyricOffsetMs, shuffle
         case repeatMode = "repeat"
-        case wheelClicks, vizLowRes, wheelHapticIntensity
+        case wheelClicks, vizLowRes, wheelHapticIntensity, lyricStyle
     }
 
     public init(
@@ -33,7 +34,8 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         replayGain: String? = nil, replayGainPreampDb: Double? = nil, crossfadeSeconds: Double? = nil,
         playbackSpeed: Double? = nil, onlineLyrics: Bool? = nil, onlineCovers: Bool? = nil,
         lyricOffsetMs: Int? = nil, shuffle: Bool? = nil, repeatMode: String? = nil,
-        wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil
+        wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil,
+        lyricStyle: String? = nil
     ) {
         self.skin = skin; self.viz = viz; self.language = language
         self.eqEnabled = eqEnabled; self.eqPreamp = eqPreamp; self.eqGains = eqGains
@@ -43,6 +45,7 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.lyricOffsetMs = lyricOffsetMs; self.shuffle = shuffle; self.repeatMode = repeatMode
         self.wheelClicks = wheelClicks; self.vizLowRes = vizLowRes
         self.wheelHapticIntensity = wheelHapticIntensity
+        self.lyricStyle = lyricStyle
     }
 }
 

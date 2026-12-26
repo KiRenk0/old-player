@@ -300,4 +300,68 @@ final class Phase3Tests: XCTestCase {
         XCTAssertEqual(direct.tracks.map(\.title), ["Beta"])
         XCTAssertEqual(direct.startIndex, 0)
     }
+
+    func testVocalRemoverAndKaraokeLyrics() throws {
+        let sr = 48000
+        let frames = sr / 2
+        var stereo = [Float](repeating: 0, count: frames * 2)
+        for i in 0..<frames {
+            let v = Float(0.5 * sin(2.0 * Double.pi * 1000.0 * Double(i) / Double(sr)))
+            stereo[i * 2] = v
+            stereo[i * 2 + 1] = v
+        }
+
+        // Bypass check
+        var bypassed = stereo
+        let vr = VocalRemover(rate: sr, channels: 2)
+        vr.set(enabled: false, vocalLevel: 0.0)
+        vr.process(&bypassed, count: bypassed.count)
+        XCTAssertEqual(bypassed, stereo)
+
+        // Centered 1kHz vocal attenuation (> 14 dB)
+        var cut = stereo
+        vr.set(enabled: true, vocalLevel: 0.0)
+        vr.process(&cut, count: cut.count)
+        func rmsDb(_ arr: [Float], startFrame: Int) -> Double {
+            var sum = 0.0
+            let n = max(1, arr.count - startFrame * 2)
+            for i in (startFrame * 2)..<arr.count { sum += Double(arr[i] * arr[i]) }
+            return 20.0 * log10(max(1e-9, (sum / Double(n)).squareRoot()))
+        }
+        XCTAssertGreaterThan(rmsDb(stereo, startFrame: sr / 6) - rmsDb(cut, startFrame: sr / 6), 14.0)
+
+        // Bass preservation at 80 Hz (< 2 dB loss)
+        var bass = [Float](repeating: 0, count: frames * 2)
+        for i in 0..<frames {
+            let v = Float(0.5 * sin(2.0 * Double.pi * 80.0 * Double(i) / Double(sr)))
+            bass[i * 2] = v
+            bass[i * 2 + 1] = v
+        }
+        var bassCut = bass
+        let vrBass = VocalRemover(rate: sr, channels: 2)
+        vrBass.set(enabled: true, vocalLevel: 0.0)
+        vrBass.process(&bassCut, count: bassCut.count)
+        XCTAssertLessThan(rmsDb(bass, startFrame: sr / 6) - rmsDb(bassCut, startFrame: sr / 6), 2.0)
+
+        // Karaoke tokenization & countdown
+        let cjk = LyricParser.parse("[00:05.00]晴天故事里\n[00:10.00]再见")
+        let tokens = cjk.lines[0].karaokeWords()
+        XCTAssertEqual(tokens.count, 5)
+        XCTAssertEqual(tokens.map(\.text).joined(), cjk.lines[0].text)
+        XCTAssertEqual(cjk.lines[0].karaokeProgress(ms: 5000), 0.0, accuracy: 1e-6)
+        XCTAssertGreaterThan(cjk.lines[0].karaokeProgress(ms: 7500), 0.3)
+        XCTAssertEqual(cjk.lines[0].karaokeProgress(ms: 10000), 1.0, accuracy: 1e-6)
+        let cd = cjk.countdownState(ms: 1200)
+        XCTAssertTrue(cd.active)
+        XCTAssertEqual(cd.nextLineIndex, 0)
+        XCTAssertEqual(cd.remainingMs, 3800)
+
+        // BackupSettings round-trip
+        let dbUrl = tempUrl("db")
+        defer { try? FileManager.default.removeItem(at: dbUrl) }
+        let db = try LibraryDb(path: dbUrl.path)
+        let json = try Backup.exportJson(db: db, settings: BackupSettings(lyricStyle: LyricStyle.retroKaraoke.rawValue))
+        let parsed = try Backup.parse(json)
+        XCTAssertEqual(parsed.settings.lyricStyle, LyricStyle.retroKaraoke.rawValue)
+    }
 }

@@ -232,6 +232,11 @@ public partial class SettingsDialog
         Desktop.IsChecked = Settings.DesktopLyrics;
         DesktopLocked.IsChecked = Settings.DesktopLyricsLocked;
         Fill(DesktopSize, new[] { 22, 28, 34, 42, 52, 64 }.Select(v => new Choice(v.ToString(), (double)v)), Settings.DesktopLyricsSize);
+        Fill(LyricStyleBox, [
+            new(Tr("Apple Music 逐字", "Apple Music Sing"), OldPlayer.Core.Lyrics.LyricStyles.AppleMusic),
+            new(Tr("老式卡拉OK (KTV)", "Retro Karaoke (KTV)"), OldPlayer.Core.Lyrics.LyricStyles.RetroKaraoke),
+            new(Tr("标准简洁", "Standard"), OldPlayer.Core.Lyrics.LyricStyles.Standard),
+        ], OldPlayer.Core.Lyrics.LyricStyles.Normalize(Settings.LyricStyle));
         FolderList.ItemsSource = Settings.Folders.ToList();
         ShowSources();
         SyncUrlBox.Text = Settings.SyncUrl;
@@ -259,9 +264,17 @@ public partial class SettingsDialog
         Settings.DesktopLyricsLocked = DesktopLocked.IsChecked == true;
         Settings.DesktopLyricsSize = Picked<double>(DesktopSize);
         Settings.DesktopLyrics = Desktop.IsChecked == true;
+        if (LyricStyleBox.SelectedItem is Choice { Value: string styleId })
+            _model.SetLyricStyle(styleId);
         DesktopLyrics.Update(_model);
         Settings.Save();
         if (turnedOn && _model.Lyrics.Lines.Count == 0) _model.ReloadLyrics();
+    }
+
+    private void OnOpenSelfieSing(object sender, RoutedEventArgs e)
+    {
+        Views.SelfieSingWindow.Open(_model, Owner);
+        Close();
     }
 
     private async void OnAddFolder(object sender, RoutedEventArgs e)

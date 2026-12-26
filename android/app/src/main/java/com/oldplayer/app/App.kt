@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
         ui.mayRead = ui.music.mayReadIndex
         if (ui.mayRead && !before) ui.music.rescan(true)
     }
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        ui.cameraGranted = granted
+    }
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder == null) return@registerForActivityResult
         contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -195,6 +198,7 @@ class MainActivity : ComponentActivity() {
                     Wish.EnterPip -> enterPip()
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     Wish.ReadMusic -> askToRead()
+                    Wish.AskCamera -> askCamera.launch(Manifest.permission.CAMERA)
                 }
             }
         }
@@ -208,10 +212,11 @@ class MainActivity : ComponentActivity() {
                     val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
                     enableEdgeToEdge(style, if (ui.inCarMode || ui.skin == Skin.Iphone) SystemBarStyle.dark(clear) else style)
                 }
-                DisposableEffect(ui.inCarMode) {
+                val keepAwake = ui.inCarMode || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing
+                DisposableEffect(keepAwake) {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                    if (ui.inCarMode) window.addFlags(flag) else window.clearFlags(flag)
-                    onDispose { if (ui.inCarMode) window.clearFlags(flag) }
+                    if (keepAwake) window.addFlags(flag) else window.clearFlags(flag)
+                    onDispose { if (keepAwake) window.clearFlags(flag) }
                 }
                 Skins()
             }
@@ -291,7 +296,10 @@ fun Skins() {
             Box(Modifier.fillMaxSize()) {
                 when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
                 Windows()
-                if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding()) // the skin's own is covered
+                if (ui.windows.isNotEmpty()) {
+                    val toastPad = if (ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing) 178.dp else 0.dp
+                    Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = toastPad))
+                }
                 MenuSheet()
             }
         }

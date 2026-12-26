@@ -72,6 +72,9 @@ class Settings(context: Context) {
     var lastFmUsername by text("")
     var lastFmSessionKey by text("")
     var lyricOffsetMs by number(0)
+    var lyricStyle by text("apple")
+    var singVocalLevel by decimal(0.15f)
+    var selfieFilter by text("natural")
     var floatingLyrics by flag(false)
     /** Touches go through to what is behind. */
     var floatingLocked by flag(false)

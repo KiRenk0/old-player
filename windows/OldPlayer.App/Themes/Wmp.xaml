@@ -22,12 +22,13 @@
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Width" Value="32"/>
         <Setter Property="Height" Value="28"/>
+        <Setter Property="Padding" Value="0"/>
         <Setter Property="Foreground" Value="{DynamicResource Chrome.Text}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="B" Background="Transparent" CornerRadius="4">
-                        <Path x:Name="P" Style="{StaticResource Glyph}" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="{TemplateBinding Foreground}"/>
+                        <Path x:Name="P" Style="{StaticResource Glyph}" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="{TemplateBinding Foreground}" Margin="{TemplateBinding Padding}"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -78,6 +79,7 @@
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Width" Value="58"/>
         <Setter Property="Height" Value="58"/>
+        <Setter Property="Padding" Value="0"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -103,7 +105,7 @@
                                 </LinearGradientBrush>
                             </Path.Fill>
                         </Path>
-                        <Path x:Name="Icon" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="White" Stretch="Uniform" Width="20" Height="20">
+                        <Path x:Name="Icon" Data="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Fill="White" Stretch="Uniform" Width="20" Height="20" Margin="{TemplateBinding Padding}">
                             <Path.Effect><DropShadowEffect ShadowDepth="1" BlurRadius="3" Opacity="0.55" Direction="270"/></Path.Effect>
                         </Path>
                     </Grid>
@@ -356,10 +358,24 @@
     <Style x:Key="PlayOrbButton" TargetType="Button" BasedOn="{StaticResource PlayOrb}">
         <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
         <Setter Property="Content" Value="{StaticResource I.Play}"/>
+        <Setter Property="Padding" Value="5,0,0,0"/>
         <Setter Property="ToolTip" Value="{c:Tr '播放', 'Play'}"/>
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsPlaying}" Value="True">
-                <Setter Property="Content" Value="{StaticResource I.Pause}"/><Setter Property="ToolTip" Value="{c:Tr '暂停', 'Pause'}"/>
+                <Setter Property="Content" Value="{StaticResource I.Pause}"/><Setter Property="Padding" Value="0"/><Setter Property="ToolTip" Value="{c:Tr '暂停', 'Pause'}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="PlayIconButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+        <Setter Property="Command" Value="{Binding PlayPauseCommand}"/>
+        <Setter Property="Content" Value="{StaticResource I.Play}"/>
+        <Setter Property="Padding" Value="3.5,0,0,0"/>
+        <Setter Property="ToolTip" Value="{c:Tr '播放', 'Play'}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                <Setter Property="Content" Value="{StaticResource I.Pause}"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="ToolTip" Value="{c:Tr '暂停', 'Pause'}"/>
             </DataTrigger>
         </Style.Triggers>
     </Style>

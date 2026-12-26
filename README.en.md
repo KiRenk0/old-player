@@ -2,7 +2,7 @@
 
 **English** | [中文](README.md) [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
-A local music player with nostalgic skins and a modern audio engine. The Windows app is written in C#/.NET 10 + WPF; the Android app is written in Kotlin + Jetpack Compose.
+A local music player with nostalgic skins and a modern audio engine. Windows uses C#/.NET 10 + WPF, Android uses Kotlin + Jetpack Compose, and iOS uses Swift + SwiftUI + AVAudioEngine/Metal.
 
 ## Download
 
@@ -21,7 +21,8 @@ In-app updates: on Windows open **Settings → Other → Check for updates**; on
 - **Visualisations**: Alchemy, Oscilloscope, Spectrum Bars, Sea Mist, Firestorm, Ambience, Battery (14 built-in presets sharing the same GLSL shaders across platforms), plus plugin presets and sandboxed custom GLSL shaders.
 - **Audio & DSP**: Gapless playback, crossfade, 10-band graphic EQ, **parametric EQ with AutoEq `.txt` import**, ReplayGain & loudness scanning, **pitch-preserving playback speed (0.5x–2.0x)**, WASAPI shared/exclusive & ASIO (Windows), USB bit-perfect (Android 14+).
 - **Formats**: Decoded via FFmpeg (MP3, AAC, ALAC, FLAC, WAV, AIFF, Vorbis, Opus, WMA, APE, WavPack, TTA, TAK, Musepack, DSD, DTS, AC3, TrueHD, AMR, RealAudio, CUE sheets, and MOD/XM/IT/S3M tracker modules).
-- **Lyrics & Covers**: LRC, Enhanced LRC, SPL, TTML, SRT and embedded lyrics with word-by-word highlight; desktop/floating lyrics; optional online lyrics (LRCLIB) and online cover lookup (MusicBrainz / Cover Art Archive), **both off by default**.
+- **Lyrics & Karaoke**: LRC, Enhanced LRC, SPL, TTML, SRT and embedded lyrics with **word-by-word karaoke animations across all three platforms**, selectable between **Apple Music Sing style** (luminous word sweep, gentle lift & `• • •` interlude dots), **Retro Karaoke (KTV) style** (bold dark outline, cyan/gold wipe & `3 · 2 · 1` cue dots), and Standard; desktop/floating lyrics; optional online lyrics (LRCLIB) and online cover lookup (MusicBrainz / Cover Art Archive), **both off by default**.
+- **Sing & Selfie Sing**: Ultra-low-overhead **on-device real-time vocal attenuation** (`0%–100%` vocal slider, zero-latency 3-band TPT SVF adaptive Mid/Side DSP) plus **Selfie Sing live camera stage** on Windows, Android, and iOS (5 GPU/lightweight filters, mirror/flip, automatic album-art concert stage fallback when no camera is available).
 - **Library & Tools**: Local folders (with Windows live watching), WebDAV, Subsonic/Navidrome, SMB (Windows browser + Android smbj), tag editing & undoable batch rename, star ratings/favorites, smart playlists, M3U import/export, duplicate finder, backup/restore, multi-range **local listening stats**, optional **Last.fm scrobbling & stats** (off by default), **1080×1920 year-in-review PNG generator**, and local error log viewer.
 - **Extras**: Windows mini floating player (`Ctrl+M`), global hotkeys, taskbar progress & Jump List; Android PiP mode, home screen widget, Android Auto library browsing; **DLNA & Chromecast casting**; **WebDAV cross-device sync**.
 - **Plugins**: Cross-platform zip (`plugin.json` + optional `main.js`) supporting visualisation presets, sandboxed custom shaders, JSON skin theme overrides, EQ presets, lyrics sources, cover sources, song menu commands, playback events, periodic timers, opt-in library read/playlist creation, and an on-demand plugin catalog browser. See [Writing Plugins](docs/plugins.en.md).

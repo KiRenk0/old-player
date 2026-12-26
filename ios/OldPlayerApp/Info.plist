@@ -69,6 +69,8 @@
 	<string>Old Player uses your local network to discover DLNA speakers and cast music.</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Old Player accesses your Apple Music and Media Library to sync and play music stored on your iPhone.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Old Player uses your front camera for Selfie Sing karaoke mode with live lyrics.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

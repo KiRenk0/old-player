@@ -55,7 +55,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -79,6 +79,7 @@ sealed interface Window {
     data object WebDavSync : Window
     data object PluginCatalog : Window
     data object LastFm : Window
+    data object SelfieSing : Window
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -142,6 +143,13 @@ class Ui private constructor(val context: Context) {
     var scanning by mutableStateOf<String?>(null); private set
     var lyrics by mutableStateOf(NO_LYRICS); private set
     var lyricOffsetMs by mutableIntStateOf(0); private set
+    var lyricStyle by mutableStateOf(com.oldplayer.core.lyrics.LyricStyle.normalize(settings.lyricStyle)); private set
+    var singEnabled by mutableStateOf(false); private set
+    var vocalLevel by mutableFloatStateOf(settings.singVocalLevel.coerceIn(0f, 1f)); private set
+    var selfieFilter by mutableStateOf(com.oldplayer.core.lyrics.SelfieFilter.normalize(settings.selfieFilter)); private set
+    var cameraGranted by mutableStateOf(
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    )
     var toast by mutableStateOf<String?>(null); private set
     var volume by mutableFloatStateOf(0f); private set
     var position by mutableDoubleStateOf(0.0); private set
@@ -564,6 +572,7 @@ class Ui private constructor(val context: Context) {
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
                 vizLowRes = settings.vizLowRes,
+                lyricStyle = settings.lyricStyle,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -602,6 +611,7 @@ class Ui private constructor(val context: Context) {
                 s.repeat?.let { n -> RepeatMode.entries.firstOrNull { it.name == n }?.let { player.setRepeat(it) } }
                 s.wheelClicks?.let { settings.wheelClicks = it }
                 s.vizLowRes?.let(::setVizLowRes)
+                s.lyricStyle?.let { setLyricStyle(it) }
             }
             music.reload()
             music.message(t(
@@ -668,6 +678,37 @@ class Ui private constructor(val context: Context) {
     fun show(p: com.oldplayer.core.visuals.VizPreset) { viz = p; settings.viz = p.id }
     @JvmName("updateVizLowRes")
     fun setVizLowRes(low: Boolean) { vizLowRes = low; settings.vizLowRes = low }
+    @JvmName("updateLyricStyle")
+    fun setLyricStyle(id: String) {
+        val norm = com.oldplayer.core.lyrics.LyricStyle.normalize(id)
+        lyricStyle = norm
+        settings.lyricStyle = norm
+    }
+    fun cycleLyricStyle() = setLyricStyle(com.oldplayer.core.lyrics.LyricStyle.next(lyricStyle))
+    fun setSing(enabled: Boolean, level: Float = vocalLevel) {
+        val clamped = level.coerceIn(0f, 1f)
+        val turnedOn = !singEnabled && enabled
+        singEnabled = enabled
+        vocalLevel = clamped
+        settings.singVocalLevel = clamped
+        player.engine.setSing(enabled, clamped)
+        if (turnedOn) {
+            if (player.engine.isDspBypass)
+                music.message(t("比特完美输出下无法衰减人声，请切换到标准输出", "Vocal attenuation is bypassed in bit-perfect mode"))
+            else
+                music.message(t("唱歌模式已开启（人声 ${(clamped * 100).toInt()}%）", "Sing mode on (vocals ${(clamped * 100).toInt()}%)"))
+        }
+    }
+    @JvmName("updateSelfieFilter")
+    fun setSelfieFilter(id: String) {
+        val norm = com.oldplayer.core.lyrics.SelfieFilter.normalize(id)
+        selfieFilter = norm
+        settings.selfieFilter = norm
+    }
+    fun openSelfieSing() {
+        cameraGranted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (windows.lastOrNull() !== Window.SelfieSing) windows.add(Window.SelfieSing)
+    }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
     fun enterCarMode() { carMode = true; carModeDismissed = false }
@@ -689,7 +730,8 @@ class Ui private constructor(val context: Context) {
             Icons.Full,
             on = inCarMode,
         ) { if (inCarMode) exitCarMode() else enterCarMode() }
-        menu = Menu(t("皮肤", "Skin"), base + extra + car)
+        val selfie = Action(t("唱歌 / Selfie Sing", "Sing / Selfie Sing"), Icons.Mic) { openSelfieSing() }
+        menu = Menu(t("皮肤", "Skin"), base + extra + selfie + car)
     }
     fun vizMenu() {
         val quality = Action(
