@@ -145,10 +145,11 @@ actor LibraryScanner {
             try? db.upsert(toUpsert)
         }
 
-        // Only remove stale tracks when every configured root was accessible (prevents wiping library if a folder is temporarily unmounted).
+        // Only remove stale local file:// tracks when every configured root was accessible
+        // (prevents wiping library if a folder is unmounted, and preserves media://item/ and src:// tracks).
         var removedCount = 0
         if accessibleRoots == roots.count {
-            let stale = existing.keys.filter { !seenUris.contains($0) }
+            let stale = existing.keys.filter { $0.hasPrefix("file://") && !seenUris.contains($0) }
             if !stale.isEmpty {
                 try? db.remove(uris: stale)
                 removedCount = stale.count
@@ -392,7 +393,11 @@ enum LyricsLoader {
         return await fetchLrcLib(track: track, saveNextTo: base.appendingPathExtension("lrc"))
     }
 
-    private static func fetchLrcLib(track: Track, saveNextTo lrcUrl: URL) async -> LyricDocument {
+    static func fetchOnline(for track: Track, saveNextTo lrcUrl: URL? = nil) async -> LyricDocument {
+        await fetchLrcLib(track: track, saveNextTo: lrcUrl)
+    }
+
+    private static func fetchLrcLib(track: Track, saveNextTo lrcUrl: URL?) async -> LyricDocument {
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         comps?.queryItems = [
             URLQueryItem(name: "track_name", value: track.displayTitle),
@@ -415,7 +420,9 @@ enum LyricsLoader {
         let picked = !synced.isEmpty ? synced : plain
         guard !picked.isEmpty else { return .empty }
         // Cache beside the file if writable (e.g. Documents/).
-        try? picked.write(to: lrcUrl, atomically: true, encoding: .utf8)
+        if let lrcUrl {
+            try? picked.write(to: lrcUrl, atomically: true, encoding: .utf8)
+        }
         return LyricParser.parse(picked)
     }
 }

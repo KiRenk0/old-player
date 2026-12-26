@@ -363,6 +363,16 @@ struct EmptyLibraryView: View {
             if store.scanningText == nil {
                 VStack(spacing: 10) {
                     Button {
+                        Task { await store.syncMediaLibrary(enableIfNeeded: true) }
+                    } label: {
+                        Text(Tr("同步系统媒体库（iPhone 音乐）", "Sync System Media Library"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(minWidth: 210)
+                            .padding(.vertical, 10)
+                            .background(vGrad(0xD85C7A, 0x9E2A4B), in: RoundedRectangle(cornerRadius: 7))
+                    }
+                    Button {
                         store.showFolderImporter = true
                     } label: {
                         Text(Tr("导入音乐文件夹", "Import Music Folder"))

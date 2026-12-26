@@ -39,19 +39,21 @@ ios/
 │   │   ├── PluginCatalog.swift  # 官方 plugins/catalog.json 浏览与 HTTPS 安装/更新
 │   │   ├── Updates.swift        # GitHub Release 按需检查更新（SHA-256 校验）
 │   │   ├── LocalStats.swift     # 多时间范围本地听歌统计快照（活跃天数/曲目/艺术家/流派）
-│   │   └── DlnaCaster.swift     # DLNA SSDP 发现、XML 解析、SOAP 控制与 HTTP Range/MIME
+│   │   ├── DlnaCaster.swift     # DLNA SSDP 发现、XML 解析、SOAP 控制与 HTTP Range/MIME
+│   │   └── MediaLibraryUri.swift # iOS 系统媒体库 URI（media://item/<persistentID>）解析与校验
 │   └── Tests/OldPlayerCoreTests/
 │       ├── SharedDataTests.swift      # 对齐 shared/testdata/core.json（歌词/CUE/编码/DSP）
 │       ├── LibraryAndVizTests.swift   # DB v1 迁移、Upsert 不变式、预设与队列测试
 │       ├── Phase2Tests.swift          # 智能列表/M3U/查重/备份/年报/同步/Last.fm/AutoEq/ZIP/JS 插件
-│       └── Phase3Tests.swift          # 8 套皮肤/专辑增益/在线封面/插件目录/更新/本地统计/DLNA
+│       └── Phase3Tests.swift          # 8 套皮肤/专辑增益/在线封面/插件目录/更新/本地统计/DLNA/媒体库 URI
 └── OldPlayerApp/
     ├── OldPlayerApp.swift       # @main 入口、6 个独立 fileImporter、TrackInfoSheet、onOpenURL、Toast
-    ├── Info.plist               # 后台音频、文件共享、打开音频文档、本地网络与 Bonjour
-    ├── Engine/                  # 双卡座 AVAudioEngine（Crossfade/RG 前级/参数 EQ）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
+    ├── Info.plist               # 后台音频、文件共享、打开音频文档、本地网络与 Bonjour、媒体库权限
+    ├── Assets.xcassets/         # AppIcon.appiconset（1024×1024 不透明 RGB AppIcon-1024.png → Assets.car）
+    ├── Engine/                  # 双卡座 AVAudioEngine（含系统音乐引擎回退）、MediaLibrarySync（含 512 MB PCM .caf 缓存）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
     ├── Visuals/                 # Metal 着色器（OldPlayerViz.metal）+ MTKView 渲染器
     ├── UI/                      # SharedUI（AirPlayRoutePicker/TrackInfoSheet/IndexStrip/BatchSelectionBar）、CoverFlowView、SettingsSheet、YearReportView、ToolsSheets（含 CastSheetView 与官方插件目录）
-    └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
+    └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin（6/7 代拉丝铝原版风格 + UIKit 原生低延迟转盘防误触/惯性滚动/真实电量/菱形拖进度）、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
 ```
 
 ## 关键设计
@@ -59,6 +61,7 @@ ios/
 - **零重复共享数据**：`ios/project.yml` 直接引用 `../shared/viz-presets.json`、`../shared/eq-presets.json` 和 `../shared/plugin-api.js`（均置于 `sources` 并设 `buildPhase: resources`），并链接 `JavaScriptCore.framework`、`Security.framework`、`Network.framework`。
 - **凭据安全与默认离线**：WebDAV / Subsonic / WebDAV 同步密码、Last.fm `apiSecret` & `sessionKey` 以及插件 `kind: "secret"` 设置均存入 iOS **Keychain**（`KeychainStore`）；在线歌词、在线封面、Last.fm、插件目录、检查更新均默认关闭或仅在用户点击时发起请求。
 - **双卡座 AVAudioEngine**：`playerA` / `playerB` → `deckMixer` → `timePitch` → 10 段 `eqNode` → 16 段 `parametricEqNode` → `mainMixerNode`（含 `AudioTap`）。当 `crossfadeSeconds > 0.1` 时平滑 50 ms 交叉淡入淡出，否则无缝预排下一曲；支持 ReplayGain 前级增益（-6~+6 dB）与 EBU R128 曲库响度扫描。
+- **系统媒体库同步与双引擎播放（`MediaLibrarySync`）**：默认关闭，用户开启并授权 `NSAppleMusicUsageDescription` 后，将 iPhone「音乐」/ Finder / 爱思助手同步歌曲与播放列表以 `media://item/<persistentID>` 写入 `library.db`（本地 `LibraryScanner` 仅清理 `file://` 失效记录，避免误删媒体库与网络曲目）。非 DRM 本地曲目通过 `AVAssetReader → AVAssetWriter` 解码至 512 MB LRU `.caf` 缓存走 `AVAudioEngine`（保留 EQ、AutoEq、ReplayGain、Crossfade 与 Metal 可视化）；受版权保护的 FairPlay DRM / Apple Music 云端曲目自动回退至 `MPMusicPlayerController.applicationMusicPlayer` 播放（iCloud 云端曲目默认关闭）。
 - **局域网投送**：`AirPlayRoutePicker`（`AVRoutePickerView`）负责 AirPlay 2 无线音频路由；`CastMediaServer`（`Network.framework` `NWListener` 随机端口与令牌路径）配合 `DlnaCaster` 支持 DLNA/UPnP 投送与 `206 Partial Content` 拖动播放。
 - **Metal 坐标系**：`OldPlayerViz.metal` 保持与 OpenGL 相同的 `vUv`（左下 `(0,0)`、右上 `(1,1)`），仅在采样 `uPrev` 渲染目标纹理时翻转 Y（`1.0 - uv.y`）；暂停时冻结帧与 `AudioAnalyzer`。
 

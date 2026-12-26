@@ -26,6 +26,9 @@ final class AudioEngineController {
     private var crossfadeSeconds: Double = 0.0
     private var replayGainPreampDb: Double = 0.0
     private var currentReplayGainMode: ReplayGainMode = .off
+    private var isUsingSystemMusicPlayer = false
+    private var systemPlayerSawPlaying = false
+    private var systemMusicPlayer: MPMusicPlayerController { MPMusicPlayerController.applicationMusicPlayer }
 
     private var currentFile: AVAudioFile?
     private var currentResolvedUrl: URL?
@@ -178,6 +181,11 @@ final class AudioEngineController {
     }
 
     func play(track: Track, resolvedFileUrl: URL? = nil, startMs: Int64 = 0, replayGainMode: ReplayGainMode = .off) -> Bool {
+        if isUsingSystemMusicPlayer {
+            systemMusicPlayer.stop()
+            isUsingSystemMusicPlayer = false
+            systemPlayerSawPlaying = false
+        }
         releaseScope()
         let fileUrl: URL
         if let resolvedFileUrl {
@@ -284,8 +292,58 @@ final class AudioEngineController {
         return true
     }
 
+    func playMediaLibraryItem(_ item: MPMediaItem, track: Track, startMs: Int64 = 0) -> Bool {
+        releaseScope()
+        cancelCrossfade()
+        playerA.stop()
+        playerB.stop()
+        audioTap.reset()
+        scheduledNextTrack = nil
+        scheduledNextFile = nil
+        isGaplessQueued = false
+        currentFile = nil
+        currentResolvedUrl = nil
+        currentTrack = track
+        isUsingSystemMusicPlayer = true
+        systemPlayerSawPlaying = false
+
+        configureAudioSession()
+
+        let itemDurMs = Int64((item.playbackDuration * 1000.0).rounded())
+        durationMs = max(1, track.durationMs > 0 ? track.durationMs : itemDurMs)
+        let clampedStartMs = min(max(0, startMs), max(0, durationMs - 200))
+        positionMs = clampedStartMs
+        scrobbleAccumulatedMs = 0
+        scrobbleFiredForCurrent = false
+        lastTickDate = Date()
+
+        let mp = systemMusicPlayer
+        mp.repeatMode = .none
+        mp.shuffleMode = .off
+        mp.setQueue(with: MPMediaItemCollection(items: [item]))
+        mp.prepareToPlay()
+        if clampedStartMs > 0 {
+            mp.currentPlaybackTime = Double(clampedStartMs) / 1000.0
+        }
+        mp.play()
+
+        state = .playing
+        onStateChange?(.playing)
+        startTimer()
+        updateNowPlaying(track: track)
+        return true
+    }
+
     func pause() {
         guard state == .playing else { return }
+        if isUsingSystemMusicPlayer {
+            systemMusicPlayer.pause()
+            state = .paused
+            stopTimer()
+            onStateChange?(.paused)
+            if let t = currentTrack { updateNowPlaying(track: t) }
+            return
+        }
         updatePositionFromNode()
         playerA.pause()
         playerB.pause()
@@ -298,6 +356,15 @@ final class AudioEngineController {
     func resume() {
         guard state == .paused else { return }
         configureAudioSession()
+        if isUsingSystemMusicPlayer {
+            systemMusicPlayer.play()
+            lastTickDate = Date()
+            state = .playing
+            startTimer()
+            onStateChange?(.playing)
+            if let t = currentTrack { updateNowPlaying(track: t) }
+            return
+        }
         ensureEngineRunning()
         playerNode.play()
         if isCrossfading { standbyNode.play() }
@@ -309,6 +376,17 @@ final class AudioEngineController {
     }
 
     func stop() {
+        if isUsingSystemMusicPlayer {
+            systemMusicPlayer.stop()
+            isUsingSystemMusicPlayer = false
+            systemPlayerSawPlaying = false
+            stopTimer()
+            state = .stopped
+            positionMs = 0
+            onStateChange?(.stopped)
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
         cancelCrossfade()
         playerA.stop()
         playerB.stop()
@@ -325,6 +403,14 @@ final class AudioEngineController {
 
     func seek(toMs: Int64, replayGainMode: ReplayGainMode) {
         guard let track = currentTrack else { return }
+        if isUsingSystemMusicPlayer {
+            let clamped = max(0, min(durationMs, toMs))
+            systemMusicPlayer.currentPlaybackTime = Double(clamped) / 1000.0
+            positionMs = clamped
+            onProgress?(positionMs, durationMs)
+            updateNowPlayingTimeOnly(track: track)
+            return
+        }
         let wasPlaying = (state == .playing)
         _ = play(track: track, resolvedFileUrl: currentResolvedUrl, startMs: toMs, replayGainMode: replayGainMode)
         if !wasPlaying {
@@ -351,6 +437,35 @@ final class AudioEngineController {
         let now = Date()
         let deltaMs = now.timeIntervalSince(lastTickDate) * 1000.0
         lastTickDate = now
+
+        if isUsingSystemMusicPlayer {
+            let mp = systemMusicPlayer
+            let t = mp.currentPlaybackTime
+            if t.isFinite && t >= 0 {
+                positionMs = min(durationMs, Int64((t * 1000.0).rounded()))
+            }
+            onProgress?(positionMs, durationMs)
+            if let track = currentTrack {
+                scrobbleAccumulatedMs += max(0, min(1000, deltaMs))
+                let threshold = min(Double(durationMs) * 0.5, 240_000.0)
+                if !scrobbleFiredForCurrent && threshold > 0 && scrobbleAccumulatedMs >= threshold {
+                    scrobbleFiredForCurrent = true
+                    onScrobble?(track, Int64(scrobbleAccumulatedMs))
+                }
+                updateNowPlayingTimeOnly(track: track)
+            }
+            let mpState = mp.playbackState
+            if mpState == .playing {
+                systemPlayerSawPlaying = true
+            }
+            if systemPlayerSawPlaying && (mpState == .stopped || (mpState == .paused && durationMs > 2000 && positionMs >= durationMs - 1500)) {
+                systemPlayerSawPlaying = false
+                stopTimer()
+                onTrackFinished?()
+            }
+            return
+        }
+
         updatePositionFromNode()
         onProgress?(positionMs, durationMs)
 
@@ -479,6 +594,18 @@ final class AudioEngineController {
         ]
         if let cached = ArtworkCache.shared.cached(for: track.uri) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cached.size) { _ in cached }
+        } else if let pid = MediaLibraryUri.parse(track.uri) {
+            Task { [weak self] in
+                let img = await Task.detached(priority: .utility) {
+                    MediaLibrarySync.artwork(forPersistentId: pid)
+                }.value
+                if let img, self?.currentTrack?.uri == track.uri {
+                    ArtworkCache.shared.store(img, for: track.uri)
+                    var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+                    current[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+                }
+            }
         } else {
             Task { [weak self] in
                 if let img = await ArtworkCache.shared.load(for: track), self?.currentTrack?.uri == track.uri {

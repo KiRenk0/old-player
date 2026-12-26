@@ -104,7 +104,8 @@
 - [x] `v1.8` 已通过 Sideloadly 侧载到 iPhone 12（iOS 27.4 / `24D5036h`）并完成自动真机检查：0 份崩溃日志、`library.db` v3 WAL 就绪、推送 9 个音频样本与 LRC/CUE、DVT 冷启动并截图验证
 - [x] 阶段二功能对齐：智能播放列表、备份/恢复（`oldplayer-backup` v1）、M3U 导入导出、重复歌曲查找、听歌年报（含图片分享）、AutoEq 参数均衡器、WebDAV/Subsonic 网络曲库（Keychain + 1024 MB LRU 缓存）、WebDAV 跨设备同步、Last.fm（默认关闭 + 离线队列）、JavaScriptCore 插件系统（`api: 1`）与本地错误日志
 - [x] 阶段三 / v1.9 全功能对齐：全部 8 套纯代码皮肤（`iphone`/`ipod`/`wmp9`/`wmp10`/`wmp11`/`wmp12`/`winamp`/`zune` + 插件主题配色）、双卡座 Crossfade 交叉淡入淡出与 ReplayGain 前级增益、EBU R128 曲库响度扫描、在线封面（MusicBrainz + Cover Art Archive，默认关闭）、AirPlay 2 与 DLNA/UPnP 局域网投送、官方插件目录浏览安装、GitHub 更新检查、增强多时间范围本地统计、多选批量操作栏、A–Z 索引条与歌曲技术信息页
-- [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
+- [x] iOS 系统媒体库同步与播放（本地已实现，待 macOS CI 构建与真机验证）：支持授权同步 iPhone「音乐」/ Finder / 爱思助手同步曲目及播放列表（`media://item/<persistentID>`）；非 DRM 本地曲目走 `AVAudioEngine` 保留全部音效与可视化，受保护 Apple Music / iCloud 曲目自动回退系统音乐引擎播放（默认关闭，云端曲目默认关闭）
+- [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、系统媒体库同步播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
 
 ## 不打算做
 

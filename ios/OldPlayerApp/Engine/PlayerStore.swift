@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import MediaPlayer
 import OldPlayerCore
 import SwiftUI
 import UIKit
@@ -116,6 +117,8 @@ final class PlayerStore: ObservableObject {
     @Published var updateStatusMessage: String? = nil
     @Published var isMeasuringLoudness: Bool = false
     @Published var infoTrack: Track? = nil
+    @Published var isSyncingMediaLibrary: Bool = false
+    @Published var mediaLibraryStatusText: String? = nil
 
     let vizBook: VizBook
     let eqPresets: [EqPreset]
@@ -124,6 +127,8 @@ final class PlayerStore: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var remotePlayTask: Task<Void, Never>?
+    private var mediaLibraryPlayTask: Task<Void, Never>?
+    private var mediaLibraryObserver: NSObjectProtocol?
     private var currentTrackStartedAtMs: Int64 = 0
 
     init() {
@@ -155,6 +160,10 @@ final class PlayerStore: ObservableObject {
         restoreLastQueue()
 
         Task { await rescan(force: false) }
+        if settings.mediaLibrarySyncEnabled && MediaLibrarySync.authorizationStatus() == .authorized {
+            startMediaLibraryObserver()
+            Task { await syncMediaLibrary() }
+        }
     }
 
     private static func loadVizBook() -> VizBook {
@@ -434,6 +443,7 @@ final class PlayerStore: ObservableObject {
 
     private func startEntry(_ entry: QueueEntry, startMs: Int64) {
         remotePlayTask?.cancel()
+        mediaLibraryPlayTask?.cancel()
         currentTrack = entry.track
         currentKey = entry.key
         durationMs = max(1, entry.track.durationMs)
@@ -446,6 +456,36 @@ final class PlayerStore: ObservableObject {
         if settings.lastFmEnabled && settings.lastFmNowPlaying {
             let cfg = currentLastFmConfig()
             Task { try? await lastFmClient.updateNowPlaying(config: cfg, track: entry.track) }
+        }
+
+        if let persistentId = MediaLibraryUri.parse(entry.track.uri) {
+            let targetTrack = entry.track
+            let targetKey = entry.key
+            switch MediaLibrarySync.resolvePlaybackTarget(persistentId: persistentId) {
+            case .missing:
+                toast(Tr("系统媒体库中未找到此歌曲，请重新同步", "Track not found in System Media Library; please re-sync"))
+            case .systemMusicPlayer(let item):
+                if !audio.playMediaLibraryItem(item, track: targetTrack, startMs: startMs) {
+                    toast(Tr("无法播放此系统媒体库歌曲", "Unable to play this Media Library track"))
+                } else {
+                    toast(Tr("正在通过系统音乐引擎播放（受保护曲目）", "Playing via Apple Music engine (protected track)"))
+                }
+            case .localAsset(let assetUrl, let item):
+                mediaLibraryPlayTask = Task {
+                    do {
+                        let localUrl = try await MediaLibraryAudioCache.shared.resolveLocalFile(persistentId: persistentId, assetUrl: assetUrl)
+                        guard !Task.isCancelled && self.currentKey == targetKey else { return }
+                        if !self.audio.play(track: targetTrack, resolvedFileUrl: localUrl, startMs: startMs, replayGainMode: self.settings.replayGainMode) {
+                            _ = self.audio.playMediaLibraryItem(item, track: targetTrack, startMs: startMs)
+                        }
+                    } catch {
+                        ErrorLog.shared.record("MediaLibrary", error.localizedDescription)
+                        guard !Task.isCancelled && self.currentKey == targetKey else { return }
+                        _ = self.audio.playMediaLibraryItem(item, track: targetTrack, startMs: startMs)
+                    }
+                }
+            }
+            return
         }
 
         if SourceUri.isRemote(entry.track.uri) {
@@ -583,6 +623,10 @@ final class PlayerStore: ObservableObject {
         guard index >= 0 && index < settings.importedBookmarks.count else { return }
         settings.importedBookmarks.remove(at: index)
         Task { await rescan(force: false) }
+        if settings.mediaLibrarySyncEnabled && MediaLibrarySync.authorizationStatus() == .authorized {
+            startMediaLibraryObserver()
+            Task { await syncMediaLibrary() }
+        }
     }
 
     func importedFolderNames() -> [String] {
@@ -623,6 +667,84 @@ final class PlayerStore: ObservableObject {
         toast(Tr("歌词偏移：\(sign)\(track.lyricOffsetMs) ms", "Lyric offset: \(sign)\(track.lyricOffsetMs) ms"))
     }
 
+    func syncMediaLibrary(enableIfNeeded: Bool = false) async {
+        guard let db, !isSyncingMediaLibrary else { return }
+        let status = await MediaLibrarySync.requestAuthorization()
+        guard status == .authorized else {
+            if enableIfNeeded {
+                settings.mediaLibrarySyncEnabled = false
+            }
+            let msg = Tr(
+                "未获得媒体库权限，请前往「设置 → 隐私与安全性 → 媒体与 Apple Music」开启。",
+                "Media Library permission denied. Enable it in Settings → Privacy & Security → Media & Apple Music."
+            )
+            mediaLibraryStatusText = msg
+            toast(msg)
+            return
+        }
+
+        settings.mediaLibrarySyncEnabled = true
+        startMediaLibraryObserver()
+        isSyncingMediaLibrary = true
+        scanningText = Tr("正在同步系统媒体库…", "Syncing System Media Library…")
+        defer {
+            isSyncingMediaLibrary = false
+            scanningText = nil
+        }
+
+        let report = await MediaLibrarySync.sync(
+            db: db,
+            includeCloudItems: settings.includeCloudMediaItems,
+            syncPlaylists: settings.syncMediaLibraryPlaylists
+        )
+        reloadFromDb()
+        let summary = Tr(
+            "已同步 \(report.totalImported) 首（音效引擎 \(report.dspPlayable) / 系统引擎 \(report.systemPlayerOnly)），新增列表 \(report.playlistsImported)",
+            "Synced \(report.totalImported) tracks (\(report.dspPlayable) DSP / \(report.systemPlayerOnly) System), +\(report.playlistsImported) playlists"
+        )
+        mediaLibraryStatusText = summary
+        toast(summary)
+    }
+
+    func disableMediaLibrarySync() {
+        settings.mediaLibrarySyncEnabled = false
+        stopMediaLibraryObserver()
+        if let db {
+            let stale = tracks.filter { MediaLibraryUri.isMediaLibrary($0.uri) }.map(\.uri)
+            if !stale.isEmpty {
+                try? db.remove(uris: stale)
+            }
+        }
+        Task { await MediaLibraryAudioCache.shared.clearCache() }
+        reloadFromDb()
+        let msg = Tr("已关闭系统媒体库同步并移除已同步曲目", "Disabled System Media Library sync and removed synced tracks")
+        mediaLibraryStatusText = msg
+        toast(msg)
+    }
+
+    private func startMediaLibraryObserver() {
+        guard mediaLibraryObserver == nil else { return }
+        MPMediaLibrary.default().beginGeneratingLibraryChangeNotifications()
+        mediaLibraryObserver = NotificationCenter.default.addObserver(
+            forName: .MPMediaLibraryDidChange,
+            object: MPMediaLibrary.default(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.settings.mediaLibrarySyncEnabled, !self.isSyncingMediaLibrary else { return }
+                await self.syncMediaLibrary()
+            }
+        }
+    }
+
+    private func stopMediaLibraryObserver() {
+        if let obs = mediaLibraryObserver {
+            NotificationCenter.default.removeObserver(obs)
+            mediaLibraryObserver = nil
+            MPMediaLibrary.default().endGeneratingLibraryChangeNotifications()
+        }
+    }
+
     private func loadLyrics(for track: Track) {
         lyricsTask?.cancel()
         lyrics = .empty
@@ -630,7 +752,24 @@ final class PlayerStore: ObservableObject {
         let sources = settings.networkSources
         lyricsTask = Task {
             let doc: LyricDocument
-            if SourceUri.isRemote(track.uri), let text = await remoteCache.fetchLyrics(for: track, sources: sources) {
+            if let pid = MediaLibraryUri.parse(track.uri) {
+                if let embedded = await Task.detached(priority: .utility, operation: { MediaLibrarySync.lyrics(forPersistentId: pid) }).value {
+                    doc = LyricParser.parse(embedded)
+                } else if allowOnline {
+                    let online = await LyricsLoader.fetchOnline(for: track)
+                    if !online.lines.isEmpty {
+                        doc = online
+                    } else if let pluginText = await pluginManager.findLyrics(track: track) {
+                        doc = LyricParser.parse(pluginText)
+                    } else {
+                        doc = .empty
+                    }
+                } else if let pluginText = await pluginManager.findLyrics(track: track) {
+                    doc = LyricParser.parse(pluginText)
+                } else {
+                    doc = .empty
+                }
+            } else if SourceUri.isRemote(track.uri), let text = await remoteCache.fetchLyrics(for: track, sources: sources) {
                 doc = LyricParser.parse(text)
             } else {
                 let local = await LyricsLoader.load(for: track, allowOnline: allowOnline)
@@ -984,7 +1123,15 @@ final class PlayerStore: ObservableObject {
 
     func loadArtwork(for track: Track) async -> UIImage? {
         if let cached = ArtworkCache.shared.cached(for: track.uri) { return cached }
-        if SourceUri.isRemote(track.uri) {
+        if let pid = MediaLibraryUri.parse(track.uri) {
+            let img = await Task.detached(priority: .utility) {
+                MediaLibrarySync.artwork(forPersistentId: pid)
+            }.value
+            if let img {
+                ArtworkCache.shared.store(img, for: track.uri)
+                return img
+            }
+        } else if SourceUri.isRemote(track.uri) {
             if let img = await remoteCache.fetchCover(for: track, sources: settings.networkSources) {
                 ArtworkCache.shared.store(img, for: track.uri)
                 return img
@@ -1014,7 +1161,7 @@ final class PlayerStore: ObservableObject {
 
     func measureLibraryLoudness() async {
         guard let db, !isMeasuringLoudness else { return }
-        let localTracks = tracks.filter { !SourceUri.isRemote($0.uri) }
+        let localTracks = tracks.filter { $0.uri.hasPrefix("file://") }
         guard !localTracks.isEmpty else {
             toast(Tr("没有可测量的本地歌曲", "No local tracks to measure"))
             return
@@ -1110,7 +1257,18 @@ final class PlayerStore: ObservableObject {
         }
         do {
             let fileUrl: URL
-            if SourceUri.isRemote(track.uri) {
+            if let pid = MediaLibraryUri.parse(track.uri) {
+                switch MediaLibrarySync.resolvePlaybackTarget(persistentId: pid) {
+                case .localAsset(let assetUrl, _):
+                    fileUrl = try await MediaLibraryAudioCache.shared.resolveLocalFile(persistentId: pid, assetUrl: assetUrl)
+                case .systemMusicPlayer:
+                    toast(Tr("受版权保护的 Apple Music 曲目不支持 DLNA 投送，请使用 AirPlay 2", "Protected Apple Music tracks cannot cast via DLNA; use AirPlay 2"))
+                    return
+                case .missing:
+                    toast(Tr("系统媒体库中未找到此歌曲", "Track not found in System Media Library"))
+                    return
+                }
+            } else if SourceUri.isRemote(track.uri) {
                 fileUrl = try await remoteCache.resolveLocalFile(for: track, sources: settings.networkSources)
             } else if let u = URL(string: track.uri), u.isFileURL {
                 fileUrl = u

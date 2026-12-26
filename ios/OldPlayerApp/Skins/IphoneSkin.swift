@@ -477,6 +477,11 @@ struct IphoneSkin: View {
                 Label("Cover Flow", systemImage: "rectangle.stack.fill")
             }
             Button {
+                Task { await store.syncMediaLibrary(enableIfNeeded: true) }
+            } label: {
+                Label(Tr("同步系统媒体库", "Sync System Media Library"), systemImage: "music.quarternote.3")
+            }
+            Button {
                 store.showFolderImporter = true
             } label: {
                 Label(Tr("导入音乐文件夹", "Import Music Folder"), systemImage: "folder.badge.plus")

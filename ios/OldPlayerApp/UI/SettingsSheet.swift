@@ -64,6 +64,55 @@ struct SettingsSheet: View {
                     } label: {
                         Label(Tr("重新扫描曲库", "Rescan Library"), systemImage: "arrow.clockwise")
                     }
+
+                    Toggle(Tr("同步系统媒体库（iPhone 音乐）", "Sync System Media Library"), isOn: Binding(
+                        get: { store.settings.mediaLibrarySyncEnabled },
+                        set: { enabled in
+                            if enabled {
+                                Task { await store.syncMediaLibrary(enableIfNeeded: true) }
+                            } else {
+                                store.disableMediaLibrarySync()
+                            }
+                        }
+                    ))
+
+                    if store.settings.mediaLibrarySyncEnabled {
+                        Toggle(Tr("同步系统播放列表", "Sync System Playlists"), isOn: Binding(
+                            get: { store.settings.syncMediaLibraryPlaylists },
+                            set: { store.settings.syncMediaLibraryPlaylists = $0 }
+                        ))
+                        Toggle(Tr("包含 iCloud / Apple Music 云端曲目", "Include iCloud / Apple Music Cloud Items"), isOn: Binding(
+                            get: { store.settings.includeCloudMediaItems },
+                            set: { store.settings.includeCloudMediaItems = $0 }
+                        ))
+                        Button {
+                            Task { await store.syncMediaLibrary() }
+                        } label: {
+                            HStack {
+                                Label(Tr("立即同步系统媒体库", "Sync System Media Library Now"), systemImage: "music.quarternote.3")
+                                Spacer()
+                                if store.isSyncingMediaLibrary {
+                                    ProgressView()
+                                }
+                            }
+                        }
+                        .disabled(store.isSyncingMediaLibrary)
+                        Button(Tr("清空媒体库音频缓存", "Clear Media Library Audio Cache"), role: .destructive) {
+                            Task {
+                                await MediaLibraryAudioCache.shared.clearCache()
+                                store.toast(Tr("已清空媒体库音频缓存", "Cleared Media Library audio cache"))
+                            }
+                        }
+                    }
+
+                    if let status = store.mediaLibraryStatusText {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Text(Tr("本地同步的非 DRM 音乐通过 AVAudioEngine 播放（支持 EQ、AutoEq、响度均衡、交叉淡入淡出与 Metal 可视化）；受版权保护的 Apple Music / iCloud 曲目自动回退至系统音乐引擎播放。", "Local non-DRM synced songs play through AVAudioEngine (full EQ, AutoEq, ReplayGain, crossfade, and Metal visuals); FairPlay DRM / Apple Music cloud tracks automatically fall back to Apple's system player."))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                     let folders = store.importedFolderNames()
                     if !folders.isEmpty {
                         ForEach(Array(folders.enumerated()), id: \.offset) { idx, name in

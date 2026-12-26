@@ -98,6 +98,16 @@ final class AppSettings: ObservableObject {
     @Published var importedBookmarks: [Data] {
         didSet { defaults.set(importedBookmarks, forKey: Keys.importedBookmarks) }
     }
+    /// Strictly OFF by default until the user explicitly enables System Media Library sync.
+    @Published var mediaLibrarySyncEnabled: Bool {
+        didSet { defaults.set(mediaLibrarySyncEnabled, forKey: Keys.mediaLibrarySyncEnabled) }
+    }
+    @Published var includeCloudMediaItems: Bool {
+        didSet { defaults.set(includeCloudMediaItems, forKey: Keys.includeCloudMediaItems) }
+    }
+    @Published var syncMediaLibraryPlaylists: Bool {
+        didSet { defaults.set(syncMediaLibraryPlaylists, forKey: Keys.syncMediaLibraryPlaylists) }
+    }
 
     var lastQueueUris: [String] {
         get { defaults.stringArray(forKey: Keys.lastQueueUris) ?? [] }
@@ -149,6 +159,9 @@ final class AppSettings: ObservableObject {
         static let lastFmUsername = "op.lastFmUsername"
         static let sortOrder = "op.sortOrder"
         static let importedBookmarks = "op.importedBookmarks"
+        static let mediaLibrarySyncEnabled = "op.mediaLibrarySyncEnabled"
+        static let includeCloudMediaItems = "op.includeCloudMediaItems"
+        static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
         static let lastPositionMs = "op.lastPositionMs"
@@ -195,5 +208,8 @@ final class AppSettings: ObservableObject {
         self.lastFmUsername = defaults.string(forKey: Keys.lastFmUsername) ?? ""
         self.sortOrder = OldPlayerCore.SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
         self.importedBookmarks = (defaults.array(forKey: Keys.importedBookmarks) as? [Data]) ?? []
+        self.mediaLibrarySyncEnabled = defaults.bool(forKey: Keys.mediaLibrarySyncEnabled)
+        self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
+        self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
     }
 }

@@ -182,4 +182,34 @@ final class Phase3Tests: XCTestCase {
         XCTAssertEqual(DlnaCaster.parseRange(header: "bytes=-200", total: 1000)?.start, 800)
         XCTAssertNil(DlnaCaster.parseRange(header: "bytes=2000-3000", total: 1000))
     }
+
+    func testMediaLibraryUriAndDbIsolation() throws {
+        let pid: UInt64 = 12345678901234567890
+        let uri = MediaLibraryUri.make(persistentId: pid)
+        XCTAssertEqual(uri, "media://item/12345678901234567890")
+        XCTAssertTrue(MediaLibraryUri.isMediaLibrary(uri))
+        XCTAssertEqual(MediaLibraryUri.parse(uri), pid)
+
+        for bad in ["file:///a.mp3", "src://id/a.mp3", "media://item/", "media://item/abc", "media://item/-1", "media://item/123/extra"] {
+            XCTAssertNil(MediaLibraryUri.parse(bad), "Expected nil for \(bad)")
+        }
+
+        let dbUrl = tempUrl("db")
+        defer { try? FileManager.default.removeItem(at: dbUrl) }
+        let db = try LibraryDb(path: dbUrl.path)
+        try db.upsert([
+            Track(uri: "file:///local.flac", title: "Local"),
+            Track(uri: "src://srv/remote.mp3", title: "Remote"),
+            Track(uri: uri, title: "Synced", artist: "Artist", codec: "M4A")
+        ])
+
+        let fetched = try XCTUnwrap(db.allTracks().first { $0.uri == uri })
+        XCTAssertEqual(fetched.title, "Synced")
+        try db.setRating(id: fetched.id, rating: 4)
+        XCTAssertEqual(try db.allTracks().first { $0.uri == uri }?.rating, 4)
+
+        try db.remove(uris: [uri])
+        let remaining = try db.allTracks().map(\.uri)
+        XCTAssertEqual(Set(remaining), ["file:///local.flac", "src://srv/remote.mp3"])
+    }
 }
