@@ -25,11 +25,11 @@ final class UiStage6: ObservableObject {
         self.feeds = RadioPodcastStore.readFeeds(settings.podcastFeedsJson)
         self.lanEnabled = settings.lanRemoteEnabled
         self.lanShareLibrary = settings.lanShareLibrary
-        self.lanAuth.shareLibrary = settings.lanShareLibrary
         self.upnpRendererEnabled = settings.upnpRendererEnabled
         self.lbEnabled = settings.listenBrainzEnabled
         self.lbUser = settings.listenBrainzUser
         self.lbHasToken = !(KeychainStore.load(key: Self.lbTokenKey) ?? "").isEmpty
+        self.lanAuth.shareLibrary = settings.lanShareLibrary
     }
 
     func addStation(name: String, url: String) -> String? {
