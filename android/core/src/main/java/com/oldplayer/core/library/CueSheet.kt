@@ -3,6 +3,8 @@ package com.oldplayer.core.library
 data class CueTrack(val file: String, val number: Int, val title: String, val artist: String, val start: Double, val end: Double?)
 
 data class CueSheet(val album: String, val albumArtist: String, val genre: String, val year: Int, val tracks: List<CueTrack>) {
+    class Part(val title: String, val artist: String, val start: Double)
+
     companion object {
         private val VALUE = Regex("^\"(.*?)\"|^(\\S+)")
         private val FILE = Regex("^\"(.*)\"|^(.+?)\\s+\\S+$")
@@ -36,6 +38,25 @@ data class CueSheet(val album: String, val albumArtist: String, val genre: Strin
                 val following = usable.getOrNull(i + 1)
                 CueTrack(t.file, t.number, t.title, t.artist.ifEmpty { albumArtist }, t.start!!, if (following?.file == t.file) following.start else null)
             })
+        }
+
+        /** A sheet for one file that holds all of the tracks; shared/testdata/tools.json checks it. */
+        fun write(file: String, album: String, albumArtist: String, genre: String, year: Int, tracks: List<Part>): String = buildString {
+            fun quoted(s: String) = "\"" + s.replace('"', '\'').replace('\n', ' ').replace('\r', ' ') + "\""
+            fun line(s: String) { append(s).append("\r\n") }
+            fun two(n: Long) = n.toString().padStart(2, '0')
+            if (genre.isNotEmpty()) line("REM GENRE ${quoted(genre)}")
+            if (year > 0) line("REM DATE $year")
+            if (albumArtist.isNotEmpty()) line("PERFORMER ${quoted(albumArtist)}")
+            if (album.isNotEmpty()) line("TITLE ${quoted(album)}")
+            line("FILE ${quoted(file)} WAVE")
+            tracks.forEachIndexed { i, t ->
+                line("  TRACK ${two(i + 1L)} AUDIO")
+                if (t.title.isNotEmpty()) line("    TITLE ${quoted(t.title)}")
+                if (t.artist.isNotEmpty()) line("    PERFORMER ${quoted(t.artist)}")
+                val frames = Math.rint(t.start * 75).toLong()
+                line("    INDEX 01 ${two(frames / 4500)}:${two(frames / 75 % 60)}:${two(frames % 75)}")
+            }
         }
 
         private fun value(s: String) = VALUE.find(s.trim())?.groups?.get(1)?.value ?: s.trim()

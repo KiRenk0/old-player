@@ -6,8 +6,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What a pattern may look at besides the song itself. [extra] holds fields only the caller knows, such as the place in a list; they win over the song's. */
-class FormatScene(val zone: ZoneId? = null, val extra: Map<String, String> = emptyMap()) {
+/** What a pattern may look at besides the song itself. [extra] holds fields only the caller knows, such as the place in a list; they win over the song's. With [names] the text becomes a path: slashes inside fields are not folders. */
+class FormatScene(val zone: ZoneId? = null, val extra: Map<String, String> = emptyMap(), val names: Boolean = false) {
     companion object { val PLAIN = FormatScene() }
 }
 
@@ -63,7 +63,7 @@ class TitleFormat private constructor(private val root: Node) {
                     '%' -> {
                         close()
                         val name = until('%').trim().lowercase()
-                        parts.add(Node { run -> TitleFields.find(run.track, name, run.scene)?.let { Value(it, true) } ?: Value("?", false) })
+                        parts.add(Node { run -> TitleFields.find(run.track, name, run.scene)?.let { Value(inName(run, name, it), true) } ?: Value("?", false) })
                     }
                     '[' -> {
                         close()
@@ -243,13 +243,13 @@ class TitleFormat private constructor(private val root: Node) {
 
             // several values in one tag, and variables
             add("meta", 1, 2) { run, a ->
-                val parts = TitleFields.values(run.track, a[0].of(run).text)
+                val parts = parts(run, a[0])
                 if (a.size == 1) { if (parts.isEmpty()) Value("?", false) else Value(parts.joinToString(", "), true) }
                 else int(a[1].of(run).text).let { i -> if (i >= 0 && i < parts.size) Value(parts[i.toInt()], true) else Value("?", false) }
             }
             add("meta_num", 1, 1) { run, a -> TitleFields.values(run.track, a[0].of(run).text).size.let { Value(it.toString(), it > 0) } }
             add("meta_sep", 2, 3) { run, a ->
-                val parts = TitleFields.values(run.track, a[0].of(run).text)
+                val parts = parts(run, a[0])
                 val between = a[1].of(run).text
                 when {
                     parts.isEmpty() -> Value("?", false)
@@ -258,12 +258,17 @@ class TitleFormat private constructor(private val root: Node) {
                 }
             }
             add("meta_test", 1, MANY) { run, a -> Value("", a.all { TitleFields.values(run.track, it.of(run).text).isNotEmpty() }) }
-            add("info", 1, 1) { run, a -> TitleFields.find(run.track, a[0].of(run).text.trim().lowercase(), run.scene)?.let { Value(it, true) } ?: Value("?", false) }
+            add("info", 1, 1) { run, a -> val name = a[0].of(run).text.trim().lowercase(); TitleFields.find(run.track, name, run.scene)?.let { Value(inName(run, name, it), true) } ?: Value("?", false) }
             add("put", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).also { run.kept[name] = it } }
             add("puts", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).let { run.kept[name] = it; Value("", it.found) } }
             add("get", 1, 1) { run, a -> run.kept[a[0].of(run).text] ?: NOTHING }
             return all
         }
+
+        /** "AC/DC" is no folder in a folder, and several artists are listed the way people write them. */
+        private fun inName(run: Run, name: String, value: String) =
+            if (run.scene.names && name != "path" && name != "__path") value.replace(" / ", ", ").replace('/', '_').replace('\\', '_') else value
+        private fun parts(run: Run, name: Node) = TitleFields.values(run.track, name.of(run).text).map { inName(run, "", it) }
 
         private fun length(s: String) = s.codePointCount(0, s.length)
 
@@ -286,7 +291,7 @@ class TitleFormat private constructor(private val root: Node) {
 
         private fun fill(s: String, width: Long, with: String?) = (if (with.isNullOrEmpty()) " " else cut(with, 0, 1)).repeat((width - length(s)).coerceIn(0, 1000).toInt())
 
-        private fun caps(s: String, lowerRest: Boolean): String {
+        internal fun caps(s: String, lowerRest: Boolean): String {
             val text = StringBuilder()
             var inWord = false
             for (c in s.codePoints().toArray()) {

@@ -31,19 +31,26 @@ class TagSet private constructor(private val map: Map<String, String>) {
             "ALBUM-SORT" to "ALBUMSORT", "ARTIST-SORT" to "ARTISTSORT", "TITLE-SORT" to "TITLESORT", "SORT_ALBUM" to "ALBUMSORT", "SORT_ARTIST" to "ARTISTSORT", "SORT_NAME" to "TITLESORT",
             "TBPM" to "BPM", "TMPO" to "BPM", "TSRC" to "ISRC", "TMOO" to "MOOD", "TKEY" to "INITIALKEY", "TEXT" to "LYRICIST", "TPE4" to "REMIXER", "TMED" to "MEDIA",
             "TIT3" to "SUBTITLE", "TDOR" to "ORIGINALDATE", "GRP1" to "GROUPING",
+            "MUSICBRAINZ ALBUM ID" to "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ ARTIST ID" to "MUSICBRAINZ_ARTISTID", "MUSICBRAINZ ALBUM ARTIST ID" to "MUSICBRAINZ_ALBUMARTISTID",
+            "MUSICBRAINZ RELEASE GROUP ID" to "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ RELEASE TRACK ID" to "MUSICBRAINZ_RELEASETRACKID", "MUSICBRAINZ TRACK ID" to "MUSICBRAINZ_TRACKID",
+            "MUSICBRAINZ DISC ID" to "MUSICBRAINZ_DISCID", "ACOUSTID ID" to "ACOUSTID_ID", "ACOUSTID FINGERPRINT" to "ACOUSTID_FINGERPRINT",
         )
+
+        /** The name a tag goes by here, whatever its file calls it. */
+        internal fun nameOf(rawName: String): String {
+            val name = rawName.trim().uppercase().removePrefix("WM/")
+            return sameAs[name] ?: name
+        }
 
         /** Rows as they were stored. */
         fun stored(rows: Map<String, String>) = if (rows.isEmpty()) EMPTY else TagSet(TreeMap(rows))
 
-        /** Picks what is worth keeping from everything a file says. Repeated names become one value, joined with " / ". */
-        fun from(raw: Iterable<Pair<String, String>>): TagSet {
+        /** Picks what is worth keeping from everything a file says. Repeated names become one value, joined with " / ". [whole] keeps long and numerous values too, for copying tags from file to file. */
+        fun from(raw: Iterable<Pair<String, String>>, whole: Boolean = false): TagSet {
             val kept = TreeMap<String, MutableList<String>>()
             for ((rawName, rawValue) in raw) {
-                var name = rawName.trim().uppercase()
+                var name = nameOf(rawName)
                 var value = rawValue.trim('\u0000', ' ', '\r', '\n')
-                if (name.startsWith("WM/")) name = name.substring(3)
-                name = sameAs[name] ?: name
                 // "3/12" holds the album's length as well, which has no column.
                 val slash = value.indexOf('/')
                 if (slash > 0 && name in setOf("TRACK", "TRACKNUMBER", "DISC", "DISCNUMBER")) {
@@ -52,10 +59,10 @@ class TagSet private constructor(private val map: Map<String, String>) {
                 }
                 if (name.isEmpty() || name.length > 60 || value.isEmpty() || '\uFFFD' in value || name in elsewhere || elsewhereStarts.any { name.startsWith(it) }) continue
                 if (name == "DATE" && value.length <= 4) continue // the year has its own column
-                value = value.take(LONGEST_VALUE)
+                if (!whole) value = value.take(LONGEST_VALUE)
                 kept.getOrPut(name) { ArrayList() }.let { if (value !in it) it.add(value) }
             }
-            return if (kept.isEmpty()) EMPTY else TagSet(TreeMap<String, String>().apply { for ((k, v) in kept.entries.take(MOST)) put(k, v.joinToString(" / ")) })
+            return if (kept.isEmpty()) EMPTY else TagSet(TreeMap<String, String>().apply { for ((k, v) in kept.entries.take(if (whole) Int.MAX_VALUE else MOST)) put(k, v.joinToString(" / ")) })
         }
     }
 }

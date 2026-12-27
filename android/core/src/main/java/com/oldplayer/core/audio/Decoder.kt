@@ -31,11 +31,30 @@ interface PcmSource : Closeable {
     /** Fills the start of [target] with whole frames, at most [samples] floats. Returns floats written, 0 at the end. */
     fun read(target: FloatArray, samples: Int = target.size): Int
     fun seek(seconds: Double)
+    /** Pieces that did not decode. */
+    val damage: Int get() = 0
+    /** What a FLAC file says about itself, the checksum of its music at the end; null for other formats. */
+    val streamInfo: ByteArray? get() = null
+}
+
+/** Where converted music goes. Tests on the PC use a made-up one. */
+interface PcmSink : Closeable {
+    fun write(samples: FloatArray, count: Int)
+    /** Writes what is left. Without this the file is not usable. */
+    fun finish()
+}
+
+/** Writes interleaved float into a music file through FFmpeg. The same as AudioEncoder.cs. */
+class AudioEncoder(path: String, spec: EncodeSpec) : PcmSink {
+    private var handle = Native.encoderOpen(path, spec.format.name, spec.rate, spec.channels, spec.bits, spec.quality)
+    override fun write(samples: FloatArray, count: Int) = Native.encoderWrite(handle, samples, count)
+    override fun finish() = Native.encoderFinish(handle)
+    override fun close() { if (handle != 0L) Native.encoderClose(handle); handle = 0 }
 }
 
 internal object Native {
     init { System.loadLibrary("oldplayer") }
-    external fun open(fd: Int, stream: ByteSource?, name: String): Long
+    external fun open(fd: Int, stream: ByteSource?, name: String, strict: Boolean): Long
     external fun close(handle: Long)
     external fun facts(handle: Long): LongArray
     external fun names(handle: Long): String
@@ -44,6 +63,13 @@ internal object Native {
     external fun seek(handle: Long, seconds: Double)
     external fun tags(handle: Long): Array<ByteArray>
     external fun picture(handle: Long): ByteArray?
+    external fun damage(handle: Long): Int
+    external fun streamInfo(handle: Long): ByteArray?
+    external fun fingerprint(handle: Long, start: Double): String
+    external fun encoderOpen(path: String, format: String, rate: Int, channels: Int, bits: Int, quality: String): Long
+    external fun encoderWrite(handle: Long, samples: FloatArray, count: Int)
+    external fun encoderFinish(handle: Long)
+    external fun encoderClose(handle: Long)
     external fun voiceOpen(assets: android.content.res.AssetManager, name: String, rate: Int): Long
     external fun voiceHop(handle: Long): Int
     external fun voiceReset(handle: Long)
@@ -53,8 +79,8 @@ internal object Native {
 
 /** FFmpeg on one file or stream. Not thread safe; owned by whoever opened it. */
 class Decoder private constructor(private var handle: Long, private val stream: ByteSource?) : PcmSource {
-    /** Takes over [file]. */
-    constructor(file: ParcelFileDescriptor, name: String) : this(Native.open(file.detachFd(), null, name), null)
+    /** Takes over [file]. With [strict] every checksum is looked at, to find damage rather than to play over it. */
+    constructor(file: ParcelFileDescriptor, name: String, strict: Boolean = false) : this(Native.open(file.detachFd(), null, name, strict), null)
 
     override val info: SourceInfo
     override var outputRate = 0; private set
@@ -90,6 +116,12 @@ class Decoder private constructor(private var handle: Long, private val stream: 
 
     fun picture(): ByteArray? = Native.picture(handle)
 
+    /** Pieces that did not decode. */
+    override val damage: Int get() = Native.damage(handle)
+    override val streamInfo: ByteArray? get() = Native.streamInfo(handle)
+    /** What the song sounds like, in a form AcoustID knows. The decoder is of no use for anything else afterwards. */
+    fun fingerprint(start: Double): String = Native.fingerprint(handle, start)
+
     override fun close() {
         if (handle == 0L) return
         Native.close(handle)
@@ -100,7 +132,7 @@ class Decoder private constructor(private var handle: Long, private val stream: 
     companion object {
         /** Takes over [stream], also when opening fails. */
         fun open(stream: ByteSource, name: String): Decoder {
-            val handle = try { Native.open(-1, stream, name) } catch (e: Throwable) { stream.close(); throw e }
+            val handle = try { Native.open(-1, stream, name, false) } catch (e: Throwable) { stream.close(); throw e }
             return Decoder(handle, stream)
         }
     }

@@ -18,7 +18,7 @@ class QueryTest {
     private fun JSONObject.doubleOrNull(name: String) = if (isNull(name)) null else getDouble(name)
 
     private val scene = FormatScene(ZoneOffset.ofTotalSeconds(data.getInt("zoneMinutes") * 60), data.getJSONObject("extra").strings())
-    private val songs = data.getJSONArray("tracks").objects().map { o ->
+    internal val songs = data.getJSONArray("tracks").objects().map { o ->
         Track(o.getLong("id"), o.getString("uri"), o.getString("title"), o.getString("artist"), o.getString("album"), o.getString("albumArtist"), o.getString("genre"), o.getString("composer"),
             o.getInt("year"), o.getInt("trackNo"), o.getInt("discNo"), o.getLong("durationMs"), o.getString("codec"), o.getInt("sampleRate"), o.getInt("bitDepth"), o.getInt("channels"), o.getInt("bitRate"),
             size = o.getLong("size"), addedAt = o.getLong("addedAt"), modifiedAt = o.getLong("modifiedAt"), playCount = o.getInt("playCount"), skipCount = o.getInt("skipCount"),

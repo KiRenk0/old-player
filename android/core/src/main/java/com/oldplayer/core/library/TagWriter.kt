@@ -11,10 +11,12 @@ import android.provider.MediaStore
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
 import com.oldplayer.core.audio.Decoder
+import com.oldplayer.core.audio.ReplayGain
 import com.oldplayer.core.t
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -24,6 +26,28 @@ class TagEdit(val fields: Map<String, String>, val cover: ByteArray? = null) {
         const val TITLE = "TITLE"; const val ARTIST = "ARTIST"; const val ALBUM = "ALBUM"; const val ALBUM_ARTIST = "ALBUMARTIST"; const val GENRE = "GENRE"
         const val COMPOSER = "COMPOSER"; const val YEAR = "DATE"; const val TRACK = "TRACKNUMBER"; const val DISC = "DISCNUMBER"; const val LYRICS = "LYRICS"
         private val PEOPLE = setOf(ARTIST, ALBUM_ARTIST, GENRE, COMPOSER)
+        private val XIPH = setOf("flac", "ogg", "oga", "opus", "spx")
+
+        fun gainTags(g: ReplayGain): Map<String, String> = buildMap {
+            fun put(name: String, v: Double?, form: String) { if (v != null) put(name, form.format(Locale.ROOT, v)) }
+            put("REPLAYGAIN_TRACK_GAIN", g.trackDb, "%.2f dB"); put("REPLAYGAIN_TRACK_PEAK", g.trackPeak, "%.6f")
+            put("REPLAYGAIN_ALBUM_GAIN", g.albumDb, "%.2f dB"); put("REPLAYGAIN_ALBUM_PEAK", g.albumPeak, "%.6f")
+        }
+
+        /** Everywhere but in Vorbis comments the number of tracks is part of the track's own number: "3/12". [now] is what the file says. */
+        fun counted(edit: Map<String, String>, now: Map<String, String>, ending: String): Map<String, String> {
+            val all = LinkedHashMap(edit)
+            for ((number, total) in listOf(TRACK to "TOTALTRACKS", DISC to "TOTALDISCS")) {
+                if (number !in edit && total !in edit) continue
+                all.remove(total)
+                if (ending.lowercase() in XIPH) { edit[total]?.let { all[if (number == TRACK) "TRACKTOTAL" else "DISCTOTAL"] = it }; continue }
+                val old = now[number].orEmpty()
+                val n = edit[number] ?: old.substringBefore('/')
+                val of = edit[total] ?: old.substringAfter('/', "")
+                all[number] = if (of.isEmpty() || of == "0") n else "${n.ifEmpty { "0" }}/$of"
+            }
+            return all
+        }
         fun values(key: String, text: String): Array<String> = (if (key in PEOPLE) text.split(" / ") else listOf(text)).map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
     }
 }
@@ -58,11 +82,25 @@ class TagWriter(private val context: Context, private val files: SongFiles) {
         finally { if (!note.exists()) copy.delete() }
     }
 
+    /** Tags for a file that was just made and that nobody has yet. No copy is needed for those. */
+    fun writeNew(file: File, edit: TagEdit) = change(file, edit)
+
+    /** Everything a file says, long values included, for handing it on to another file. */
+    fun readAll(track: Track): Map<String, String> {
+        val tags = TagFields.of(track)
+        if (track.isNetwork || track.isCue) return tags
+        try {
+            val map = files.descriptor(track.uri, "r")?.use { TagLib.getMetadata(it.dup().detachFd(), false)?.propertyMap } ?: return tags
+            for ((name, value) in TagSet.from(map.flatMap { (k, all) -> all.map { k to it } }, true).items) tags[name] = value
+        } catch (_: IOException) { } catch (_: SecurityException) { } // what the library knows has to do
+        return tags
+    }
+
     private fun change(copy: File, edit: TagEdit) {
         ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_WRITE).use { file ->
             val map = TagLib.getMetadata(file.dup().detachFd(), false)?.propertyMap ?: throw IOException(t("这种格式的标签不支持改写", "Tags of this format cannot be changed"))
-            for ((key, text) in edit.fields) {
-                val old = map.keys.filter { it.equals(key, true) }
+            for ((key, text) in TagEdit.counted(edit.fields, map.mapValues { it.value.firstOrNull().orEmpty() }, copy.extension)) {
+                val old = map.keys.filter { TagSet.nameOf(it) == TagSet.nameOf(key) }
                 old.forEach { map.remove(it) }
                 TagEdit.values(key, text).let { if (it.isNotEmpty()) map[key] = it }
             }

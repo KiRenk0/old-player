@@ -1,20 +1,7 @@
-// FFmpeg decoding for the Kotlin engine: any file or stream in, interleaved float out.
-// windows/OldPlayer.Core/Audio/FFmpegDecoder.cs is the same thing for .NET; keep the two in step.
+// What Kotlin sees of FFmpeg. The work itself is in shared/media, which the iPhone uses too.
 #include <jni.h>
-#include <unistd.h>
-#include <algorithm>
-#include <climits>
-#include <cmath>
-#include <cstring>
-#include <memory>
-#include <string>
-#include <vector>
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/opt.h>
-#include <libswresample/swresample.h>
-}
+#include "../../../../../shared/media/decoder.h"
+#include "../../../../../shared/media/encoder.h"
 
 namespace {
 
@@ -22,353 +9,73 @@ JavaVM* g_vm;
 jclass g_failure;
 jmethodID g_read, g_seek, g_length;
 
-struct Failure { std::string text; };
-
-std::string reason(int error) {
-    char text[AV_ERROR_MAX_STRING_SIZE]{};
-    av_strerror(error, text, sizeof text);
-    return text;
-}
-
-// Both languages, a line each; DecoderException picks one.
-Failure failure(int r, const char* zh, const char* en) {
-    return {std::string(zh) + "：" + reason(r) + "\n" + en + ": " + reason(r)};
-}
-
-void check(int r, const char* zh, const char* en) {
-    if (r < 0) throw failure(r, zh, en);
-}
-
 JNIEnv* env() {
     JNIEnv* e = nullptr;
     g_vm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6);
     return e;
 }
 
-bool isDsd(AVCodecID id) {
-    return id == AV_CODEC_ID_DSD_LSBF || id == AV_CODEC_ID_DSD_MSBF || id == AV_CODEC_ID_DSD_LSBF_PLANAR || id == AV_CODEC_ID_DSD_MSBF_PLANAR;
+std::string string(JNIEnv* e, jstring s) {
+    auto text = e->GetStringUTFChars(s, nullptr);
+    std::string all = text;
+    e->ReleaseStringUTFChars(s, text);
+    return all;
 }
 
-bool isLossless(AVCodecID id) {
-    auto d = avcodec_descriptor_get(id);
-    return d && (d->props & AV_CODEC_PROP_LOSSLESS) && !(d->props & AV_CODEC_PROP_LOSSY);
-}
-
-class Decoder {
-public:
-    int64_t bitRate = 0;
-    int sampleRate = 0, channels = 0, bits = 0, outRate = 0, outChannels = 0;
-    double seconds = 0;
-    bool dsd = false, lossless = false;
-    const char* codecName = "";
-    const char* container = "";
-    jthrowable inputError = nullptr;  // why the stream stopped giving data; a lost connection is not the end of the song
-
-    // Takes ownership of fd. Exactly one of fd and stream is used.
-    Decoder(JNIEnv* e, int fd, jobject stream, std::string name) : fd_(fd), name_(std::move(name)) {
-        if (stream) {
-            stream_ = e->NewGlobalRef(stream);
-            bytes_ = static_cast<jbyteArray>(e->NewGlobalRef(e->NewByteArray(kBuffer)));
-        }
-    }
-
-    ~Decoder() {
-        close();
-        auto e = env();
-        if (inputError) e->DeleteGlobalRef(inputError);
-        if (stream_) e->DeleteGlobalRef(stream_);
-        if (bytes_) e->DeleteGlobalRef(bytes_);
-        if (fd_ >= 0) ::close(fd_);
-    }
-
-    void open() {
-        openInput();
-        auto par = st_->codecpar;
-        dsd = isDsd(par->codec_id);
-        lossless = dsd || isLossless(par->codec_id);
-        startTime_ = st_->start_time != AV_NOPTS_VALUE ? st_->start_time * av_q2d(st_->time_base) : 0;
-        // FFmpeg reports DSD as bytes per second per channel; show the bit rate people know (2.8224 MHz).
-        sampleRate = dsd ? par->sample_rate * 8 : par->sample_rate;
-        channels = par->ch_layout.nb_channels;
-        bits = dsd ? 1 : par->bits_per_raw_sample > 0 ? par->bits_per_raw_sample
-             : par->bits_per_coded_sample > 0 && isLossless(par->codec_id) ? par->bits_per_coded_sample : 0;
-        bitRate = par->bit_rate > 0 ? par->bit_rate : fmt_->bit_rate;
-        codecName = avcodec_get_name(par->codec_id);
-        container = fmt_->iformat->name;
-        seconds = fmt_->duration > 0 ? fmt_->duration / double(AV_TIME_BASE) : st_->duration > 0 ? st_->duration * av_q2d(st_->time_base) : 0;
-        // Headerless streams only get a guess from the bit rate, which can be far off. Local files are cheap to measure.
-        if (fd_ >= 0 && (seconds <= 0 || fmt_->duration_estimation_method == AVFMT_DURATION_FROM_BITRATE)) {
-            auto measured = measure();
-            close();
-            openInput();
-            if (measured > 0) seconds = measured;
-        }
-        configure(dsd ? 176400 : sampleRate, channels);
-    }
-
-    void configure(int rate, int count) {
-        outRate = rate;
-        outChannels = count;
-        swr_free(&swr_);
-        at_ = left_ = 0;
-    }
-
-    // Returns samples written, always whole frames; 0 at the end.
-    int read(JNIEnv* e, jfloatArray target, int wanted) {
-        wanted -= wanted % outChannels;
-        int written = 0;
-        while (written < wanted) {
-            if (left_ == 0 && !fill()) break;
-            auto n = std::min(left_, wanted - written);
-            e->SetFloatArrayRegion(target, written, n, pending_.data() + at_);
-            at_ += n;
-            left_ -= n;
-            written += n;
-        }
-        return written;
-    }
-
-    // Sample-accurate where the container has usable timestamps.
-    void seek(double position) {
-        auto target = std::max(0.0, position) + startTime_;
-        auto ts = static_cast<int64_t>(target / av_q2d(st_->time_base));
-        auto r = avformat_seek_file(fmt_, st_->index, INT64_MIN, ts, ts, 0);
-        if (r < 0) r = av_seek_frame(fmt_, st_->index, ts, AVSEEK_FLAG_BACKWARD | AVSEEK_FLAG_ANY);
-        check(r, "无法跳转", "Cannot seek");
-        avcodec_flush_buffers(codec_);
-        swr_free(&swr_);
-        at_ = left_ = 0;
-        inputEof_ = codecEof_ = false;
-        dropBefore_ = target;
-    }
-
-    std::vector<std::string> tags() const {
-        std::vector<std::string> all;
-        for (auto set : {fmt_->metadata, st_->metadata}) {
-            const AVDictionaryEntry* t = nullptr;
-            while ((t = av_dict_iterate(set, t))) { all.emplace_back(t->key); all.emplace_back(t->value); }
-        }
-        return all;
-    }
-
-    AVPacket* picture() const {
-        for (unsigned i = 0; i < fmt_->nb_streams; i++) {
-            auto s = fmt_->streams[i];
-            if ((s->disposition & AV_DISPOSITION_ATTACHED_PIC) && s->attached_pic.size > 0) return &s->attached_pic;
-        }
-        return nullptr;
-    }
-
-private:
+// A ByteSource. Runs on the thread that called into this library, so the JVM is always attached.
+struct JavaInput : media::Input {
     static constexpr int kBuffer = 64 * 1024;
-    int fd_;
-    std::string name_;
-    jobject stream_ = nullptr;
-    jbyteArray bytes_ = nullptr;
-    AVFormatContext* fmt_ = nullptr;
-    AVIOContext* io_ = nullptr;
-    AVCodecContext* codec_ = nullptr;
-    AVStream* st_ = nullptr;
-    AVPacket* packet_ = nullptr;
-    AVFrame* frame_ = nullptr;
-    SwrContext* swr_ = nullptr;
-    AVChannelLayout inLayout_{};
-    int inRate_ = 0, inFormat_ = -1, damage_ = 0;
-    std::vector<float> pending_;
-    int at_ = 0, left_ = 0;
-    bool inputEof_ = false, codecEof_ = false;
-    double dropBefore_ = NAN, startTime_ = 0;
+    jobject stream;
+    jbyteArray bytes;
+    jthrowable error = nullptr;  // why the stream stopped giving data; a lost connection is not the end of the song
 
-    void close() {
-        swr_free(&swr_);
-        av_channel_layout_uninit(&inLayout_);
-        inFormat_ = -1;
-        av_frame_free(&frame_);
-        av_packet_free(&packet_);
-        avcodec_free_context(&codec_);
-        avformat_close_input(&fmt_);
-        if (io_) { av_freep(&io_->buffer); avio_context_free(&io_); }
+    JavaInput(JNIEnv* e, jobject s) : stream(e->NewGlobalRef(s)), bytes(static_cast<jbyteArray>(e->NewGlobalRef(e->NewByteArray(kBuffer)))) {}
+    ~JavaInput() override {
+        auto e = env();
+        if (error) e->DeleteGlobalRef(error);
+        e->DeleteGlobalRef(stream);
+        e->DeleteGlobalRef(bytes);
     }
+    bool broken() const override { return error; }
 
-    void openInput() {
-        if (fd_ >= 0) lseek(fd_, 0, SEEK_SET);
-        auto buffer = static_cast<uint8_t*>(av_malloc(kBuffer));
-        io_ = avio_alloc_context(buffer, kBuffer, 0, this, onRead, nullptr, onSeek);
-        fmt_ = avformat_alloc_context();
-        fmt_->pb = io_;
-        fmt_->flags |= AVFMT_FLAG_CUSTOM_IO;
-        check(avformat_open_input(&fmt_, name_.c_str(), nullptr, nullptr), "无法打开文件", "Cannot open the file");
-        check(avformat_find_stream_info(fmt_, nullptr), "无法读取流信息", "Cannot read the stream information");
-        const AVCodec* decoder = nullptr;
-        auto index = av_find_best_stream(fmt_, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
-        check(index, "没有可播放的音轨", "There is no audio track to play");
-        st_ = fmt_->streams[index];
-        for (unsigned i = 0; i < fmt_->nb_streams; i++) if (int(i) != index) fmt_->streams[i]->discard = AVDISCARD_ALL;
-        codec_ = avcodec_alloc_context3(decoder);
-        check(avcodec_parameters_to_context(codec_, st_->codecpar), "解码参数无效", "Invalid decoder parameters");
-        // Needed for the decoder to trim encoder delay and padding, which is what makes MP3/AAC gapless.
-        codec_->pkt_timebase = st_->time_base;
-        check(avcodec_open2(codec_, decoder, nullptr), "解码器打开失败", "Cannot open the decoder");
-        packet_ = av_packet_alloc();
-        frame_ = av_frame_alloc();
-        inputEof_ = codecEof_ = false;
-    }
-
-    double measure() {
-        int64_t ticks = 0, first = INT64_MAX, last = INT64_MIN;
-        while (av_read_frame(fmt_, packet_) >= 0) {
-            if (packet_->stream_index == st_->index) {
-                ticks += packet_->duration;
-                if (packet_->pts != AV_NOPTS_VALUE) {
-                    first = std::min(first, packet_->pts);
-                    last = std::max(last, packet_->pts + packet_->duration);
-                }
-            }
-            av_packet_unref(packet_);
-        }
-        if (last > first) ticks = std::max(ticks, last - first);
-        return ticks * av_q2d(st_->time_base);
-    }
-
-    bool fill() {
-        while (true) {
-            if (codecEof_) return swr_ && resample(nullptr, 0);
-            auto r = avcodec_receive_frame(codec_, frame_);
-            if (r == 0) {
-                auto got = convert();
-                av_frame_unref(frame_);
-                if (got) return true;
-                continue;
-            }
-            if (r == AVERROR_EOF) { codecEof_ = true; continue; }
-            if (r != AVERROR(EAGAIN)) {
-                if (++damage_ > 500) throw failure(r, "文件损坏", "The file is damaged");
-                continue;
-            }
-            if (inputEof_) { codecEof_ = true; continue; }
-            if (readPacket() < 0) {
-                inputEof_ = true;
-                avcodec_send_packet(codec_, nullptr);
-                continue;
-            }
-            // A damaged packet is dropped so one bad frame does not end the song.
-            avcodec_send_packet(codec_, packet_);
-            av_packet_unref(packet_);
-        }
-    }
-
-    int readPacket() {
-        while (true) {
-            auto r = av_read_frame(fmt_, packet_);
-            if (r < 0) {
-                if (inputError) throw Failure{};
-                return r;
-            }
-            if (packet_->stream_index == st_->index) return 0;
-            av_packet_unref(packet_);
-        }
-    }
-
-    bool convert() {
-        auto f = frame_;
-        if (f->nb_samples <= 0) return false;
-        if (!swr_ || inRate_ != f->sample_rate || inFormat_ != f->format || av_channel_layout_compare(&inLayout_, &f->ch_layout) != 0) {
-            swr_free(&swr_);
-            AVChannelLayout in{}, out{};
-            if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&in, f->ch_layout.nb_channels);
-            else av_channel_layout_copy(&in, &f->ch_layout);
-            if (in.nb_channels == outChannels) av_channel_layout_copy(&out, &in); else av_channel_layout_default(&out, outChannels);
-            auto r = swr_alloc_set_opts2(&swr_, &out, AV_SAMPLE_FMT_FLT, outRate, &in, AVSampleFormat(f->format), f->sample_rate, 0, nullptr);
-            if (r >= 0) {
-                av_opt_set_int(swr_, "filter_size", 64, 0);
-                av_opt_set_double(swr_, "cutoff", 0.97, 0);
-            }
-            if (r >= 0) r = swr_init(swr_);
-            av_channel_layout_uninit(&in);
-            av_channel_layout_uninit(&out);
-            check(r, "重采样初始化失败", "Cannot start the resampler");
-            inRate_ = f->sample_rate;
-            inFormat_ = f->format;
-            av_channel_layout_copy(&inLayout_, &f->ch_layout);
-        }
-        int skip = 0;
-        if (!std::isnan(dropBefore_)) {
-            if (f->best_effort_timestamp != AV_NOPTS_VALUE) {
-                auto start = f->best_effort_timestamp * av_q2d(st_->time_base);
-                skip = int(std::clamp(std::round((dropBefore_ - start) * f->sample_rate), 0.0, double(INT_MAX)));
-                if (skip >= f->nb_samples) return false;
-            }
-            dropBefore_ = NAN;
-        }
-        auto format = AVSampleFormat(f->format);
-        auto planar = av_sample_fmt_is_planar(format) != 0;
-        auto count = f->ch_layout.nb_channels;
-        auto step = av_get_bytes_per_sample(format) * (planar ? 1 : count);
-        std::vector<const uint8_t*> in(planar ? count : 1);
-        for (size_t i = 0; i < in.size(); i++) in[i] = f->extended_data[i] + size_t(skip) * step;
-        return resample(in.data(), f->nb_samples - skip);
-    }
-
-    bool resample(const uint8_t** in, int frames) {
-        auto capacity = swr_get_out_samples(swr_, frames);
-        if (capacity <= 0) return false;
-        if (pending_.size() < size_t(capacity) * outChannels) pending_.resize(size_t(capacity) * outChannels);
-        uint8_t* out[] = {reinterpret_cast<uint8_t*>(pending_.data())};
-        auto got = swr_convert(swr_, out, capacity, in, frames);
-        check(got, "重采样失败", "Resampling failed");
-        at_ = 0;
-        left_ = got * outChannels;
-        return got > 0;
-    }
-
-    // Runs on the thread that called into this library, so the JVM is always attached.
-    static int onRead(void* self, uint8_t* buffer, int size) {
-        auto d = static_cast<Decoder*>(self);
-        if (d->fd_ >= 0) {
-            auto n = ::read(d->fd_, buffer, size);
-            return n > 0 ? int(n) : n == 0 ? AVERROR_EOF : AVERROR(errno);
-        }
+    int read(uint8_t* buffer, int size) override {
         auto e = env();
         size = std::min(size, kBuffer);
-        auto n = e->CallIntMethod(d->stream_, g_read, d->bytes_, size);
-        if (d->caught(e)) return AVERROR(EIO);
+        auto n = e->CallIntMethod(stream, g_read, bytes, size);
+        if (caught(e)) return AVERROR(EIO);
         if (n <= 0) return AVERROR_EOF;
-        e->GetByteArrayRegion(d->bytes_, 0, n, reinterpret_cast<jbyte*>(buffer));
+        e->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte*>(buffer));
         return n;
     }
 
-    static int64_t onSeek(void* self, int64_t offset, int whence) {
-        auto d = static_cast<Decoder*>(self);
-        if (d->fd_ >= 0) {
-            if (whence & AVSEEK_SIZE) {
-                auto now = lseek64(d->fd_, 0, SEEK_CUR);
-                auto size = lseek64(d->fd_, 0, SEEK_END);
-                lseek64(d->fd_, now, SEEK_SET);
-                return size;
-            }
-            return lseek64(d->fd_, offset, whence & 3);
-        }
+    int64_t seek(int64_t offset, int whence) override {
         auto e = env();
-        auto r = whence & AVSEEK_SIZE ? e->CallLongMethod(d->stream_, g_length) : e->CallLongMethod(d->stream_, g_seek, jlong(offset), jint(whence & 3));
-        return d->caught(e) ? AVERROR(EIO) : r;
+        auto r = whence & AVSEEK_SIZE ? e->CallLongMethod(stream, g_length) : e->CallLongMethod(stream, g_seek, jlong(offset), jint(whence & 3));
+        return caught(e) ? AVERROR(EIO) : r;
     }
 
     bool caught(JNIEnv* e) {
         auto t = e->ExceptionOccurred();
         if (!t) return false;
         e->ExceptionClear();
-        if (inputError) e->DeleteGlobalRef(inputError);
-        inputError = static_cast<jthrowable>(e->NewGlobalRef(t));
+        if (error) e->DeleteGlobalRef(error);
+        error = static_cast<jthrowable>(e->NewGlobalRef(t));
         e->DeleteLocalRef(t);
         return true;
     }
 };
 
-void raise(JNIEnv* e, jthrowable cause, const Failure& f) {
+void raise(JNIEnv* e, jthrowable cause, const media::Failure& f) {
     if (cause) e->Throw(cause); else e->ThrowNew(g_failure, f.text.c_str());
 }
 
-Decoder* at(jlong handle) { return reinterpret_cast<Decoder*>(handle); }
+struct Open {
+    JavaInput* java = nullptr;  // belongs to the decoder; null for files
+    std::unique_ptr<media::Decoder> decoder;
+    jthrowable cause() const { return java ? java->error : nullptr; }
+};
+Open* open(jlong handle) { return reinterpret_cast<Open*>(handle); }
+media::Decoder* at(jlong handle) { return open(handle)->decoder.get(); }
 
 // Tags may hold any bytes; NewStringUTF would abort on some of them, so text crosses as bytes.
 jbyteArray bytes(JNIEnv* e, const void* data, size_t size) {
@@ -395,22 +102,24 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 
 #define FN(name) JNICALL Java_com_oldplayer_core_audio_Native_##name
 
-JNIEXPORT jlong FN(open)(JNIEnv* e, jobject, jint fd, jobject stream, jstring name) {
-    auto text = e->GetStringUTFChars(name, nullptr);
-    auto d = std::make_unique<Decoder>(e, fd, stream, text);
-    e->ReleaseStringUTFChars(name, text);
+// Takes ownership of fd. Exactly one of fd and stream is used.
+JNIEXPORT jlong FN(open)(JNIEnv* e, jobject, jint fd, jobject stream, jstring name, jboolean strict) {
+    auto o = std::make_unique<Open>();
+    std::unique_ptr<media::Input> input;
+    if (stream) input.reset(o->java = new JavaInput(e, stream)); else input = std::make_unique<media::FileInput>(fd);
+    o->decoder = std::make_unique<media::Decoder>(std::move(input), string(e, name), strict);
     try {
-        d->open();
-        return reinterpret_cast<jlong>(d.release());
-    } catch (const Failure& f) {
-        auto cause = d->inputError ? static_cast<jthrowable>(e->NewLocalRef(d->inputError)) : nullptr;
-        d.reset();
+        o->decoder->open();
+        return reinterpret_cast<jlong>(o.release());
+    } catch (const media::Failure& f) {
+        auto cause = o->cause() ? static_cast<jthrowable>(e->NewLocalRef(o->cause())) : nullptr;
+        o.reset();
         raise(e, cause, f);
         return 0;
     }
 }
 
-JNIEXPORT void FN(close)(JNIEnv*, jobject, jlong h) { delete at(h); }
+JNIEXPORT void FN(close)(JNIEnv*, jobject, jlong h) { delete open(h); }
 
 // rate, channels, bits, bit rate, dsd, lossless, microseconds
 JNIEXPORT jlongArray FN(facts)(JNIEnv* e, jobject, jlong h) {
@@ -428,13 +137,19 @@ JNIEXPORT jstring FN(names)(JNIEnv* e, jobject, jlong h) {
 JNIEXPORT void FN(configure)(JNIEnv*, jobject, jlong h, jint rate, jint channels) { at(h)->configure(rate, channels); }
 
 JNIEXPORT jint FN(read)(JNIEnv* e, jobject, jlong h, jfloatArray target, jint samples) {
-    try { return at(h)->read(e, target, samples); }
-    catch (const Failure& f) { raise(e, at(h)->inputError, f); return 0; }
+    // Whoever reads a stream calls back into Java, so the array cannot be held still meanwhile.
+    thread_local std::vector<float> buffer;
+    if (buffer.size() < size_t(samples)) buffer.resize(samples);
+    try {
+        auto got = at(h)->read(buffer.data(), samples);
+        e->SetFloatArrayRegion(target, 0, got, buffer.data());
+        return got;
+    } catch (const media::Failure& f) { raise(e, open(h)->cause(), f); return 0; }
 }
 
 JNIEXPORT void FN(seek)(JNIEnv* e, jobject, jlong h, jdouble seconds) {
     try { at(h)->seek(seconds); }
-    catch (const Failure& f) { raise(e, at(h)->inputError, f); }
+    catch (const media::Failure& f) { raise(e, open(h)->cause(), f); }
 }
 
 JNIEXPORT jobjectArray FN(tags)(JNIEnv* e, jobject, jlong h) {
@@ -451,6 +166,39 @@ JNIEXPORT jobjectArray FN(tags)(JNIEnv* e, jobject, jlong h) {
 JNIEXPORT jbyteArray FN(picture)(JNIEnv* e, jobject, jlong h) {
     auto p = at(h)->picture();
     return p ? bytes(e, p->data, p->size) : nullptr;
+}
+
+JNIEXPORT jint FN(damage)(JNIEnv*, jobject, jlong h) { return at(h)->damage(); }
+
+JNIEXPORT jbyteArray FN(streamInfo)(JNIEnv* e, jobject, jlong h) {
+    auto p = at(h)->streamInfo();
+    return p ? bytes(e, p, 34) : nullptr;
+}
+
+// ---- writing ---------------------------------------------------------------------------------
+
+JNIEXPORT jlong FN(encoderOpen)(JNIEnv* e, jobject, jstring path, jstring format, jint rate, jint channels, jint bits, jstring quality) {
+    try { return reinterpret_cast<jlong>(new media::Encoder(string(e, path), string(e, format), rate, channels, bits, string(e, quality))); }
+    catch (const media::Failure& f) { raise(e, nullptr, f); return 0; }
+}
+
+JNIEXPORT void FN(encoderWrite)(JNIEnv* e, jobject, jlong h, jfloatArray samples, jint count) {
+    auto data = e->GetFloatArrayElements(samples, nullptr);
+    try { reinterpret_cast<media::Encoder*>(h)->write(data, count); }
+    catch (const media::Failure& f) { e->ReleaseFloatArrayElements(samples, data, JNI_ABORT); raise(e, nullptr, f); return; }
+    e->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
+}
+
+JNIEXPORT void FN(encoderFinish)(JNIEnv* e, jobject, jlong h) {
+    try { reinterpret_cast<media::Encoder*>(h)->finish(); }
+    catch (const media::Failure& f) { raise(e, nullptr, f); }
+}
+
+JNIEXPORT void FN(encoderClose)(JNIEnv*, jobject, jlong h) { delete reinterpret_cast<media::Encoder*>(h); }
+
+JNIEXPORT jstring FN(fingerprint)(JNIEnv* e, jobject, jlong h, jdouble start) {
+    try { return e->NewStringUTF(media::fingerprint(*at(h), start).c_str()); }
+    catch (const media::Failure& f) { raise(e, open(h)->cause(), f); return nullptr; }
 }
 
 }  // extern "C"
