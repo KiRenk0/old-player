@@ -1,6 +1,37 @@
 import Foundation
 
+public struct PendingListen: Codable, Equatable, Sendable {
+    public var artist: String
+    public var title: String
+    public var album: String
+    public var durationMs: Int64
+    public var listenedAtSec: Int64
+
+    public init(artist: String, title: String, album: String, durationMs: Int64, listenedAtSec: Int64) {
+        self.artist = artist
+        self.title = title
+        self.album = album
+        self.durationMs = durationMs
+        self.listenedAtSec = listenedAtSec
+    }
+}
+
 public enum ListenBrainzClient {
+    public static func submit(token: String, payloadJson: String) async throws {
+        guard let url = URL(string: "https://api.listenbrainz.org/1/submit-listens") else {
+            throw URLError(.badURL)
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Token \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(payloadJson.utf8)
+        let (_, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(domain: "ListenBrainz", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"])
+        }
+    }
+
     public static func buildPayloadJson(listenType: String, artist: String, title: String, album: String, durationMs: Int64, listenedAtSec: Int64 = 0) -> String {
         var meta: [String: Any] = [
             "artist_name": artist,

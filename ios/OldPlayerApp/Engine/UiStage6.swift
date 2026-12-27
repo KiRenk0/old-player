@@ -122,7 +122,7 @@ final class UiStage6: ObservableObject {
         let item = PendingListen(artist: track.displayArtist, title: track.displayTitle, album: track.displayAlbum, durationMs: track.durationMs, listenedAtSec: listenedAtSec)
         let payload = ListenBrainzClient.buildPayloadJson(listenType: "single", artist: item.artist, title: item.title, album: item.album, durationMs: item.durationMs, listenedAtSec: item.listenedAtSec)
         do {
-            try await ListenBrainzClient().submit(token: token, payloadJson: payload)
+            try await ListenBrainzClient.submit(token: token, payloadJson: payload)
         } catch {
             lbQueue.append(item)
             lbPendingCount = lbQueue.count
@@ -136,11 +136,10 @@ final class UiStage6: ObservableObject {
         let copy = lbQueue
         var submitted = 0
         var remaining: [PendingListen] = []
-        let client = ListenBrainzClient()
         for item in copy {
             let payload = ListenBrainzClient.buildPayloadJson(listenType: "single", artist: item.artist, title: item.title, album: item.album, durationMs: item.durationMs, listenedAtSec: item.listenedAtSec)
             do {
-                try await client.submit(token: token, payloadJson: payload)
+                try await ListenBrainzClient.submit(token: token, payloadJson: payload)
                 submitted += 1
             } catch {
                 remaining.append(item)
