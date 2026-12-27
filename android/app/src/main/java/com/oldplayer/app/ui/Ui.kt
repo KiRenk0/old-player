@@ -96,10 +96,14 @@ class Ui private constructor(val context: Context) {
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
-    var carMode by mutableStateOf(false); private set
+    var manualCarMode by mutableStateOf(false); private set
     var systemCarMode by mutableStateOf(false); private set
+    var carDisplayLabel by mutableStateOf<String?>(null); private set
+    var carClientLabel by mutableStateOf<String?>(null); private set
     private var carModeDismissed by mutableStateOf(false)
-    val inCarMode: Boolean get() = carMode || (systemCarMode && settings.autoCarMode && !carModeDismissed)
+    val carConnected: Boolean get() = systemCarMode || carDisplayLabel != null || carClientLabel != null
+    val carConnectionLabel: String get() = carClientLabel ?: carDisplayLabel ?: if (systemCarMode) t("车机模式", "Car Mode") else t("车载预览", "Car Preview")
+    val inCarMode: Boolean get() = manualCarMode || (carConnected && settings.autoCarMode && !carModeDismissed)
     var statsMode by mutableStateOf("local")
     var localStatsRange by mutableStateOf(StatsRange.Days30); private set
     var lastFmPeriod by mutableStateOf("1month"); private set
@@ -220,6 +224,10 @@ class Ui private constructor(val context: Context) {
         player.sleep.into { sleep = it }
         player.seeks.into { refreshPosition() }
         music.scanning.into { scanning = it }
+        music.connectedCarClient.into { label ->
+            carClientLabel = label
+            if (!carConnected) carModeDismissed = false
+        }
         music.plugins.changes.into {
             plugins = Plugins(music.plugins.all)
             effects = book.presets + music.plugins.effects
@@ -736,11 +744,25 @@ class Ui private constructor(val context: Context) {
     }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
-    fun enterCarMode() { carMode = true; carModeDismissed = false }
-    fun exitCarMode() { carMode = false; if (systemCarMode) carModeDismissed = true }
+    fun enterCarMode() { manualCarMode = true; carModeDismissed = false }
+    fun exitCarMode() { manualCarMode = false; if (carConnected) carModeDismissed = true }
     fun updateSystemCarMode(isCar: Boolean) {
         systemCarMode = isCar
-        if (!isCar) carModeDismissed = false
+        if (!carConnected) carModeDismissed = false
+    }
+    fun updateCarDisplay(label: String?) {
+        carDisplayLabel = label
+        if (!carConnected) carModeDismissed = false
+    }
+    fun cyclePlaybackSpeed() {
+        val steps = listOf(1.0, 1.25, 1.5, 0.75)
+        val cur = settings.engine.playbackSpeed
+        val idx = steps.indexOfFirst { kotlin.math.abs(it - cur) < 0.05 }
+        val next = steps[(idx + 1) % steps.size]
+        val eng = settings.engine.copy(playbackSpeed = next)
+        settings.engine = eng
+        player.apply(eng)
+        music.message(t("播放速度：${next}x", "Playback speed: ${next}x"))
     }
     fun toggleFavoriteCurrent() {
         val cur = track ?: return
@@ -748,14 +770,9 @@ class Ui private constructor(val context: Context) {
     }
 
     fun skinMenu() {
-        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin && !inCarMode) { exitCarMode(); wear(s) } }
-        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id && !inCarMode) { exitCarMode(); wearTheme(th) } }
-        val car = Action(
-            if (inCarMode) t("退出车载界面 (CarLife)", "Exit Car Mode (CarLife)") else t("进入车载界面 (CarLife)", "Enter Car Mode (CarLife)"),
-            Icons.Full,
-            on = inCarMode,
-        ) { if (inCarMode) exitCarMode() else enterCarMode() }
-        menu = Menu(t("皮肤", "Skin"), base + extra + car)
+        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin) { wear(s) } }
+        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id) { wearTheme(th) } }
+        menu = Menu(t("皮肤", "Skin"), base + extra)
     }
     fun vizMenu() {
         val quality = Action(

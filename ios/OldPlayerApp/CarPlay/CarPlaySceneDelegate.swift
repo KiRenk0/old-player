@@ -4,6 +4,8 @@ import OldPlayerCore
 import UIKit
 
 /// UIKit scene delegate for Apple CarPlay (`CPTemplateApplicationSceneSessionRoleApplication`).
+/// Follows Apple Human Interface Guidelines for CarPlay Audio Apps using system templates only
+/// (`CPTabBarTemplate`, `CPListTemplate`, `CPListImageRowItem`, `CPNowPlayingTemplate`).
 /// Requires Apple's `com.apple.developer.carplay-audio` entitlement when signed for real vehicles,
 /// and works directly in Xcode's CarPlay Simulator.
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
@@ -14,7 +16,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         didConnect interfaceController: CPInterfaceController
     ) {
         MainActor.assumeIsolated {
-            let coordinator = CarPlayCoordinator(interfaceController: interfaceController, store: PlayerStore.shared)
+            let store = PlayerStore.shared
+            store.setCarPlayConnected(true)
+            let coordinator = CarPlayCoordinator(interfaceController: interfaceController, store: store)
             self.coordinator = coordinator
             coordinator.start()
         }
@@ -27,6 +31,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         MainActor.assumeIsolated {
             coordinator?.stop()
             coordinator = nil
+            PlayerStore.shared.setCarPlayConnected(false)
         }
     }
 }
@@ -38,10 +43,10 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
     private var cancellables = Set<AnyCancellable>()
     private var artworkTasks: [Task<Void, Never>] = []
 
-    private var quickTab: CPListTemplate?
+    private var listenNowTab: CPListTemplate?
     private var libraryTab: CPListTemplate?
     private var playlistsTab: CPListTemplate?
-    private var queueTab: CPListTemplate?
+    private var upNextTab: CPListTemplate?
     private var tabBar: CPTabBarTemplate?
 
     private var itemCap: Int {
@@ -57,33 +62,41 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
     func start() {
         let nowPlaying = CPNowPlayingTemplate.shared
         nowPlaying.isUpNextButtonEnabled = true
-        nowPlaying.upNextTitle = Tr("播放队列", "Up Next")
+        nowPlaying.upNextTitle = Tr("待播清单", "Up Next")
         nowPlaying.isAlbumArtistButtonEnabled = true
         nowPlaying.add(self)
         updateNowPlayingButtons()
 
-        let quick = CPListTemplate(title: Tr("精选", "Quick"), sections: [])
-        quick.tabTitle = Tr("精选", "Quick")
-        quick.tabImage = UIImage(systemName: "clock.arrow.circlepath")
+        let listenNow = CPListTemplate(title: Tr("立即收听", "Listen Now"), sections: [])
+        listenNow.tabTitle = Tr("立即收听", "Listen Now")
+        listenNow.tabImage = UIImage(systemName: "house.fill")
+        listenNow.emptyViewTitleVariants = [Tr("曲库暂无歌曲", "No Music Yet")]
+        listenNow.emptyViewSubtitleVariants = [Tr("请在 iPhone 上导入或同步音乐", "Import or sync music on iPhone")]
 
-        let library = CPListTemplate(title: Tr("曲库", "Library"), sections: [])
-        library.tabTitle = Tr("曲库", "Library")
+        let library = CPListTemplate(title: Tr("资料库", "Library"), sections: [])
+        library.tabTitle = Tr("资料库", "Library")
         library.tabImage = UIImage(systemName: "music.note.list")
+        library.emptyViewTitleVariants = [Tr("资料库为空", "Library Is Empty")]
+        library.emptyViewSubtitleVariants = [Tr("请在 iPhone 上添加音乐", "Add music on iPhone")]
 
         let playlists = CPListTemplate(title: Tr("播放列表", "Playlists"), sections: [])
         playlists.tabTitle = Tr("播放列表", "Playlists")
         playlists.tabImage = UIImage(systemName: "text.badge.star")
+        playlists.emptyViewTitleVariants = [Tr("暂无播放列表", "No Playlists")]
+        playlists.emptyViewSubtitleVariants = [Tr("可在 iPhone 上创建或导入播放列表", "Create or import playlists on iPhone")]
 
-        let queue = CPListTemplate(title: Tr("播放队列", "Queue"), sections: [])
-        queue.tabTitle = Tr("队列", "Queue")
-        queue.tabImage = UIImage(systemName: "list.bullet")
+        let upNext = CPListTemplate(title: Tr("待播清单", "Up Next"), sections: [])
+        upNext.tabTitle = Tr("待播", "Up Next")
+        upNext.tabImage = UIImage(systemName: "list.bullet")
+        upNext.emptyViewTitleVariants = [Tr("待播清单为空", "Nothing Up Next")]
+        upNext.emptyViewSubtitleVariants = [Tr("从立即收听或资料库中选择歌曲", "Pick music from Listen Now or Library")]
 
-        quickTab = quick
+        listenNowTab = listenNow
         libraryTab = library
         playlistsTab = playlists
-        queueTab = queue
+        upNextTab = upNext
 
-        let tabs = CPTabBarTemplate(templates: [quick, library, playlists, queue])
+        let tabs = CPTabBarTemplate(templates: [listenNow, library, playlists, upNext])
         tabBar = tabs
         refreshAllTabs()
 
@@ -95,10 +108,10 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         CPNowPlayingTemplate.shared.remove(self)
         cancellables.removeAll()
         cancelArtworkTasks()
-        quickTab = nil
+        listenNowTab = nil
         libraryTab = nil
         playlistsTab = nil
-        queueTab = nil
+        upNextTab = nil
         tabBar = nil
         interfaceController = nil
     }
@@ -140,11 +153,11 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
 
     private func refreshTabTitlesAndNowPlaying() {
         let nowPlaying = CPNowPlayingTemplate.shared
-        nowPlaying.upNextTitle = Tr("播放队列", "Up Next")
-        quickTab?.tabTitle = Tr("精选", "Quick")
-        libraryTab?.tabTitle = Tr("曲库", "Library")
+        nowPlaying.upNextTitle = Tr("待播清单", "Up Next")
+        listenNowTab?.tabTitle = Tr("立即收听", "Listen Now")
+        libraryTab?.tabTitle = Tr("资料库", "Library")
         playlistsTab?.tabTitle = Tr("播放列表", "Playlists")
-        queueTab?.tabTitle = Tr("队列", "Queue")
+        upNextTab?.tabTitle = Tr("待播", "Up Next")
         updateNowPlayingButtons()
     }
 
@@ -157,30 +170,35 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         }
         let isFav = (store.currentTrack?.rating ?? 0) >= 4
         let starName = isFav ? "star.fill" : "star"
-        let starImage = UIImage(systemName: starName) ?? UIImage()
+        let starImage = UIImage(systemName: starName)?.withRenderingMode(.alwaysTemplate) ?? UIImage()
         let favBtn = CPNowPlayingImageButton(image: starImage) { [weak self] _ in
             self?.store.toggleFavoriteCurrentTrack()
         }
-        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffleBtn, repeatBtn, favBtn])
+        let rateBtn = CPNowPlayingPlaybackRateButton { [weak self] _ in
+            self?.store.cyclePlaybackSpeed()
+        }
+        CPNowPlayingTemplate.shared.updateNowPlayingButtons([shuffleBtn, repeatBtn, favBtn, rateBtn])
     }
 
     private func refreshAllTabs() {
         cancelArtworkTasks()
-        quickTab?.updateSections(buildQuickSections())
+        listenNowTab?.updateSections(buildListenNowSections())
         libraryTab?.updateSections(buildLibrarySections())
         playlistsTab?.updateSections(buildPlaylistSections())
-        queueTab?.updateSections(buildQueueSections())
+        upNextTab?.updateSections(buildUpNextSections())
     }
 
-    // MARK: - Root Tabs
+    // MARK: - Root Tabs (Apple CarPlay HIG)
 
-    private func buildQuickSections() -> [CPListSection] {
+    private func buildListenNowSections() -> [CPListSection] {
+        guard !store.tracks.isEmpty else { return [] }
+
         var actionItems: [CPListItem] = []
 
         if let current = store.currentTrack {
             let item = CPListItem(
-                text: Tr("正在播放：\(current.displayTitle)", "Now Playing: \(current.displayTitle)"),
-                detailText: current.displayArtist,
+                text: current.displayTitle,
+                detailText: Tr("正在播放 · \(current.displayArtist)", "Now Playing · \(current.displayArtist)"),
                 image: initialImage(for: current, fallbackSymbol: "play.circle.fill")
             )
             item.isPlaying = store.playbackState == .playing
@@ -196,9 +214,7 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
 
         let shuffleItem = CPListItem(
             text: Tr("随机播放全部", "Shuffle All"),
-            detailText: store.tracks.isEmpty
-                ? Tr("曲库暂无歌曲", "Library is empty")
-                : store.songCount(store.tracks.count),
+            detailText: store.songCount(store.tracks.count),
             image: UIImage(systemName: "shuffle")
         )
         shuffleItem.handler = { [weak self] _, completion in
@@ -210,36 +226,74 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         }
         actionItems.append(shuffleItem)
 
-        let favCount = store.tracks.filter { $0.rating >= 4 }.count
-        let favItem = CPListItem(
-            text: Tr("我喜欢的", "Favorites"),
-            detailText: store.songCount(favCount),
-            image: UIImage(systemName: "star.fill")
-        )
-        favItem.accessoryType = .disclosureIndicator
-        favItem.handler = { [weak self] _, completion in
-            self?.pushNodeList(parentId: CarPlayBrowser.favoritesId, title: Tr("我喜欢的", "Favorites"))
-            completion()
+        var sections: [CPListSection] = [CPListSection(items: actionItems)]
+
+        // Covers first: what was heard lately, then the rest of the library.
+        var seen = Set<String>()
+        let lately = store.recentTracks.compactMap { t in seen.insert(t.displayAlbum).inserted ? store.albums.first { $0.title == t.displayAlbum } : nil }
+        for (title, albums) in [(Tr("最近听过的专辑", "Recently played albums"), lately), (Tr("全部专辑", "All albums"), store.albums.filter { a in !lately.prefix(8).contains { $0.id == a.id } })] {
+            if !albums.isEmpty, sections.count < CPListTemplate.maximumSectionCount - 1 { sections.append(CPListSection(items: [shelf(title, albums)])) }
         }
-        actionItems.append(favItem)
 
-        var sections = [CPListSection(items: actionItems)]
+        // Quick Favorites & Recently Played
+        if sections.count < CPListTemplate.maximumSectionCount {
+            var quickItems: [CPListItem] = []
+            let favCount = store.tracks.filter { $0.rating >= 4 }.count
+            let favItem = CPListItem(
+                text: Tr("我喜欢的", "Favorites"),
+                detailText: store.songCount(favCount),
+                image: UIImage(systemName: "star.fill")
+            )
+            favItem.accessoryType = .disclosureIndicator
+            favItem.handler = { [weak self] _, completion in
+                self?.pushNodeList(parentId: CarPlayBrowser.favoritesId, title: Tr("我喜欢的", "Favorites"), includeShuffle: true)
+                completion()
+            }
+            quickItems.append(favItem)
 
-        let recentCap = max(1, min(20, itemCap - actionItems.count))
-        let recentNodes = store.carPlayChildren(parentId: CarPlayBrowser.recentId, limit: recentCap)
-        if !recentNodes.isEmpty {
-            let recentItems = recentNodes.map { makeItem(for: $0) }
-            sections.append(CPListSection(items: recentItems, header: Tr("最近播放", "Recently Played"), sectionIndexTitle: nil))
+            let recentCap = max(1, min(12, itemCap - actionItems.count - 2))
+            let recentNodes = store.carPlayChildren(parentId: CarPlayBrowser.recentId, limit: recentCap)
+            quickItems.append(contentsOf: recentNodes.map { makeItem(for: $0) })
+
+            sections.append(CPListSection(items: quickItems, header: Tr("最近收听", "Recently Played"), sectionIndexTitle: nil))
         }
         return sections
     }
 
+    /// A row of covers. A tap on a cover plays the album, a tap on the heading opens the list of all.
+    private func shelf(_ title: String, _ all: [AlbumGroup]) -> CPListImageRowItem {
+        let albums = Array(all.prefix(max(1, min(CPMaximumNumberOfGridImages, 8))))
+        var images = albums.map { ArtworkCache.shared.cached(for: $0.coverTrack.uri).map(shelfTile) ?? placeholderShelfTile(title: $0.title) }
+        let row: CPListImageRowItem
+        if #available(iOS 17.4, *) { row = CPListImageRowItem(text: title, images: images, imageTitles: albums.map(\.title)) } else { row = CPListImageRowItem(text: title, images: images) }
+        row.listImageRowHandler = { [weak self] _, index, completion in
+            if let self, albums.indices.contains(index) {
+                self.store.play(tracks: albums[index].tracks, startIndex: 0)
+                self.pushNowPlayingIfNeeded()
+            }
+            completion()
+        }
+        row.handler = { [weak self] _, completion in
+            self?.pushNodeList(parentId: CarPlayBrowser.albumsId, title: Tr("专辑", "Albums"), includeShuffle: false)
+            completion()
+        }
+        artworkTasks.append(Task { [weak self, weak row] in
+            for (i, album) in albums.enumerated() where ArtworkCache.shared.cached(for: album.coverTrack.uri) == nil {
+                guard let self, let cover = await self.store.loadArtwork(for: album.coverTrack), !Task.isCancelled else { continue }
+                images[i] = self.shelfTile(cover)
+                row?.update(images)
+            }
+        })
+        return row
+    }
+
     private func buildLibrarySections() -> [CPListSection] {
-        let entries: [(id: String, title: String, count: Int, symbol: String)] = [
-            (CarPlayBrowser.albumsId, Tr("专辑", "Albums"), store.albums.count, "square.stack"),
-            (CarPlayBrowser.artistsId, Tr("艺术家", "Artists"), store.artists.count, "person.2"),
-            (CarPlayBrowser.songsId, Tr("歌曲", "Songs"), store.tracks.count, "music.note"),
-            (CarPlayBrowser.genresId, Tr("流派", "Genres"), store.genres.count, "guitars")
+        guard !store.tracks.isEmpty else { return [] }
+        let entries: [(id: String, title: String, count: Int, symbol: String, shuffle: Bool)] = [
+            (CarPlayBrowser.albumsId, Tr("专辑", "Albums"), store.albums.count, "square.stack", false),
+            (CarPlayBrowser.artistsId, Tr("艺术家", "Artists"), store.artists.count, "person.2", false),
+            (CarPlayBrowser.songsId, Tr("歌曲", "Songs"), store.tracks.count, "music.note", true),
+            (CarPlayBrowser.genresId, Tr("流派", "Genres"), store.genres.count, "guitars", false)
         ]
 
         let items = entries.map { entry -> CPListItem in
@@ -250,7 +304,7 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
             )
             item.accessoryType = .disclosureIndicator
             item.handler = { [weak self] _, completion in
-                self?.pushNodeList(parentId: entry.id, title: entry.title)
+                self?.pushNodeList(parentId: entry.id, title: entry.title, includeShuffle: entry.shuffle)
                 completion()
             }
             return item
@@ -260,28 +314,13 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
 
     private func buildPlaylistSections() -> [CPListSection] {
         let nodes = store.carPlayChildren(parentId: CarPlayBrowser.playlistsId, limit: itemCap)
-        if nodes.isEmpty {
-            let empty = CPListItem(
-                text: Tr("暂无播放列表", "No Playlists"),
-                detailText: Tr("可在手机端创建或导入播放列表", "Create or import playlists on iPhone")
-            )
-            empty.handler = { _, completion in completion() }
-            return [CPListSection(items: [empty])]
-        }
-        let items = nodes.map { makeItem(for: $0) }
-        return [CPListSection(items: items)]
+        guard !nodes.isEmpty else { return [] }
+        return [CPListSection(items: nodes.map { makeItem(for: $0) })]
     }
 
-    private func buildQueueSections() -> [CPListSection] {
+    private func buildUpNextSections() -> [CPListSection] {
         let entries = Array(store.queueItems.prefix(itemCap))
-        if entries.isEmpty {
-            let empty = CPListItem(
-                text: Tr("播放队列为空", "Queue is empty"),
-                detailText: Tr("请从精选或曲库选择歌曲", "Pick a song from Quick or Library")
-            )
-            empty.handler = { _, completion in completion() }
-            return [CPListSection(items: [empty])]
-        }
+        guard !entries.isEmpty else { return [] }
         let items = entries.map { entry -> CPListItem in
             let isCurrent = entry.key == store.currentKey
             let item = CPListItem(
@@ -305,17 +344,35 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
 
     // MARK: - Navigation & Items
 
-    private func pushNodeList(parentId: String, title: String) {
-        let nodes = store.carPlayChildren(parentId: parentId, limit: itemCap)
-        let items: [CPListItem]
-        if nodes.isEmpty {
-            let empty = CPListItem(text: Tr("暂无内容", "Empty"), detailText: nil)
-            empty.handler = { _, completion in completion() }
-            items = [empty]
-        } else {
-            items = nodes.map { makeItem(for: $0) }
+    private func pushNodeList(parentId: String, title: String, includeShuffle: Bool) {
+        let reserve = includeShuffle ? 1 : 0
+        let nodes = store.carPlayChildren(parentId: parentId, limit: max(1, itemCap - reserve))
+        var items: [CPListItem] = []
+
+        let playableTracks = nodes.compactMap(\.track)
+        if includeShuffle && !playableTracks.isEmpty {
+            let shuffleItem = CPListItem(
+                text: Tr("随机播放", "Shuffle"),
+                detailText: store.songCount(playableTracks.count),
+                image: UIImage(systemName: "shuffle")
+            )
+            shuffleItem.handler = { [weak self] _, completion in
+                guard let self else { completion(); return }
+                var copy = playableTracks
+                copy.shuffle()
+                self.store.queue.shuffle = true
+                self.store.play(tracks: copy, startIndex: 0)
+                self.pushNowPlayingIfNeeded()
+                completion()
+            }
+            items.append(shuffleItem)
         }
-        let template = CPListTemplate(title: title, sections: [CPListSection(items: items)])
+
+        items.append(contentsOf: nodes.map { makeItem(for: $0) })
+
+        let template = CPListTemplate(title: title, sections: items.isEmpty ? [] : [CPListSection(items: items)])
+        template.emptyViewTitleVariants = [Tr("暂无内容", "Empty")]
+        template.emptyViewSubtitleVariants = [Tr("此分类下没有可播放的曲目", "No playable items in this section")]
         interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
@@ -337,8 +394,9 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         )
         if node.isBrowsable {
             item.accessoryType = .disclosureIndicator
+            let showShuffle = node.kind == .album || node.kind == .playlist || node.kind == .smartPlaylist || node.kind == .genre
             item.handler = { [weak self] _, completion in
-                self?.pushNodeList(parentId: node.id, title: node.title)
+                self?.pushNodeList(parentId: node.id, title: node.title, includeShuffle: showShuffle)
                 completion()
             }
         } else if node.isPlayable {
@@ -368,7 +426,8 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
     // MARK: - CPNowPlayingTemplateObserver
 
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        let template = CPListTemplate(title: Tr("播放队列", "Up Next"), sections: buildQueueSections())
+        let template = CPListTemplate(title: Tr("待播清单", "Up Next"), sections: buildUpNextSections())
+        template.emptyViewTitleVariants = [Tr("待播清单为空", "Nothing Up Next")]
         interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
@@ -376,15 +435,15 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         guard let cur = store.currentTrack else { return }
         let albums = store.carPlayChildren(parentId: CarPlayBrowser.albumsId, limit: 0)
         if let match = albums.first(where: { $0.title.lowercased() == cur.displayAlbum.lowercased() }) {
-            pushNodeList(parentId: match.id, title: match.title)
+            pushNodeList(parentId: match.id, title: match.title, includeShuffle: true)
         }
     }
 
-    // MARK: - Artwork Thumbnails
+    // MARK: - Artwork Helpers
 
     private func initialImage(for track: Track?, fallbackSymbol: String) -> UIImage? {
         if let track, let cached = ArtworkCache.shared.cached(for: track.uri) {
-            return resizeForCarPlay(cached)
+            return resizeImage(cached, to: CPListItem.maximumImageSize)
         }
         return UIImage(systemName: fallbackSymbol)
     }
@@ -393,23 +452,42 @@ private final class CarPlayCoordinator: NSObject, CPNowPlayingTemplateObserver {
         if ArtworkCache.shared.cached(for: track.uri) != nil { return }
         let task = Task { [weak self, weak item] in
             guard let self, let image = await self.store.loadArtwork(for: track), !Task.isCancelled else { return }
-            let thumb = self.resizeForCarPlay(image)
+            let thumb = self.resizeImage(image, to: CPListItem.maximumImageSize)
             guard !Task.isCancelled else { return }
             item?.setImage(thumb)
         }
         artworkTasks.append(task)
     }
 
-    private func resizeForCarPlay(_ image: UIImage) -> UIImage {
-        let target = CPListItem.maximumImageSize
+    private func shelfTile(_ image: UIImage) -> UIImage { resizeImage(image, to: CPListImageRowItem.maximumImageSize) }
+
+    /// A coloured sleeve for an album without a cover; the same colour every time.
+    private func placeholderShelfTile(title: String) -> UIImage {
+        let size = CPListImageRowItem.maximumImageSize
+        let hue = CGFloat(title.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31 &+ $1.value) % 360 }) / 360
+        return renderer(size).image { context in
+            let colors = [UIColor(hue: hue, saturation: 0.5, brightness: 0.62, alpha: 1).cgColor, UIColor(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.28, alpha: 1).cgColor]
+            if let fade = CGGradient(colorsSpace: nil, colors: colors as CFArray, locations: nil) {
+                context.cgContext.drawLinearGradient(fade, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+            let note = UIImage(systemName: "music.note", withConfiguration: UIImage.SymbolConfiguration(pointSize: size.height * 0.4, weight: .semibold))?.withTintColor(.white.withAlphaComponent(0.6), renderingMode: .alwaysOriginal)
+            if let note { note.draw(at: CGPoint(x: (size.width - note.size.width) / 2, y: (size.height - note.size.height) / 2)) }
+        }
+    }
+
+    /// As sharp as the car's screen, not as the phone's.
+    private func renderer(_ size: CGSize) -> UIGraphicsImageRenderer {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(1, interfaceController?.carTraitCollection.displayScale ?? 2)
+        return UIGraphicsImageRenderer(size: size, format: format)
+    }
+
+    private func resizeImage(_ image: UIImage, to target: CGSize) -> UIImage {
         let size = CGSize(width: max(40, target.width), height: max(40, target.height))
-        let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { _ in
+        return renderer(size).image { _ in
             let scale = max(size.width / max(1, image.size.width), size.height / max(1, image.size.height))
-            let drawW = image.size.width * scale
-            let drawH = image.size.height * scale
-            let origin = CGPoint(x: (size.width - drawW) / 2, y: (size.height - drawH) / 2)
-            image.draw(in: CGRect(origin: origin, size: CGSize(width: drawW, height: drawH)))
+            let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: CGRect(origin: CGPoint(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2), size: drawn))
         }
     }
 }

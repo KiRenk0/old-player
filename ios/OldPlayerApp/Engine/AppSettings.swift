@@ -128,6 +128,9 @@ final class AppSettings: ObservableObject {
     @Published var chineseReading: Bool {
         didSet { defaults.set(chineseReading, forKey: "op.chineseReading") }
     }
+    @Published var autoCarMode: Bool {
+        didSet { defaults.set(autoCarMode, forKey: Keys.autoCarMode) }
+    }
     @Published var singVocalLevel: Float {
         didSet { defaults.set(singVocalLevel, forKey: Keys.singVocalLevel) }
     }
@@ -192,6 +195,7 @@ final class AppSettings: ObservableObject {
         static let includeCloudMediaItems = "op.includeCloudMediaItems"
         static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
         static let autoCheckUpdates = "op.autoCheckUpdates"
+        static let autoCarMode = "op.autoCarMode"
         static let singVocalLevel = "op.singVocalLevel"
         static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
@@ -250,6 +254,7 @@ final class AppSettings: ObservableObject {
         self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? true
         self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? true
         self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english
+        self.autoCarMode = defaults.object(forKey: Keys.autoCarMode) as? Bool ?? true
         let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15
         self.singVocalLevel = min(1.0, max(0.0, savedVocal))
     }

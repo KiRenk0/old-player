@@ -221,6 +221,9 @@ enum SelfieTest {
     /// Only the lyrics, or Selfie Sing.
     static var lyricsOnly: Bool { running && ProcessInfo.processInfo.environment["OP_TEST_PAGE"] == "lyrics" }
 
+    /// "playing", "library" or "queue" of the car screen; nothing without it.
+    static var carPage: String { running ? ProcessInfo.processInfo.environment["OP_TEST_CAR"] ?? "" : "" }
+
     static func begin(_ store: PlayerStore) async {
         guard let song else { return }
         let from = URL(fileURLWithPath: song)
@@ -232,6 +235,12 @@ enum SelfieTest {
         await store.rescan(force: true)
         if let track = store.tracks.first { store.play(tracks: [track]) }
         while store.repeatMode != .all { store.cycleRepeat() }
+        if !carPage.isEmpty {
+            store.settings.skin = SkinId(rawValue: ProcessInfo.processInfo.environment["OP_TEST_SKIN"] ?? "") ?? .wmp11
+            store.enterCarMode()
+            (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: ProcessInfo.processInfo.environment["OP_TEST_UPRIGHT"] == nil ? .landscapeRight : .portrait))
+            return
+        }
         store.setSing(enabled: true, vocalLevel: 0.3)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         store.showSelfieSing = !lyricsOnly

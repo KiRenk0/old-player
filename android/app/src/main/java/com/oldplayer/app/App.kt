@@ -161,6 +161,26 @@ class MainActivity : ComponentActivity() {
     private var asking: WriteAsk? = null
     private val change = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { asking?.answer?.complete(it.resultCode == RESULT_OK) }
     private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
+    private val carModeReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            when (intent?.action) {
+                android.app.UiModeManager.ACTION_ENTER_CAR_MODE -> ui.updateSystemCarMode(true)
+                android.app.UiModeManager.ACTION_EXIT_CAR_MODE -> ui.updateSystemCarMode(isSystemCarMode(resources.configuration))
+            }
+        }
+    }
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshCarDisplay()
+        override fun onDisplayRemoved(displayId: Int) = refreshCarDisplay()
+        override fun onDisplayChanged(displayId: Int) = refreshCarDisplay()
+    }
+    private fun refreshCarDisplay() {
+        val dm = getSystemService(android.hardware.display.DisplayManager::class.java) ?: return
+        val label = dm.displays.firstNotNullOfOrNull { d ->
+            com.oldplayer.core.CarDetection.carDisplayLabel(d.displayId, d.name)
+        }
+        ui.updateCarDisplay(label)
+    }
     private fun askToWrite(ask: WriteAsk) {
         asking = ask
         if (Build.VERSION.SDK_INT < 30) { changeOld.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return }
@@ -170,20 +190,32 @@ class MainActivity : ComponentActivity() {
     }
     override fun onDestroy() {
         try { unregisterReceiver(pipReceiver) } catch (_: IllegalArgumentException) { }
+        try { unregisterReceiver(carModeReceiver) } catch (_: IllegalArgumentException) { }
+        try { getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener) } catch (_: Throwable) { }
         asking?.answer?.complete(false)
         super.onDestroy()
     }
-    override fun onResume() { super.onResume(); ui.floating.update() } // the user may come back from allowing it
+    override fun onResume() { super.onResume(); ui.floating.update(); refreshCarDisplay() } // the user may come back from allowing it
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         ui = Ui.of(this)
         ui.updateSystemCarMode(isSystemCarMode(resources.configuration))
+        refreshCarDisplay()
         androidx.core.content.ContextCompat.registerReceiver(
             this, pipReceiver,
             android.content.IntentFilter().apply { addAction(ACTION_PIP_PREV); addAction(ACTION_PIP_TOGGLE); addAction(ACTION_PIP_NEXT) },
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, carModeReceiver,
+            android.content.IntentFilter().apply {
+                addAction(android.app.UiModeManager.ACTION_ENTER_CAR_MODE)
+                addAction(android.app.UiModeManager.ACTION_EXIT_CAR_MODE)
+            },
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.registerDisplayListener(displayListener, null)
         lifecycleScope.launch {
             ui.wishes.collect {
                 when (it) {
@@ -208,11 +240,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (ui.playing) ui.refreshPosition(); delay(200) } } }
         setContent {
             CompositionLocalProvider(LocalUi provides ui) {
-                val dark = ui.inCarMode || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing || (ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod) // pale skins need dark clock and battery
+                // Pale skins need a dark clock and battery. Theme plugins get a dark car screen, whatever they are based on.
+                val pale = (ui.skin == Skin.Wmp9 || ui.skin == Skin.Wmp12 || ui.skin == Skin.Ipod) && !(ui.inCarMode && ui.customTheme != null)
+                val dark = !pale || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing
                 LaunchedEffect(dark, ui.inCarMode) {
                     val clear = androidx.compose.ui.graphics.Color.Transparent.toArgb()
                     val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
-                    enableEdgeToEdge(style, if (ui.inCarMode || ui.skin == Skin.Iphone) SystemBarStyle.dark(clear) else style)
+                    val navDark = if (ui.inCarMode) dark else (dark || ui.skin == Skin.Iphone)
+                    enableEdgeToEdge(style, if (navDark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear))
                 }
                 val keepAwake = ui.inCarMode || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing
                 DisposableEffect(keepAwake) {
@@ -292,7 +327,9 @@ fun Skins() {
                 CarModeScreen()
                 Windows()
                 if (ui.windows.isNotEmpty()) Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding())
-                MenuSheet()
+                // Menus are pressed at arm's length here.
+                val d = androidx.compose.ui.platform.LocalDensity.current
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * 1.25f, d.fontScale)) { MenuSheet() }
             }
         } else {
             Box(Modifier.fillMaxSize()) {

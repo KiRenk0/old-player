@@ -26,6 +26,7 @@ private struct RootSkinHost: View {
                 LyricsView().background(Color.black.ignoresSafeArea())
             } else if store.isCarModeActive {
                 CarModeView()
+                    .id("car-\(settings.skin.rawValue)-\(settings.isEnglish)")
             } else {
                 skinView
                     .id("\(settings.skin.rawValue)-\(settings.isEnglish)")

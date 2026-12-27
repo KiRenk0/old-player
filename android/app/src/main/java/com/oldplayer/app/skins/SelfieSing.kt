@@ -102,7 +102,7 @@ fun SelfieSingPage() {
 
     // Without a camera the blurred cover is the stage.
     val cover = rememberCover(ui.track, Covers.LARGE)
-    val backdrop = remember(cover) { cover?.asAndroidBitmap()?.let(::blurred) }
+    val backdrop = remember(cover) { cover?.asAndroidBitmap()?.let { blurred(it) } }
     LaunchedEffect(backdrop) { stage.still(backdrop) }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { }) {
@@ -184,9 +184,10 @@ private fun Pill(text: String, onClick: () -> Unit) = Press(null, onClick, Modif
     Box(Modifier.fillMaxHeight().background((if (down) 36 else 22).light).padding(horizontal = 15.dp), Alignment.Center) { Words(text, Color.White, 13.sp) }
 }
 
-/** Small, soft and darker. The graphics chip makes it large again. */
-private fun blurred(cover: Bitmap): Bitmap {
+/** Small, soft and, below 1, darker. The graphics chip makes it large again. */
+internal fun blurred(cover: Bitmap, light: Float = 0.7f): Bitmap {
     val side = 96
+    val keep = (light * 256).toInt()
     val soft = if (cover.config == Bitmap.Config.HARDWARE) cover.copy(Bitmap.Config.ARGB_8888, false) else cover
     val small = Bitmap.createScaledBitmap(soft, side, side, true)
     var from = IntArray(side * side).also { small.getPixels(it, 0, side, 0, 0, side, side) }
@@ -201,7 +202,8 @@ private fun blurred(cover: Bitmap): Bitmap {
         }
         from = to.also { to = from }
     }
-    for (i in from.indices) from[i].let { c -> from[i] = 255 shl 24 or ((c shr 16 and 255) * 7 / 10 shl 16) or ((c shr 8 and 255) * 7 / 10 shl 8) or (c and 255) * 7 / 10 }
+    fun part(v: Int) = (v and 255) * keep shr 8
+    for (i in from.indices) from[i].let { c -> from[i] = 255 shl 24 or (part(c shr 16) shl 16) or (part(c shr 8) shl 8) or part(c) }
     return Bitmap.createBitmap(from, side, side, Bitmap.Config.ARGB_8888)
 }
 

@@ -126,6 +126,12 @@ final class AudioEngineController {
     /// Protected Apple Music songs are played by the system, which hands out no samples.
     var canSing: Bool { !isUsingSystemMusicPlayer }
 
+    var onCarAudioRouteChange: ((Bool) -> Void)?
+
+    var isCarAudioRouteActive: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
+    }
+
     enum RemoteAction {
         case play, pause, toggle, next, previous, seek(Int64), toggleShuffle, cycleRepeat
     }
@@ -632,6 +638,7 @@ final class AudioEngineController {
             MPMediaItemPropertyAlbumTitle: track.displayAlbum,
             MPMediaItemPropertyPlaybackDuration: Double(durationMs) / 1000.0,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(positionMs) / 1000.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(timePitch.rate),
             MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? Double(timePitch.rate) : 0.0
         ]
         if let idx = queueIndex, let cnt = queueCount, cnt > 0 {
@@ -672,6 +679,7 @@ final class AudioEngineController {
             return
         }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(positionMs) / 1000.0
+        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = Double(timePitch.rate)
         info[MPNowPlayingInfoPropertyPlaybackRate] = state == .playing ? Double(timePitch.rate) : 0.0
         if let idx = queueIndex, let cnt = queueCount, cnt > 0 {
             info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = idx
@@ -731,11 +739,14 @@ final class AudioEngineController {
             }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
-            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                  let reason = AVAudioSession.RouteChangeReason(rawValue: raw),
-                  reason == .oldDeviceUnavailable else { return }
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             Task { @MainActor in
-                self?.pause()
+                guard let self else { return }
+                self.onCarAudioRouteChange?(self.isCarAudioRouteActive)
+                if reason == .oldDeviceUnavailable {
+                    self.pause()
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in

@@ -94,12 +94,12 @@ fun SettingsPage() {
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
         }
         Block(t("车载界面 (CarLife / Android Auto)", "Car interface (CarLife / Android Auto)"),
-            t("连接 Android Auto / 百度 CarLife / HiCar 等车机时会自动提供媒体库与语音搜索服务；开启下方开关可在车机模式 (UI_MODE_TYPE_CAR) 下自动切换为大按钮车载界面。",
-              "Media library browsing and voice search are exposed automatically to Android Auto, Baidu CarLife, and HiCar. Toggle auto-switch to launch the large-button Car Mode UI when Android enters car mode (UI_MODE_TYPE_CAR).")) {
-            GoRow(t("车载大屏界面 (CarLife)", "Car mode UI (CarLife)"), if (ui.inCarMode) t("开启", "On") else t("进入", "Open")) {
+            t("车载模式不是独立皮肤：连接百度 CarLife、Carlink/CarWith、HiCar、Android Auto 或系统车机模式时，会自动启用与当前所选皮肤风格一致的大按钮车载播放界面。切换皮肤后车载界面同步变换风格。",
+              "Car Mode is not a separate skin: when Baidu CarLife, Carlink/CarWith, HiCar, Android Auto, or Android car mode connects, it automatically launches a driving-safe UI matched to your currently selected skin.")) {
+            SwitchRow(t("连接车机 / CarLife 时自动启用车载界面", "Auto-launch car UI on CarLife / car connect"), s.autoCarMode) { v -> changed { s.autoCarMode = v } }
+            GoRow(t("预览当前皮肤的车载界面", "Preview car UI for current skin"), if (ui.inCarMode) t("退出预览", "Exit") else ui.skin.title) {
                 if (ui.inCarMode) ui.exitCarMode() else { ui.enterCarMode(); ui.back() }
             }
-            SwitchRow(t("连接车机时自动切换车载界面", "Auto-switch when connected to a car"), s.autoCarMode) { v -> changed { s.autoCarMode = v } }
         }
         Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {
             GoRow(t("听歌年报", "Year in Music")) { ui.windows.add(Window.YearReport) }

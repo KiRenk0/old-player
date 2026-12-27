@@ -129,7 +129,22 @@ final class PlayerStore: ObservableObject {
     @Published var infoTrack: Track? = nil
     @Published var isSyncingMediaLibrary: Bool = false
     @Published var mediaLibraryStatusText: String? = nil
-    @Published var isCarModeActive: Bool = false
+    @Published private(set) var isCarPlayConnected: Bool = false
+    @Published private(set) var isCarAudioConnected: Bool = false
+    @Published private(set) var manualCarMode: Bool = false
+    @Published private(set) var carModeDismissed: Bool = false
+
+    var isCarConnected: Bool { isCarPlayConnected || isCarAudioConnected }
+
+    var carConnectionLabel: String {
+        if isCarPlayConnected { return "CarPlay" }
+        if isCarAudioConnected { return Tr("车载音频", "Car Audio") }
+        return Tr("车载预览", "Car Preview")
+    }
+
+    var isCarModeActive: Bool {
+        manualCarMode || (isCarConnected && settings.autoCarMode && !carModeDismissed)
+    }
 
     let vizBook: VizBook
     let eqPresets: [EqPreset]
@@ -168,6 +183,7 @@ final class PlayerStore: ObservableObject {
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
         audio.applySing(enabled: false, vocalLevel: settings.singVocalLevel)
         audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
+        isCarAudioConnected = audio.isCarAudioRouteActive
         lastFmPendingCount = lastFmScrobbler.pendingCount
 
         wireAudioCallbacks()
@@ -284,6 +300,9 @@ final class PlayerStore: ObservableObject {
             case .toggleShuffle: self.toggleShuffle()
             case .cycleRepeat: self.cycleRepeat()
             }
+        }
+        audio.onCarAudioRouteChange = { [weak self] connected in
+            self?.setCarAudioConnected(connected)
         }
     }
 
@@ -557,6 +576,35 @@ final class PlayerStore: ObservableObject {
         queueItems = queue.items
         currentKey = queue.current?.key
         audio.updateNowPlayingQueue(index: queue.currentIndex, count: queue.items.count)
+    }
+
+    func setCarPlayConnected(_ connected: Bool) {
+        isCarPlayConnected = connected
+        if !isCarConnected { carModeDismissed = false }
+    }
+
+    func setCarAudioConnected(_ connected: Bool) {
+        isCarAudioConnected = connected
+        if !isCarConnected { carModeDismissed = false }
+    }
+
+    func enterCarMode() {
+        manualCarMode = true
+        carModeDismissed = false
+    }
+
+    func exitCarMode() {
+        manualCarMode = false
+        if isCarConnected { carModeDismissed = true }
+    }
+
+    func cyclePlaybackSpeed() {
+        let steps: [Double] = [1.0, 1.25, 1.5, 0.75]
+        let cur = settings.playbackSpeed
+        let idx = steps.firstIndex { abs($0 - cur) < 0.05 } ?? 0
+        let next = steps[(idx + 1) % steps.count]
+        setPlaybackSpeed(next)
+        toast(Tr("播放速度：\(next)x", "Playback speed: \(next)x"))
     }
 
     func toggleFavoriteCurrentTrack() {

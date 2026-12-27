@@ -44,6 +44,8 @@ class Music private constructor(val context: Context) {
     val messages: Flow<String>
     /** Counts up when plays, playlists or statistics change. */
     val changes = MutableStateFlow(0)
+    /** Friendly name of the currently connected car head-unit client (e.g. "CarLife", "Android Auto"), or null. */
+    val connectedCarClient = MutableStateFlow<String?>(null)
 
     val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, { rate -> NativeVoiceCutter(context.assets, rate) }, com.oldplayer.core.audio.NativeMixer(context.assets), AndroidOutput.factory(context))
     val lastFm = com.oldplayer.core.sources.LastFmScrobbler(File(context.filesDir, "lastfm-queue.json"))

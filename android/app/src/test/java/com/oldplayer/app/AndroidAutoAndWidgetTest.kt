@@ -123,6 +123,66 @@ class AndroidAutoAndWidgetTest {
         } finally {
             ui.settings.autoCarMode = prevAuto
             ui.updateSystemCarMode(false)
+            ui.updateCarDisplay(null)
+            ui.music.connectedCarClient.value = null
+            ui.exitCarMode()
+        }
+    }
+
+    @Test fun carDetectionAndSkinMenuSeparationWork() {
+        val cd = com.oldplayer.core.CarDetection
+        assertEquals("CarLife", cd.carClientLabel("com.baidu.carlife"))
+        assertEquals("CarLife", cd.carClientLabel("com.baidu.carlife.vehicle"))
+        assertEquals("Android Auto", cd.carClientLabel("com.google.android.projection.gearhead"))
+        assertEquals("HiCar", cd.carClientLabel("com.huawei.hicar"))
+        assertEquals("Carlink", cd.carClientLabel("com.miui.carlink"))
+        assertNull(cd.carClientLabel("com.android.systemui"))
+        assertNull(cd.carClientLabel(null))
+
+        assertNull(cd.carDisplayLabel(0, "CarLife Display"))
+        assertEquals("CarLife", cd.carDisplayLabel(2, "Baidu CarLife Virtual Display"))
+        assertEquals("HiCar", cd.carDisplayLabel(3, "HUAWEI HiCar Screen"))
+        assertEquals("Carlink", cd.carDisplayLabel(4, "ICCOA Carlink"))
+        assertEquals("Car Display", cd.carDisplayLabel(5, "Vehicle Headunit"))
+        assertNull(cd.carDisplayLabel(1, "HDMI Monitor"))
+
+        val context = RuntimeEnvironment.getApplication()
+        val ui = com.oldplayer.app.ui.Ui.of(context)
+        val prevAuto = ui.settings.autoCarMode
+        val prevSkin = ui.skin
+        try {
+            ui.settings.autoCarMode = true
+            ui.exitCarMode()
+            ui.updateSystemCarMode(false)
+            ui.updateCarDisplay(null)
+            ui.music.connectedCarClient.value = null
+
+            // Car Mode must NOT be listed as a skin in skinMenu().
+            ui.skinMenu()
+            val items = ui.menu!!.actions.map { it.text }
+            assertFalse("Car Mode must not appear in skinMenu(): $items", items.any { it.contains("CarLife") || it.contains("车载") })
+
+            // Virtual car display auto-launches Car Mode and keeps active across skin switches.
+            ui.updateCarDisplay("CarLife")
+            assertTrue(ui.inCarMode)
+            assertEquals("CarLife", ui.carConnectionLabel)
+            ui.wear(com.oldplayer.app.ui.Skin.Winamp)
+            assertTrue(ui.inCarMode)
+            assertEquals(com.oldplayer.app.ui.Skin.Winamp, ui.skin)
+
+            // Dismissing keeps it closed until disconnected.
+            ui.exitCarMode()
+            assertFalse(ui.inCarMode)
+            ui.updateCarDisplay(null)
+            assertFalse(ui.inCarMode)
+            ui.updateCarDisplay("CarLife")
+            assertTrue(ui.inCarMode)
+        } finally {
+            ui.settings.autoCarMode = prevAuto
+            ui.wear(prevSkin)
+            ui.updateSystemCarMode(false)
+            ui.updateCarDisplay(null)
+            ui.music.connectedCarClient.value = null
             ui.exitCarMode()
         }
     }

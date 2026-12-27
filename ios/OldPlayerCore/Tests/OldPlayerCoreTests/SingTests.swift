@@ -136,6 +136,8 @@ final class SingTests: XCTestCase {
         let length = 45 * 48000, cut = 30 * 48000, resume = 5 * 48000
         let second = StreamItem(track: track(2), mix: MixInfo(album: "x", number: 2)) { _ in Tone(length, 0.03) }
         let stream = SongStream(rate: 48000, next: { $0.id == 1 ? second : nil }, cutter: { _ in Half() })
+        var started: [Int64] = []
+        stream.onStarted = { t, _ in started.append(t.id) }
         stream.setMixer { first, second, rate, joined, _ in
             // What is handed over must be what the stream itself reads.
             XCTAssertTrue(joined)
