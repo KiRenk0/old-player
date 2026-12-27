@@ -58,6 +58,8 @@ final class LyricPictureTests: XCTestCase {
     }
 
     @MainActor func testScreenPicture() throws {
+        // Blur needs a graphics chip; without one the system ends the whole test run.
+        try XCTSkipIf(ProcessInfo.processInfo.environment["OP_SHOTS"] == nil, "only where there is a graphics chip")
         for (name, ms) in [("screen-line", 9900.0), ("screen-duet", 13500), ("screen-held", 18900), ("screen-rest", 23000)] {
             let p = painter(at: ms, width: 390, height: 560, em: 29, plain: false)
             let view = Canvas { context, size in

@@ -218,6 +218,8 @@ enum SelfieTest {
     static let song: String? = nil
     #endif
     static var running: Bool { song != nil }
+    /// Only the lyrics, or Selfie Sing.
+    static var lyricsOnly: Bool { running && ProcessInfo.processInfo.environment["OP_TEST_PAGE"] == "lyrics" }
 
     static func begin(_ store: PlayerStore) async {
         guard let song else { return }
@@ -231,7 +233,7 @@ enum SelfieTest {
         if let track = store.tracks.first { store.play(tracks: [track]) }
         store.setSing(enabled: true, vocalLevel: 0.3)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
-        store.showSelfieSing = ProcessInfo.processInfo.environment["OP_TEST_PAGE"] != "lyrics"
+        store.showSelfieSing = !lyricsOnly
     }
 
     static func run(record: () -> Void) async {

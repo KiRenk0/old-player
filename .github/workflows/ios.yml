@@ -2,6 +2,11 @@ name: iOS Build
 
 on:
   workflow_dispatch:
+    inputs:
+      look:
+        description: "Also run the app in a simulator and keep pictures and a clip"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -70,3 +75,30 @@ jobs:
             dist/*.ipa
             dist/*.sha256
           if-no-files-found: error
+
+  # Plays a made-up song in a simulator, without camera and microphone. gh workflow run ios.yml --ref BRANCH -f look=true
+  look:
+    if: github.event_name == 'workflow_dispatch' && inputs.look
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: python3 native/ios-look-song.py "$RUNNER_TEMP/song"
+      - name: Draw the lyrics
+        continue-on-error: true
+        run: |
+          mkdir -p look
+          OP_SHOTS="$PWD/look" swift test --package-path ios/OldPlayerCore --filter LyricPictureTests
+      - name: Build for the simulator
+        run: |
+          set -euo pipefail
+          (cd ios && xcodegen generate)
+          xcodebuild -project ios/OldPlayer.xcodeproj -scheme OldPlayer -configuration Debug -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/ios/sim" build
+      - name: Run it
+        run: bash native/ios-look.sh "$PWD/ios/sim/OldPlayer.app" "$RUNNER_TEMP/song/practice.wav" "$PWD/look"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: look

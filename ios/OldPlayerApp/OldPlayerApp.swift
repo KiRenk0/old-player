@@ -22,7 +22,9 @@ private struct RootSkinHost: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if store.isCarModeActive {
+            if SelfieTest.lyricsOnly {
+                LyricsView().background(Color.black.ignoresSafeArea())
+            } else if store.isCarModeActive {
                 CarModeView()
             } else {
                 skinView
