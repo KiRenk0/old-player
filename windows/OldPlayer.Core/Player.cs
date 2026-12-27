@@ -277,7 +277,10 @@ public sealed class Player : IDisposable
     {
         var t = e.Track;
         return new PlayItem(e, dop => OpenDecoder(t, dop), TimeSpan.FromMilliseconds(t.CueStartMs),
-            t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain);
+            t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain)
+        {
+            Mix = t.IsNetwork ? null : new MixInfo(t.Album.Length > 0 ? t.AlbumKey : "", t.DiscNo * 1000 + t.TrackNo),
+        };
     }
 
     private FFmpegDecoder OpenDecoder(Track t, bool dop)

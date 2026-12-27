@@ -738,7 +738,7 @@ final class PlayerStore: ObservableObject {
 
     func setChineseReading(_ on: Bool) {
         settings.chineseReading = on
-        lyrics = Readings.add(lyrics, chinese: on)
+        if let track = currentTrack { loadLyrics(for: track) }
     }
 
     func setSing(enabled: Bool, vocalLevel: Float? = nil) {
@@ -908,7 +908,8 @@ final class PlayerStore: ObservableObject {
             }
             if !Task.isCancelled && self.currentTrack?.id == track.id {
                 let made = doc, pinyin = self.settings.chineseReading
-                self.lyrics = await Task.detached(priority: .userInitiated) { Readings.add(made, chinese: pinyin) }.value
+                let read = await Task.detached(priority: .userInitiated) { Readings.add(made, chinese: pinyin) }.value
+                if !Task.isCancelled && self.currentTrack?.id == track.id { self.lyrics = read }
             }
         }
     }

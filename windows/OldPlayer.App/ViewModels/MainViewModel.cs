@@ -892,7 +892,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReplayGain: Settings.Engine.ReplayGain.ToString(), ReplayGainPreampDb: Settings.Engine.ReplayGainPreampDb,
         CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
         OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
-        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes);
+        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes,
+        ShowReading: ShowReading, ShowTranslation: ShowTranslation, SmartMix: Settings.Engine.SmartMix);
 
     public void ExportBackup(string path)
     {
@@ -928,6 +929,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (Enum.TryParse<ReplayGainMode>(s.ReplayGain, out var rg)) eng = eng with { ReplayGain = rg };
             if (s.ReplayGainPreampDb != null) eng = eng with { ReplayGainPreampDb = s.ReplayGainPreampDb.Value };
             if (s.CrossfadeSeconds != null) eng = eng with { CrossfadeSeconds = s.CrossfadeSeconds.Value };
+            if (s.SmartMix != null) eng = eng with { SmartMix = s.SmartMix.Value };
+            if (s.ShowReading != null) ShowReading = s.ShowReading.Value;
+            if (s.ShowTranslation != null) ShowTranslation = s.ShowTranslation.Value;
             if (s.PlaybackSpeed != null) eng = eng with { PlaybackSpeed = Math.Clamp(s.PlaybackSpeed.Value, 0.5, 2.0) };
             ApplyEngine(eng);
             if (s.OnlineLyrics != null) Settings.OnlineLyrics = s.OnlineLyrics.Value;
