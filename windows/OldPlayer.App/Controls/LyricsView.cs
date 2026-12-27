@@ -33,6 +33,13 @@ public sealed class LyricsView : FrameworkElement
 
     private const double Unsung = 0.36, Side = 14;
 
+    private LyricLook _look = new();
+    /// <summary>The letter size after the listener's wish. Recordings have a fixed room for the words.</summary>
+    private double Em => Plain ? FontSize : FontSize * Math.Clamp(_look.Scale, 0.5, 2.5);
+    private FontFamily Family => _look.Font.Length > 0 ? new FontFamily(_look.Font + ", " + FontFamily.Source) : FontFamily;
+    private double Align(LyricLine line) => line.Right ? 1 : _look.Centered ? 0.5 : 0;
+    private static TextAlignment Text(double align) => align switch { 1 => TextAlignment.Right, 0.5 => TextAlignment.Center, _ => TextAlignment.Left };
+
     private sealed record Word(Geometry Shape, Geometry[] Letters, double[] LetterX, double[] LetterWidth);
 
     /// <summary>One run of words: a line, or what the backing singers sing under it.</summary>
@@ -43,7 +50,7 @@ public sealed class LyricsView : FrameworkElement
         public required LyricLine Line;
         public required Run Main;
         public Run? Backing;
-        public FormattedText? Translation;
+        public FormattedText? Translation, Roman;
         public Geometry? Whole; // text that is not laid out word by word
         public double Height, WholeHeight;
         public bool Drawn;
@@ -103,11 +110,11 @@ public sealed class LyricsView : FrameworkElement
     /// <summary>One frame. Public so that a picture can be taken without a screen.</summary>
     public void Advance(MainViewModel model, double dt)
     {
-        if (!ReferenceEquals(model.Lyrics, _document) || Math.Abs(ActualWidth - _width) > 0.5) Arrange(model.Lyrics);
+        if (!ReferenceEquals(model.Lyrics, _document) || Math.Abs(ActualWidth - _width) > 0.5 || !ReferenceEquals(model.LyricLook, _look)) { _look = model.LyricLook; Arrange(model.Lyrics); }
         if (_rows.Length == 0) return;
         var playing = model.Player.Engine.State == PlaybackState.Playing;
         var speed = playing ? model.Settings.Engine.PlaybackSpeed : 0;
-        _motion.Step(dt, model.Player.Position.TotalMilliseconds + model.LyricOffsetMs, speed, ActualHeight, FontSize, DateTime.UtcNow < _browsingUntil);
+        _motion.Step(dt, model.Player.Position.TotalMilliseconds + model.LyricOffsetMs, speed, ActualHeight, Em, DateTime.UtcNow < _browsingUntil);
 
         for (var i = 0; i < _rows.Length; i++)
         {
@@ -117,8 +124,8 @@ public sealed class LyricsView : FrameworkElement
             var active = _motion.Active(i);
             (row.Place.X, row.Place.Y) = (Side, y);
             row.Size.ScaleX = row.Size.ScaleY = _motion.Scale(i);
-            (row.Size.CenterX, row.Size.CenterY) = (row.Line.Right ? _width - 2 * Side : 0, row.Height / 2);
-            var haze = Plain ? 0 : Math.Round(_motion.Blur(i) * FontSize * 2, 1) * 1.6;
+            (row.Size.CenterX, row.Size.CenterY) = ((_width - 2 * Side) * Align(row.Line), row.Height / 2);
+            var haze = Plain || !_look.Blur ? 0 : Math.Round(_motion.Blur(i) * Em * 2, 1) * 1.6;
             if (haze < 0.3) { if (row.Body.Effect != null) row.Body.Effect = null; }
             else
             {
@@ -153,9 +160,9 @@ public sealed class LyricsView : FrameworkElement
         _rows = document.Lines.Select(Build).ToArray();
         foreach (var row in _rows)
         {
-            if (!Plain) row.Body.Children.Add(row.Glow);
+            if (!Plain && _look.Glow) row.Body.Children.Add(row.Glow);
             row.Body.Children.Add(row.Text);
-            row.Glow.Effect = new BlurEffect { Radius = FontSize * 0.5, RenderingBias = RenderingBias.Performance };
+            row.Glow.Effect = new BlurEffect { Radius = Em * 0.5, RenderingBias = RenderingBias.Performance };
             row.Body.Transform = new TransformGroup { Children = { row.Size, row.Place } };
             _visuals.Add(row.Body);
         }
@@ -164,37 +171,42 @@ public sealed class LyricsView : FrameworkElement
     }
 
     private FormattedText Format(string text, double size, FontWeight weight) => new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-        new Typeface(FontFamily, FontStyles.Normal, weight, FontStretches.Normal), size, new SolidColorBrush(_color), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        new Typeface(Family, FontStyles.Normal, weight, FontStretches.Normal), size, new SolidColorBrush(_color), VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     private static bool RightToLeft(string text) => text.Any(c => c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFEFC');
 
     private Row Build(LyricLine line)
     {
         var room = Math.Max(40, _width - 2 * Side);
-        var row = new Row { Line = line, Main = Words(line, FontSize, room) };
+        var row = new Row { Line = line, Main = Words(line, Em, room) };
+        var align = Align(line);
         var height = row.Main.Height;
         if (RightToLeft(line.Text) || !_document!.Synced)
         {
             // Letters that join, and texts without times, are left to WPF.
-            var text = Format(line.Text, FontSize, FontWeights.Bold);
-            (text.MaxTextWidth, text.LineHeight) = (room, FontSize * 1.28);
-            if (line.Right) text.TextAlignment = TextAlignment.Right;
+            var text = Format(line.Text, Em, FontWeights.Bold);
+            (text.MaxTextWidth, text.LineHeight, text.TextAlignment) = (room, Em * 1.28, Text(align));
             row.Whole = Frozen(text.BuildGeometry(default));
-            height = row.WholeHeight = Math.Max(text.Height, FontSize * 0.6);
+            height = row.WholeHeight = Math.Max(text.Height, Em * 0.6);
         }
-        if (line.Translation is { Length: > 0 } translation)
+        if (_look.Roman && line.Roman is { Length: > 0 } roman)
         {
-            row.Translation = Format(translation, FontSize * 0.62, FontWeights.SemiBold);
-            row.Translation.MaxTextWidth = room;
-            if (line.Right) row.Translation.TextAlignment = TextAlignment.Right;
-            height += row.Translation.Height + FontSize * 0.12;
+            row.Roman = Format(roman, Em * 0.55, FontWeights.SemiBold);
+            (row.Roman.MaxTextWidth, row.Roman.TextAlignment) = (room, Text(align));
+            height += row.Roman.Height + Em * 0.08;
+        }
+        if (_look.Translation && line.Translation is { Length: > 0 } translation)
+        {
+            row.Translation = Format(translation, Em * 0.62, FontWeights.SemiBold);
+            (row.Translation.MaxTextWidth, row.Translation.TextAlignment) = (room, Text(align));
+            height += row.Translation.Height + Em * 0.12;
         }
         if (line.Background is { } backing && !RightToLeft(backing.Text))
         {
-            row.Backing = Words(backing with { Right = line.Right }, FontSize * 0.62, room);
-            height += row.Backing.Height + FontSize * 0.12;
+            row.Backing = Words(backing with { Right = line.Right }, Em * 0.62, room);
+            height += row.Backing.Height + Em * 0.12;
         }
-        row.Height = height + FontSize * (_document!.Synced ? 0.72 : 0.3);
+        row.Height = height + Em * (_document!.Synced ? 0.72 : 0.3) * Math.Clamp(_look.Spacing, 0.3, 4);
         return row;
     }
 
@@ -223,7 +235,7 @@ public sealed class LyricsView : FrameworkElement
             }
             words[i] = new Word(Frozen(format.BuildGeometry(default)), shapes, xs, widths);
         }
-        var placed = LyricFlow.Place(full, bare, room, line.Right);
+        var placed = LyricFlow.Place(full, bare, room, Align(line));
         var rowHeight = size * 1.28;
         return new Run(tokens, words, placed, size, rowHeight, placed.Length == 0 ? size * 0.6 : (placed[^1].Row + 1) * rowHeight, line.HasWords);
     }
@@ -245,15 +257,23 @@ public sealed class LyricsView : FrameworkElement
             Draw(dc, glow, row.Main, 0, active, unsung, sung);
             y = row.Main.Height;
         }
+        if (row.Roman is { } roman)
+        {
+            y += Em * 0.08;
+            dc.PushOpacity(active > 0 ? unsung + (sung - unsung) * 0.6 : sung * 0.85);
+            dc.DrawText(roman, new Point(0, y));
+            dc.Pop();
+            y += roman.Height;
+        }
         if (row.Translation is { } translation)
         {
-            y += FontSize * 0.12;
+            y += Em * 0.12;
             dc.PushOpacity(active > 0 ? unsung + (sung - unsung) * 0.45 : sung * 0.8);
             dc.DrawText(translation, new Point(0, y));
             dc.Pop();
             y += translation.Height;
         }
-        if (row.Backing is { } backing) Draw(dc, glow, backing, y + FontSize * 0.12, active, unsung * 0.8, sung * 0.8);
+        if (row.Backing is { } backing) Draw(dc, glow, backing, y + Em * 0.12, active, unsung * 0.8, sung * 0.8);
     }
 
     private void Draw(DrawingContext dc, DrawingContext glow, Run run, double top, double active, double unsung, double sung)
@@ -318,10 +338,10 @@ public sealed class LyricsView : FrameworkElement
         using var dc = _dots.RenderOpen();
         var (y, scale, progress) = _motion.Dots;
         if (scale <= 0) return;
-        double r = FontSize * 0.17, gap = FontSize * 0.52;
-        dc.PushTransform(new ScaleTransform(scale, scale, Side + gap + r, y));
+        double r = Em * 0.17, gap = Em * 0.52, left = _look.Centered ? _width / 2 - gap - r : Side;
+        dc.PushTransform(new ScaleTransform(scale, scale, left + gap + r, y));
         for (var i = 0; i < 3; i++)
-            dc.DrawEllipse(Paint(0.25 + 0.75 * Math.Clamp(progress * 3 - i, 0, 1)), null, new Point(Side + r + i * gap, y), r, r);
+            dc.DrawEllipse(Paint(0.25 + 0.75 * Math.Clamp(progress * 3 - i, 0, 1)), null, new Point(left + r + i * gap, y), r, r);
         dc.Pop();
     }
 
@@ -330,7 +350,7 @@ public sealed class LyricsView : FrameworkElement
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // so clicks land between lines too
         if (_rows.Length > 0 || Model?.HasTrack != true) return;
         _color = (ActiveBrush as SolidColorBrush)?.Color ?? Colors.White;
-        var none = Format(Tr("没有找到歌词", "No lyrics found"), FontSize * 0.8, FontWeights.SemiBold);
+        var none = Format(Tr("没有找到歌词", "No lyrics found"), Em * 0.8, FontWeights.SemiBold);
         dc.PushOpacity(0.5);
         dc.DrawText(none, new Point(Side, ActualHeight * 0.3));
         dc.Pop();
@@ -341,6 +361,13 @@ public sealed class LyricsView : FrameworkElement
         if (_rows.Length == 0) return;
         _motion.Browse(-e.Delta * 0.6);
         _browsingUntil = DateTime.UtcNow.AddSeconds(4);
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        if (Plain || Model is not { } model) return;
+        Views.LyricMenu.Build(Window.GetWindow(this), model).IsOpen = true;
         e.Handled = true;
     }
 

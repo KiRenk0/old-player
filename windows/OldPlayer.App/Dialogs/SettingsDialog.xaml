@@ -139,7 +139,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <StackPanel Visibility="Collapsed">
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto"><StackPanel>
                 <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>
                 <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。', 'When on, title and artist of the song being played are sent to lrclib.net.'}"/>
@@ -149,7 +149,22 @@
                     <TextBlock Text="{c:Tr '桌面歌词字号', 'Desktop lyrics size'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <ComboBox x:Name="DesktopSize" Width="90" DisplayMemberPath="Label" SelectionChanged="OnLyrics"/>
                 </StackPanel>
-            </StackPanel>
+                <CheckBox x:Name="Taskbar" Content="{c:Tr '在任务栏上显示歌词', 'Show lyrics on the taskbar'}" Margin="0,14,0,0" Checked="OnTaskbar" Unchecked="OnTaskbar"/>
+                <ComboBox x:Name="TaskbarSide" Width="200" HorizontalAlignment="Left" Margin="18,6,0,0" DisplayMemberPath="Label" SelectionChanged="OnTaskbar"/>
+                <TextBlock Text="{c:Tr '外观', 'Appearance'}" Style="{StaticResource Head}" Margin="0,20,0,10"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="80"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                    <TextBlock Text="{c:Tr '字号', 'Size'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricSize" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
+                    <TextBlock Grid.Row="1" Text="{c:Tr '字体', 'Font'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricFont" Grid.Row="1" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
+                    <TextBlock Grid.Row="2" Text="{c:Tr '行距', 'Spacing'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricSpacing" Grid.Row="2" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
+                    <TextBlock Grid.Row="3" Text="{c:Tr '对齐', 'Alignment'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricAlign" Grid.Row="3" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
+                </Grid>
+                <CheckBox x:Name="LyricTranslation" Content="{c:Tr '显示翻译', 'Show translations'}" Margin="0,12,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
+                <CheckBox x:Name="LyricRoman" Content="{c:Tr '显示音译（歌词文件里有才显示）', 'Show transliterations, where the lyrics have them'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
+                <CheckBox x:Name="LyricBlur" Content="{c:Tr '其他行模糊', 'Blur the other lines'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
+                <CheckBox x:Name="LyricGlow" Content="{c:Tr '长音发光', 'Glow on held notes'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
+            </StackPanel></ScrollViewer>
 
             <DockPanel Visibility="Collapsed">
                 <TextBlock DockPanel.Dock="Top" Text="{c:Tr '音乐文件夹', 'Music folders'}" Style="{StaticResource Head}"/>

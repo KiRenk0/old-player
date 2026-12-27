@@ -905,7 +905,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes,
         PitchSemitones: Settings.Engine.PitchSemitones, FadeMs: Settings.Engine.FadeMs, SmartCrossfade: Settings.Engine.SmartCrossfade, SkipSilence: Settings.Engine.SkipSilence,
         VolumeLimit: Settings.Engine.VolumeLimit, RememberPlaces: Settings.RememberPlaces.ToString(), FollowCursor: Settings.FollowCursor,
-        Effects: EffectBook.Write(Effects), SoundPresets: Settings.SoundPresets);
+        Effects: EffectBook.Write(Effects), SoundPresets: Settings.SoundPresets,
+        LyricScale: LyricLook.Scale, LyricCentered: LyricLook.Centered, LyricSpacing: LyricLook.Spacing, LyricBlur: LyricLook.Blur, LyricGlow: LyricLook.Glow,
+        LyricTranslation: LyricLook.Translation, LyricRoman: LyricLook.Roman);
 
     public void ExportBackup(string path)
     {
@@ -951,6 +953,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (s.Effects != null) SetEffects(EffectBook.Read(s.Effects));
             if (s.SoundPresets != null) Settings.SoundPresets = SoundPreset.Write(SoundPreset.Read(s.SoundPresets));
             SetPlaying(Enum.TryParse<PlaceMemory>(s.RememberPlaces, out var places) ? places : Settings.RememberPlaces, s.FollowCursor ?? Settings.FollowCursor);
+            SetLyricLook(LyricLook with
+            {
+                Scale = Math.Clamp(s.LyricScale ?? LyricLook.Scale, 0.5, 2.5), Centered = s.LyricCentered ?? LyricLook.Centered, Spacing = Math.Clamp(s.LyricSpacing ?? LyricLook.Spacing, 0.3, 4),
+                Blur = s.LyricBlur ?? LyricLook.Blur, Glow = s.LyricGlow ?? LyricLook.Glow, Translation = s.LyricTranslation ?? LyricLook.Translation, Roman = s.LyricRoman ?? LyricLook.Roman,
+            });
             if (s.OnlineLyrics != null) Settings.OnlineLyrics = s.OnlineLyrics.Value;
             if (s.OnlineCovers != null) Settings.OnlineCovers = s.OnlineCovers.Value;
             if (s.LyricOffsetMs != null) Settings.LyricOffsetMs = s.LyricOffsetMs.Value;

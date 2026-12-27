@@ -127,7 +127,7 @@ public sealed class DesktopLyrics : Window
             if (doc.Synced && doc.Lines.Count > 0)
             {
                 first = index >= 0 ? doc.Lines[index].Text : _model.Current?.DisplayTitle ?? "";
-                second = index >= 0 && doc.Lines[index].Translation is { Length: > 0 } t ? t : index + 1 < doc.Lines.Count ? doc.Lines[index + 1].Text : "";
+                second = index >= 0 && _model.LyricLook.Under(doc.Lines[index]) is { Length: > 0 } t ? t : index + 1 < doc.Lines.Count ? doc.Lines[index + 1].Text : "";
             }
             else first = _model.Current is { } track ? $"{track.DisplayTitle} - {track.DisplayArtist}" : "Old Player";
 
@@ -137,7 +137,7 @@ public sealed class DesktopLyrics : Window
                 return text.Width > ActualWidth - 24 ? Make(s, wanted * (ActualWidth - 24) / text.Width) : text; // shrink rather than wrap
             }
             FormattedText Make(string s, double em) => new(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI, Microsoft YaHei UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), em, Fill, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                new Typeface(new FontFamily((_model.LyricLook.Font.Length > 0 ? _model.LyricLook.Font + ", " : "") + "Segoe UI, Microsoft YaHei UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), em, Fill, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
             _text = Text(first, size);
             _at = new Point((ActualWidth - _text.Width) / 2, size * 0.2);

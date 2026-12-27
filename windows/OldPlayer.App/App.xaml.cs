@@ -73,6 +73,7 @@ public partial class App
         _hotkeys = new GlobalHotkeyManager(OnGlobalHotkey);
         ApplyGlobalHotkeys();
         DesktopLyrics.Update(Model);
+        TaskbarLyrics.Update(Model);
         Listen();
         Updater.CleanUp();
         if (TakesFocus && Model.Settings.AutoCheckUpdates) _ = CheckUpdatesOnStartupAsync(Model);
@@ -130,6 +131,7 @@ public partial class App
                 });
                 break;
             case "desktop": model.Settings.DesktopLyrics = parts[1] == "on"; DesktopLyrics.Update(model); break;
+            case "taskbar": model.SetTaskbarLyrics(parts[1] != "off", parts[1] == "right"); break;
             case "search": model.Search = parts[1]; break;
             case "loop": if (parts[1] == "start") model.MarkLoopStart(); else if (parts[1] == "end") model.MarkLoopEnd(); else model.ClearLoop(); break;
             case "bookmark": model.AddBookmark(parts[1]); break;
@@ -146,7 +148,7 @@ public partial class App
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
                     "streaming" => new Dialogs.StreamingDialog(model.Settings.Folders),
-                    "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "smart" => new Dialogs.SmartPlaylistDialog(model),
+                    "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "lyrics" => new Dialogs.LyricEditorDialog(model, model.Current!), "card" => new Dialogs.LyricCardDialog(model, model.Current!), "smart" => new Dialogs.SmartPlaylistDialog(model),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };
                 dialog.Owner = Shell;

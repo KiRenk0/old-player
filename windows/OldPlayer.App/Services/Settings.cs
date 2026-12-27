@@ -3,6 +3,7 @@ using System.Text.Json;
 using OldPlayer.Core;
 using OldPlayer.Core.Audio;
 using OldPlayer.Core.Library;
+using OldPlayer.Core.Lyrics;
 using OldPlayer.Core.Sources;
 
 namespace OldPlayer.App.Services;
@@ -71,6 +72,10 @@ public sealed class Settings
     public string LastFmProtectedSessionKey { get; set; } = "";
     public int LyricOffsetMs { get; set; }
     public float SingVocalLevel { get; set; } = 0.15f;
+    public LyricLook LyricLook { get; set; } = new();
+    public bool TaskbarLyrics { get; set; }
+    /// <summary>Beside the clock rather than at the left end.</summary>
+    public bool TaskbarLyricsRight { get; set; }
     public bool DesktopLyrics { get; set; }
     public bool DesktopLyricsLocked { get; set; }
     public double DesktopLyricsSize { get; set; } = 34;

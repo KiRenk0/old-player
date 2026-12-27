@@ -257,7 +257,7 @@ public class SkinWindow : Window
         var pitch = Model.Settings.Engine.PitchSemitones;
         var pitchLabel = pitch == 0 ? Tr("音高", "Pitch") : Tr($"音高（{pitch:+0.#;-0.#}）", $"Pitch ({pitch:+0.#;-0.#})");
         var loopLabel = Model.LoopText.Length == 0 ? Tr("片段循环 (A-B)", "Repeat a passage (A-B)") : Tr($"片段循环（{Model.LoopText}）", $"Repeat a passage ({Model.LoopText})");
-        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (speedLabel, SpeedMenu()), (pitchLabel, PitchMenu()), (loopLabel, LoopMenu()), (Tr("书签", "Bookmarks"), BookmarkMenu()), (sleepLabel, SleepMenu()) })
+        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (speedLabel, SpeedMenu()), (pitchLabel, PitchMenu()), (loopLabel, LoopMenu()), (Tr("书签", "Bookmarks"), BookmarkMenu()), (sleepLabel, SleepMenu()), (Tr("歌词", "Lyrics"), LyricMenu.Build(this, Model)) })
         {
             var sub = new MenuItem { Header = name };
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }

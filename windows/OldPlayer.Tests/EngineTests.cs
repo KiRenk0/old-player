@@ -539,7 +539,7 @@ public class LibraryTests : IDisposable
             check.Open();
             using var cmd = check.CreateCommand();
             cmd.CommandText = "PRAGMA user_version";
-            Assert.Equal(4, Convert.ToInt32(cmd.ExecuteScalar()));
+            Assert.Equal(5, Convert.ToInt32(cmd.ExecuteScalar()));
         }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }
