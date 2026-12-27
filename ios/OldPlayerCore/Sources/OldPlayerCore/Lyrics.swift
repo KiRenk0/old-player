@@ -50,11 +50,15 @@ public struct LyricLine: Equatable, Sendable {
     public let translation: String?
     /// Sung by the second voice of a duet, which stands on the right.
     public let right: Bool
-    private let backing: [LyricLine] // none or one; a struct cannot hold itself
+    // None or one each; a struct cannot hold itself.
+    private let backing: [LyricLine]
+    private let read: [LyricLine]
+    /// How the line is read, in Latin letters; `Readings` makes it.
+    public var reading: LyricLine? { read.first }
     /// What the backing singers sing meanwhile.
     public var background: LyricLine? { backing.first }
 
-    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil) {
+    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil, reading: LyricLine? = nil) {
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
@@ -62,6 +66,7 @@ public struct LyricLine: Equatable, Sendable {
         self.translation = translation
         self.right = right
         self.backing = background.map { [$0] } ?? []
+        self.read = reading.map { [$0] } ?? []
     }
 
     public var hasWords: Bool { words.count > 1 }
@@ -298,6 +303,7 @@ public enum LyricParser {
         var translation: String?
         var right = false
         var background: Draft?
+        var reading: String?
 
         init(start: Int, end: Int? = nil, text: String = "", words: [LyricWord] = [], translation: String? = nil) {
             self.start = start
@@ -499,7 +505,8 @@ public enum LyricParser {
             words: words,
             translation: d.translation,
             right: d.right,
-            background: d.background.map { line($0, end: $0.end ?? max($0.start, end), shift: shift) }
+            background: d.background.map { line($0, end: $0.end ?? max($0.start, end), shift: shift) },
+            reading: d.reading.flatMap { $0.isEmpty ? nil : LyricLine(startMs: max(0, d.start + shift), endMs: max(0, end + shift), text: $0, words: [], translation: nil, right: d.right) }
         )
     }
 
@@ -629,7 +636,9 @@ public enum LyricParser {
                 let role = span.attributes["role"]
                 if role == "x-translation" {
                     d.translation = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                } else if role != "x-roman", role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {
+                } else if role == "x-roman" || role == "x-romanization" {
+                    d.reading = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else if role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {
                     d.words.append(LyricWord(startMs: b, endMs: e, text: span.text))
                 }
             }

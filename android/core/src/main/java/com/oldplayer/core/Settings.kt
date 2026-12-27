@@ -73,6 +73,10 @@ class Settings(context: Context) {
     var lastFmSessionKey by text("")
     var lyricOffsetMs by number(0)
     var singVocalLevel by decimal(0.15f)
+    var showReading by flag(true)
+    var showTranslation by flag(true)
+    /** Pinyin under Chinese lyrics: "on", "off", or empty for only when the player speaks English. */
+    var chineseReading by text("")
     var floatingLyrics by flag(false)
     /** Touches go through to what is behind. */
     var floatingLocked by flag(false)

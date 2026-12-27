@@ -19,6 +19,8 @@ class LyricPainter(
     private val document: LyricDocument, private val width: Float, private val em: Float, private val color: Int, private val side: Float,
     /** Without blur, glow and soft ends, for recordings, which are drawn without the graphics chip. */
     private val plain: Boolean = false,
+    /** The lines under each line. */
+    private val reading: Boolean = true, private val translation: Boolean = true,
 ) {
     private class Word(val text: String, val letters: List<String>, val letterX: FloatArray, val letterWidth: FloatArray)
 
@@ -27,7 +29,7 @@ class LyricPainter(
         val height get() = if (placed.isEmpty()) size * 0.6f else (placed.last().row + 1) * rowHeight
     }
 
-    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
+    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val reading: Run?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
 
     val motion = LyricMotion()
     private val room = max(40f, width - 2 * side)
@@ -54,16 +56,17 @@ class LyricPainter(
             .setAlignment(if (line.right) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         // Letters that join, and texts without times, are left to the system.
         val whole = if (!document.synced || joined(line.text)) layout(line.text, wholePaint) else null
-        val row = Row(line, words(line, em, line.right), whole, line.translation?.takeIf { it.isNotEmpty() }?.let { layout(it, smallPaint) },
+        val row = Row(line, words(line, em, line.right), whole, line.reading?.takeIf { reading && whole == null }?.let { words(it, em * READING, line.right, line.hasWords) },
+            line.translation?.takeIf { translation && it.isNotEmpty() }?.let { layout(it, smallPaint) },
             line.background?.takeIf { !joined(it.text) }?.let { words(it, em * SMALL, line.right) })
-        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
+        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.reading?.let { it.height + em * GAP / 2 } ?: 0f) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
             (row.backing?.let { it.height + em * GAP } ?: 0f) + em * if (document.synced) 0.72f else 0.3f
         return row
     }
 
     private fun joined(text: String) = text.any { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFEFC' || it in '\u0900'..'\u0DFF' }
 
-    private fun words(line: LyricLine, size: Float, right: Boolean): Run {
+    private fun words(line: LyricLine, size: Float, right: Boolean, timed: Boolean = line.hasWords): Run {
         val tokens = line.karaokeWords()
         paint.textSize = size
         val full = DoubleArray(tokens.size)
@@ -78,7 +81,7 @@ class LyricPainter(
             val x = FloatArray(letters.size) { k -> paint.measureText(text, 0, before).also { before += letters[k].length } }
             Word(token.text, letters, x, FloatArray(letters.size) { paint.measureText(letters[it]) })
         }
-        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), right), size, size * 1.28f, line.hasWords)
+        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), right), size, size * 1.28f, timed)
     }
 
     private fun letters(text: String): List<String> {
@@ -141,6 +144,11 @@ class LyricPainter(
         } else {
             draw(c, row.main, 0f, active, unsung, sung, byWord)
             y = row.main.height
+        }
+        row.reading?.let {
+            y += em * GAP / 2
+            draw(c, it, y, active, unsung * 0.9f, sung * 0.86f, byWord) // lights up with the words it stands for
+            y += it.height
         }
         row.translation?.let {
             y += em * GAP
@@ -227,6 +235,7 @@ class LyricPainter(
     private companion object {
         const val UNSUNG = 0.36f
         const val SMALL = 0.62f
+        const val READING = 0.56f
         const val GAP = 0.12f
     }
 }

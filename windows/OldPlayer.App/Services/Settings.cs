@@ -45,6 +45,10 @@ public sealed class Settings
     public string LastFmProtectedSessionKey { get; set; } = "";
     public int LyricOffsetMs { get; set; }
     public float SingVocalLevel { get; set; } = 0.15f;
+    public bool ShowReading { get; set; } = true;
+    public bool ShowTranslation { get; set; } = true;
+    /// <summary>Pinyin under Chinese lyrics. Unless chosen, only for people who use the player in English.</summary>
+    public bool? ChineseReading { get; set; }
     public bool DesktopLyrics { get; set; }
     public bool DesktopLyricsLocked { get; set; }
     public double DesktopLyricsSize { get; set; } = 34;

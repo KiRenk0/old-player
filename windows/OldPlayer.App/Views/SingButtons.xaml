@@ -2,6 +2,9 @@
              xmlns:c="clr-namespace:OldPlayer.App.Controls">
     <StackPanel>
         <c:VocalControl/>
+        <Button x:Name="LinesButton" Style="{StaticResource RoundButton}" Margin="0,12,0,0" Width="44" Click="OnLines" Visibility="{Binding LyricsHaveMore, Converter={StaticResource ShowIf}}" ToolTip="{c:Tr '读音和翻译', 'Pronunciation and translation'}">
+            <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="#F2FFFFFF"><Run Text="文"/><Run Text="A" FontSize="12"/></TextBlock>
+        </Button>
         <Button Style="{StaticResource RoundButton}" Margin="0,12,0,0" Width="44" Click="OnSelfieSing" ToolTip="{c:Tr 'Selfie Sing：对着镜头唱，录成短片', 'Selfie Sing: sing to the camera and record a clip'}">
             <Path Fill="#F2FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M8,4 L9.6,2 H14.4 L16,4 H20 A2,2 0 0 1 22,6 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V6 A2,2 0 0 1 4,4 Z M12,6.6 A4.7,4.7 0 1 0 12,16 A4.7,4.7 0 1 0 12,6.6 Z M12,8.4 A2.9,2.9 0 1 1 12,14.2 A2.9,2.9 0 1 1 12,8.4 Z"/>
         </Button>

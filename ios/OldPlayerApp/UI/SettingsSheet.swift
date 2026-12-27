@@ -352,6 +352,9 @@ struct SettingsSheet: View {
 
                 // Lyrics (Opt-in Online)
                 Section(Tr("歌词与唱歌", "Lyrics & Sing")) {
+                    Toggle(Tr("歌词下显示读音（罗马音、拼音等，本机生成）", "Pronunciation under the lyrics, made on this device"), isOn: Binding(get: { store.settings.showReading }, set: { store.settings.showReading = $0 }))
+                    Toggle(Tr("歌词下显示翻译", "Translation under the lyrics"), isOn: Binding(get: { store.settings.showTranslation }, set: { store.settings.showTranslation = $0 }))
+                    Toggle(Tr("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), isOn: Binding(get: { store.settings.chineseReading }, set: { store.setChineseReading($0) }))
                     Toggle(Tr("唱歌：实时分离人声", "Sing: separate the vocals while playing"), isOn: Binding(
                         get: { store.singEnabled },
                         set: { store.setSing(enabled: $0) }

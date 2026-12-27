@@ -146,6 +146,24 @@ class Ui private constructor(val context: Context) {
     var scanning by mutableStateOf<String?>(null); private set
     var lyrics by mutableStateOf(NO_LYRICS); private set
     var lyricOffsetMs by mutableIntStateOf(0); private set
+    // The two lines under each line of the lyrics.
+    var showReading by mutableStateOf(settings.showReading); private set
+    var showTranslation by mutableStateOf(settings.showTranslation); private set
+    var chineseReading by mutableStateOf(settings.chineseReading.let { if (it.isEmpty()) Lang.english else it == "on" }); private set
+    val lyricsHaveMore get() = lyrics.lines.any { it.reading != null || !it.translation.isNullOrEmpty() || it.text.any { c -> c in '\u4E00'..'\u9FFF' } }
+    fun setLines(reading: Boolean = showReading, translation: Boolean = showTranslation, chinese: Boolean = chineseReading) {
+        showReading = reading; settings.showReading = reading
+        showTranslation = translation; settings.showTranslation = translation
+        if (chinese != chineseReading) { chineseReading = chinese; settings.chineseReading = if (chinese) "on" else "off"; lyricsAgain() }
+        floating.update()
+    }
+    fun linesMenu() {
+        menu = Menu(t("歌词", "Lyrics"), listOf(
+            Action(t("显示读音", "Show pronunciation"), on = showReading) { setLines(reading = !showReading) },
+            Action(t("显示翻译", "Show translation"), on = showTranslation) { setLines(translation = !showTranslation) },
+            Action(t("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), on = chineseReading) { setLines(chinese = !chineseReading) },
+        ))
+    }
     var singEnabled by mutableStateOf(false); private set
     /** Singing is on, but the first seconds are not separated yet. */
     var singPreparing by mutableStateOf(false); private set
@@ -454,7 +472,7 @@ class Ui private constructor(val context: Context) {
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
         if (track == null) return
-        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { com.oldplayer.core.lyrics.Readings.add(LyricParser.parse(it), chineseReading) } } ?: NO_LYRICS
     }
     fun lyricsAgain() = scope.launch { loadLyrics(track) }
     fun setLyricOffset(ms: Int) {

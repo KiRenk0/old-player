@@ -228,6 +228,7 @@ public partial class SettingsDialog
     private void LoadRest()
     {
         ResetUpdate();
+        (Reading.IsChecked, Translation.IsChecked, Pinyin.IsChecked) = (_model.ShowReading, _model.ShowTranslation, _model.ChineseReading);
         Online.IsChecked = Settings.OnlineLyrics;
         Desktop.IsChecked = Settings.DesktopLyrics;
         DesktopLocked.IsChecked = Settings.DesktopLyricsLocked;
@@ -249,6 +250,12 @@ public partial class SettingsDialog
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
         LoadHotkeys();
         LoadLastFm();
+    }
+
+    private void OnLines(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        (_model.ShowReading, _model.ShowTranslation, _model.ChineseReading) = (Reading.IsChecked == true, Translation.IsChecked == true, Pinyin.IsChecked == true);
     }
 
     private void OnLyrics(object sender, RoutedEventArgs e)

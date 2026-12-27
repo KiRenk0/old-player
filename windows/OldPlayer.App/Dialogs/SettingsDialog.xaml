@@ -91,6 +91,9 @@
 
             <StackPanel Visibility="Collapsed">
                 <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>
+                <CheckBox x:Name="Reading" Content="{c:Tr '歌词下显示读音（罗马音、拼音等，在本机实时生成）', 'Show how lyrics are pronounced (romaji and others, made on this computer)'}" Checked="OnLines" Unchecked="OnLines"/>
+                <CheckBox x:Name="Translation" Content="{c:Tr '歌词下显示翻译', 'Show translations under the lyrics'}" Margin="0,8,0,0" Checked="OnLines" Unchecked="OnLines"/>
+                <CheckBox x:Name="Pinyin" Content="{c:Tr '中文歌词也标拼音', 'Pinyin for Chinese lyrics too'}" Margin="0,8,0,16" Checked="OnLines" Unchecked="OnLines"/>
                 <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。', 'When on, title and artist of the song being played are sent to lrclib.net.'}"/>
                 <CheckBox x:Name="Desktop" Content="{c:Tr '显示桌面歌词', 'Show desktop lyrics'}" Checked="OnLyrics" Unchecked="OnLyrics"/>

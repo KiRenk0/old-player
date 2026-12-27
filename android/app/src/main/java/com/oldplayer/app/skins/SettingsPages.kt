@@ -51,6 +51,9 @@ fun SettingsPage() {
             GoRow(t("睡眠定时器", "Sleep timer"), ui.sleepText, onClick = ui::sleepMenu)
         }
         Block(t("歌词", "Lyrics"), t("开启在线查找后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。", "With online lookup on, title and artist of the song being played are sent to lrclib.net.")) {
+            SwitchRow(t("歌词下显示读音（罗马音、拼音等，本机生成）", "Pronunciation under the lyrics, made on this device"), ui.showReading) { ui.setLines(reading = it) }
+            SwitchRow(t("歌词下显示翻译", "Translation under the lyrics"), ui.showTranslation) { ui.setLines(translation = it) }
+            SwitchRow(t("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), ui.chineseReading) { ui.setLines(chinese = it) }
             SwitchRow(t("本地没有歌词时在线查找", "Look online when there are none here"), s.onlineLyrics) { v -> changed { s.onlineLyrics = v; if (v) ui.lyricsAgain() } }
             SwitchRow(t("专辑没有封面时在线查找封面", "Look up missing album covers online"), s.onlineCovers) { v -> changed { s.onlineCovers = v; if (v) ui.covers.forget() } }
             val hasTrack = ui.track != null

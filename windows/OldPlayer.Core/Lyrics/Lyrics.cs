@@ -12,7 +12,8 @@ public sealed record CountdownState(bool Active, int NextLineIndex, int Remainin
 
 /// <param name="Right">Sung by the second voice of a duet, which stands on the right.</param>
 /// <param name="Background">What the backing singers sing meanwhile.</param>
-public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null)
+/// <param name="Reading">How the line is read, in Latin letters; <see cref="Readings"/> makes it.</param>
+public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null, LyricLine? Reading = null)
 {
     public bool HasWords => Words.Count > 1;
 
@@ -262,7 +263,7 @@ public static partial class LyricParser
         public int? End;
         public string Text = "";
         public List<LyricWord> Words = [];
-        public string? Translation;
+        public string? Translation, Reading;
         public bool Right;
         public Draft? Background;
     }
@@ -397,7 +398,8 @@ public static partial class LyricParser
             ? d.Words.Select(w => new LyricWord(Math.Max(0, w.StartMs + shift), Math.Max(0, (w.EndMs < 0 ? end : w.EndMs) + shift), w.Text)).ToList()
             : [];
         return new LyricLine(Math.Max(0, d.Start + shift), Math.Max(0, end + shift), d.Text, words, d.Translation, d.Right,
-            d.Background is { } b ? Line(b, b.End ?? Math.Max(b.Start, end), shift) : null);
+            d.Background is { } b ? Line(b, b.End ?? Math.Max(b.Start, end), shift) : null,
+            d.Reading is { Length: > 0 } r ? new LyricLine(Math.Max(0, d.Start + shift), Math.Max(0, end + shift), r, [], null, d.Right) : null);
     }
 
     private static int Time(Match m)
@@ -485,7 +487,8 @@ public static partial class LyricParser
             if (node is not XElement span) continue;
             var role = Attribute(span, "role");
             if (role == "x-translation") { d.Translation = span.Value.Trim(); continue; }
-            if (role is "x-roman" or "x-bg") continue;
+            if (role is "x-roman" or "x-romanization") { d.Reading = span.Value.Trim(); continue; }
+            if (role == "x-bg") continue;
             if (Clock(Attribute(span, "begin")) is { } b && Clock(Attribute(span, "end")) is { } e)
                 d.Words.Add(new LyricWord(b, e, span.Value));
         }

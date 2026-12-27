@@ -54,6 +54,7 @@ class Music private constructor(val context: Context) {
     suspend fun ensureRestored() = restored.await()
 
     init {
+        com.oldplayer.core.lyrics.Readings.open = { context.assets.open("readings/readings.dat") }
         ErrorLog.init(File(context.filesDir, "error.log"))
         Lang.choose(settings.language)
         messages = merge(_messages, player.messages)

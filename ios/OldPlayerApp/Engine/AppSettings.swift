@@ -115,6 +115,16 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
+    @Published var showReading: Bool {
+        didSet { defaults.set(showReading, forKey: "op.showReading") }
+    }
+    @Published var showTranslation: Bool {
+        didSet { defaults.set(showTranslation, forKey: "op.showTranslation") }
+    }
+    /// Pinyin under Chinese lyrics. Unless chosen, only for people who use the player in English.
+    @Published var chineseReading: Bool {
+        didSet { defaults.set(chineseReading, forKey: "op.chineseReading") }
+    }
     @Published var singVocalLevel: Float {
         didSet { defaults.set(singVocalLevel, forKey: Keys.singVocalLevel) }
     }
@@ -233,6 +243,9 @@ final class AppSettings: ObservableObject {
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
+        self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? true
+        self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? true
+        self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english
         let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15
         self.singVocalLevel = min(1.0, max(0.0, savedVocal))
     }

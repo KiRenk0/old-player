@@ -95,6 +95,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _currentViz = AllViz.FirstOrDefault(p => p.Id == settings.Viz) ?? AllViz[0];
         _vizLowRes = settings.VizLowRes;
         _vocalLevel = Math.Clamp(settings.SingVocalLevel, 0f, 1f);
+        (_showReading, _showTranslation, _chineseReading) = (settings.ShowReading, settings.ShowTranslation, settings.ChineseReading ?? Lang.English);
         Player.Engine.SetSing(false, _vocalLevel);
         Player.Engine.SingStateChanged += s => _ui.BeginInvoke(() => OnSingState(s));
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
@@ -122,6 +123,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _dragging;
 
     public bool HasTrack => Current != null;
+    // The two lines under each line of the lyrics. LyricsView and the desktop lyrics look here.
+    [ObservableProperty] private bool _showReading, _showTranslation, _chineseReading;
+    public bool LyricsHaveMore => Lyrics.Lines.Any(l => l.Reading != null || l.Translation is { Length: > 0 } || l.Text.Any(c => c is >= '\u4E00' and <= '\u9FFF'));
+    partial void OnLyricsChanged(LyricDocument value) => OnPropertyChanged(nameof(LyricsHaveMore));
+    partial void OnShowReadingChanged(bool value) { Settings.ShowReading = value; Settings.Save(); }
+    partial void OnShowTranslationChanged(bool value) { Settings.ShowTranslation = value; Settings.Save(); }
+    partial void OnChineseReadingChanged(bool value)
+    {
+        if (value == (Settings.ChineseReading ?? Lang.English)) return;
+        Settings.ChineseReading = value;
+        Settings.Save();
+        ReloadLyrics();
+    }
+
     public string LyricOffsetText => Tr($"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒", $"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} s");
     partial void OnLyricOffsetMsChanged(int value) => OnPropertyChanged(nameof(LyricOffsetText));
 
@@ -288,6 +303,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var lyrics = await Player.LyricsAsync(t, cancel);
             if (lyrics.Lines.Count == 0 && await Plugins.LyricsAsync(t, cancel) is { } text) lyrics = LyricParser.Parse(text);
             if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, Path.Combine(CacheFolder, "lyrics"), cancel);
+            var pinyin = ChineseReading;
+            lyrics = await Task.Run(() => Readings.Add(lyrics, pinyin), cancel);
             if (!cancel.IsCancellationRequested) Lyrics = lyrics;
         }
         catch (OperationCanceledException) { }

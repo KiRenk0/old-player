@@ -144,6 +144,7 @@ final class PlayerStore: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        Readings.use(Bundle.main.url(forResource: "readings", withExtension: "dat"))
         let docs = LibraryScanner.documentsDirectory()
         ErrorLog.shared.configure(fileUrl: docs.appendingPathComponent("oldplayer-error.log"))
         self.lastFmScrobbler = LastFmScrobbler(queueUrl: docs.appendingPathComponent("lastfm-queue.json"))
@@ -731,6 +732,15 @@ final class PlayerStore: ObservableObject {
         }
     }
 
+    var lyricsHaveMore: Bool {
+        lyrics.lines.contains { l in l.reading != nil || !(l.translation ?? "").isEmpty || l.text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
+    }
+
+    func setChineseReading(_ on: Bool) {
+        settings.chineseReading = on
+        lyrics = Readings.add(lyrics, chinese: on)
+    }
+
     func setSing(enabled: Bool, vocalLevel: Float? = nil) {
         if enabled, !audio.canSing {
             singEnabled = false
@@ -758,7 +768,9 @@ final class PlayerStore: ObservableObject {
             lyrics: lyrics,
             ms: Double(interpolatedPositionMs(at: Date())) + Double(currentTrack?.lyricOffsetMs ?? 0),
             speed: playbackState == .playing ? settings.playbackSpeed : 0,
-            singing: singEnabled
+            singing: singEnabled,
+            reading: settings.showReading,
+            translation: settings.showTranslation
         )
     }
 
@@ -895,7 +907,8 @@ final class PlayerStore: ObservableObject {
                 }
             }
             if !Task.isCancelled && self.currentTrack?.id == track.id {
-                self.lyrics = doc
+                let made = doc, pinyin = self.settings.chineseReading
+                self.lyrics = await Task.detached(priority: .userInitiated) { Readings.add(made, chinese: pinyin) }.value
             }
         }
     }
@@ -1011,7 +1024,9 @@ final class PlayerStore: ObservableObject {
             repeatMode: settings.repeatMode.rawValue,
             wheelClicks: settings.wheelClicks,
             vizLowRes: settings.vizLowRes,
-            wheelHapticIntensity: settings.wheelHapticIntensity
+            wheelHapticIntensity: settings.wheelHapticIntensity,
+            showReading: settings.showReading,
+            showTranslation: settings.showTranslation
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1038,6 +1053,8 @@ final class PlayerStore: ObservableObject {
             if let wc = s.wheelClicks { settings.wheelClicks = wc }
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
+            if let on = s.showReading { settings.showReading = on }
+            if let on = s.showTranslation { settings.showTranslation = on }
             updateEq()
             reloadFromDb()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))

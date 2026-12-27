@@ -14,10 +14,10 @@ data class KaraokeToken(val startMs: Int, val endMs: Int, val text: String, val 
 
 data class CountdownState(val active: Boolean, val nextLineIndex: Int, val remainingMs: Int, val progress: Double)
 
-/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. */
+/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. [reading]: how the line is read, see [Readings]. */
 data class LyricLine(
     val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?,
-    val right: Boolean = false, val background: LyricLine? = null,
+    val right: Boolean = false, val background: LyricLine? = null, val reading: LyricLine? = null,
 ) {
     val hasWords get() = words.size > 1
 
@@ -201,7 +201,7 @@ object LyricParser {
 
     private class Draft(
         var start: Int, var end: Int? = null, var text: String = "", val words: MutableList<LyricWord> = ArrayList(), var translation: String? = null,
-        var right: Boolean = false, var background: Draft? = null,
+        var right: Boolean = false, var background: Draft? = null, var reading: String? = null,
     )
 
     fun parse(source: String): LyricDocument {
@@ -322,7 +322,8 @@ object LyricParser {
         val words = if (d.words.size > 1 || d.end != null)
             d.words.map { LyricWord(max(0, it.startMs + shift), max(0, (if (it.endMs < 0) end else it.endMs) + shift), it.text) } else emptyList()
         return LyricLine(max(0, d.start + shift), max(0, end + shift), d.text, words, d.translation, d.right,
-            d.background?.let { line(it, it.end ?: max(it.start, end), shift) })
+            d.background?.let { line(it, it.end ?: max(it.start, end), shift) },
+            d.reading?.takeIf { it.isNotEmpty() }?.let { LyricLine(max(0, d.start + shift), max(0, end + shift), it, emptyList(), null, d.right) })
     }
 
     private fun parseSrt(text: String): LyricDocument {
@@ -390,7 +391,8 @@ object LyricParser {
                 val begin = clock(attribute(node, "begin"))
                 val end = clock(attribute(node, "end"))
                 if (role == "x-translation") d.translation = value.trim()
-                else if (role != "x-roman" && role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
+                else if (role == "x-roman" || role == "x-romanization") d.reading = value.trim()
+                else if (role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
             }
             node = node.nextSibling
         }

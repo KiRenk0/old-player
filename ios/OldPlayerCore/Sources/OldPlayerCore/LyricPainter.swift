@@ -144,13 +144,14 @@ public final class LyricPainter {
     private struct Row {
         let line: LyricLine
         let main: Run
+        let reading: Run?
         let translation: [Run]
         let backing: Run?
         let whole: Bool
         let height: Double
     }
 
-    private static let unsung = 0.36, small = 0.62, gap = 0.12
+    private static let unsung = 0.36, small = 0.62, readingSize = 0.56, gap = 0.12
 
     public let motion = LyricMotion()
     private let document: LyricDocument
@@ -158,10 +159,15 @@ public final class LyricPainter {
     private let side: Double
     private let room: Double
     private let plain: Bool
+    private let showsReading: Bool
+    private let showsTranslation: Bool
     private var rows: [Row] = []
 
     /// `plain`: without blur, glow and soft ends, for recordings, which are drawn without the graphics chip.
-    public init(_ document: LyricDocument, width: Double, em: Double, side: Double, plain: Bool = false) {
+    /// `reading`, `translation`: the lines under each line.
+    public init(_ document: LyricDocument, width: Double, em: Double, side: Double, plain: Bool = false, reading: Bool = true, translation: Bool = true) {
+        showsReading = reading
+        showsTranslation = translation
         self.document = document
         self.em = em
         self.side = side
@@ -193,18 +199,21 @@ public final class LyricPainter {
     private func build(_ line: LyricLine) -> Row {
         let main = run(line, em, right: line.right)
         var height = main.height
+        let whole = !document.synced || Self.joined(line.text)
+        let reading = showsReading && !whole ? line.reading.map { run($0, em * Self.readingSize, right: line.right, timed: line.hasWords) } : nil
+        if let reading { height += em * Self.gap / 2 + reading.height }
         var translation: [Run] = []
-        for part in (line.translation ?? "").split(separator: "\n") {
+        for part in (showsTranslation ? line.translation ?? "" : "").split(separator: "\n") {
             translation.append(run(LyricLine(startMs: 0, endMs: 0, text: String(part), words: [], translation: nil), em * Self.small, right: line.right))
         }
         if !translation.isEmpty { height += em * Self.gap + translation.map(\.height).reduce(0, +) }
         let backing = line.background.map { run($0, em * Self.small, right: line.right) }
         if let backing { height += em * Self.gap + backing.height }
         height += em * (document.synced ? 0.72 : 0.3)
-        return Row(line: line, main: main, translation: translation, backing: backing, whole: !document.synced || Self.joined(line.text), height: height)
+        return Row(line: line, main: main, reading: reading, translation: translation, backing: backing, whole: whole, height: height)
     }
 
-    private func run(_ line: LyricLine, _ size: Double, right: Bool) -> Run {
+    private func run(_ line: LyricLine, _ size: Double, right: Bool, timed: Bool? = nil) -> Run {
         let tokens = line.karaokeWords()
         let font = Self.font(size)
         var full: [Double] = [], bare: [Double] = [], words: [Word] = []
@@ -229,7 +238,7 @@ public final class LyricPainter {
         for (word, at) in zip(words, placed) {
             if at.row == rows.count { rows.append((word.text, at.x)) } else { rows[at.row].text += word.text }
         }
-        return Run(tokens: tokens, words: words, placed: placed, rows: rows, font: font, size: size, timed: line.hasWords)
+        return Run(tokens: tokens, words: words, placed: placed, rows: rows, font: font, size: size, timed: timed ?? line.hasWords)
     }
 
     /// Words are on their way through the line being sung, so every frame looks different.
@@ -271,6 +280,11 @@ public final class LyricPainter {
     private func draw<Ink: LyricInk>(_ ink: inout Ink, _ row: Row, _ active: Double, _ unsung: Double, _ sung: Double, _ byWord: Bool) {
         draw(&ink, row.main, top: 0, active: active, unsung, sung, always: byWord, never: row.whole)
         var y = row.main.height
+        if let reading = row.reading {
+            y += em * Self.gap / 2
+            draw(&ink, reading, top: y, active: active, unsung * 0.9, sung * 0.86, always: byWord, never: false) // lights up with the words it stands for
+            y += reading.height
+        }
         if !row.translation.isEmpty { y += em * Self.gap }
         for part in row.translation {
             draw(&ink, part, top: y, active: 0, unsung, active > 0.004 ? unsung + (sung - unsung) * 0.45 : sung * 0.8, always: false, never: true)

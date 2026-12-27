@@ -100,6 +100,8 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("随机播放", "Shuffle"), value = { if (ui.shuffle) t("开", "On") else t("关", "Off") }) { ui.player.setShuffle(!ui.shuffle) },
         Entry(t("重复", "Repeat"), value = { when (ui.repeat) { RepeatMode.All -> t("全部", "All"); RepeatMode.One -> t("一首", "One"); else -> t("关", "Off") } }) { ui.cycleRepeat() },
         Entry(t("滴答声", "Clicker"), value = { if (clicks) t("开", "On") else t("关", "Off") }) { clicks = !clicks; ui.settings.wheelClicks = clicks },
+        Entry(t("歌词读音", "Pronunciation"), value = { if (ui.showReading) t("开", "On") else t("关", "Off") }) { ui.setLines(reading = !ui.showReading) },
+        Entry(t("歌词翻译", "Translation"), value = { if (ui.showTranslation) t("开", "On") else t("关", "Off") }) { ui.setLines(translation = !ui.showTranslation) },
         Entry(t("唱歌", "Sing"), value = { if (ui.singEnabled) t("开", "On") else t("关", "Off") }) { ui.setSing(!ui.singEnabled) },
         Entry(t("人声音量", "Vocals"), value = { "${(ui.vocalLevel * 100).roundToInt()}%" }) { ui.setSing(ui.singEnabled, if (ui.vocalLevel > 0.95f) 0f else ((ui.vocalLevel * 5).roundToInt() + 1) / 5f) },
         Entry("Selfie Sing") { ui.openSelfieSing() },

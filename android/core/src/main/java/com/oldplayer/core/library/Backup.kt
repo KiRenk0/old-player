@@ -13,6 +13,7 @@ data class BackupSettings(
     val replayGain: String? = null, val replayGainPreampDb: Double? = null, val crossfadeSeconds: Double? = null,
     val playbackSpeed: Double? = null, val onlineLyrics: Boolean? = null, val onlineCovers: Boolean? = null,
     val lyricOffsetMs: Int? = null, val shuffle: Boolean? = null, val repeat: String? = null, val wheelClicks: Boolean? = null,
+    val showReading: Boolean? = null, val showTranslation: Boolean? = null, val smartMix: Boolean? = null,
     val vizLowRes: Boolean? = null,
 )
 
@@ -72,6 +73,9 @@ object Backup {
                 settings.shuffle?.let { put("shuffle", it) }
                 settings.repeat?.let { put("repeat", it) }
                 settings.wheelClicks?.let { put("wheelClicks", it) }
+                settings.showReading?.let { put("showReading", it) }
+                settings.showTranslation?.let { put("showTranslation", it) }
+                settings.smartMix?.let { put("smartMix", it) }
                 settings.vizLowRes?.let { put("vizLowRes", it) }
             })
             put("tracks", JSONArray().also { arr ->
@@ -134,6 +138,9 @@ object Backup {
             lyricOffsetMs = if (s.has("lyricOffsetMs") && !s.isNull("lyricOffsetMs")) s.getInt("lyricOffsetMs") else null,
             shuffle = if (s.has("shuffle") && !s.isNull("shuffle")) s.getBoolean("shuffle") else null,
             repeat = if (s.has("repeat") && !s.isNull("repeat")) s.getString("repeat") else null,
+            showReading = if (s.isNull("showReading")) null else s.getBoolean("showReading"),
+            showTranslation = if (s.isNull("showTranslation")) null else s.getBoolean("showTranslation"),
+            smartMix = if (s.isNull("smartMix")) null else s.getBoolean("smartMix"),
             wheelClicks = if (s.has("wheelClicks") && !s.isNull("wheelClicks")) s.getBoolean("wheelClicks") else null,
             vizLowRes = if (s.has("vizLowRes") && !s.isNull("vizLowRes")) s.getBoolean("vizLowRes") else null,
         )

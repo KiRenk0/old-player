@@ -8,6 +8,7 @@ final class LyricDriver {
     private var document = LyricDocument.empty
     private var width = 0.0
     private var em = 0.0
+    private var lines = (true, true)
     private var last: Date?
     private var browsingUntil = Date.distantPast
     private var fling = 0.0 // points per second
@@ -15,9 +16,10 @@ final class LyricDriver {
 
     /// True while the next frame will look different.
     func step(_ store: PlayerStore, size: CGSize, em: Double, at date: Date) -> Bool {
-        if painter == nil || store.lyrics != document || abs(size.width - width) > 0.5 || em != self.em {
+        if painter == nil || store.lyrics != document || abs(size.width - width) > 0.5 || em != self.em || lines != (store.settings.showReading, store.settings.showTranslation) {
             (document, width, self.em) = (store.lyrics, size.width, em)
-            painter = LyricPainter(document, width: size.width, em: em, side: 16)
+            lines = (store.settings.showReading, store.settings.showTranslation)
+            painter = LyricPainter(document, width: size.width, em: em, side: 16, reading: lines.0, translation: lines.1)
         }
         guard let painter else { return false }
         let dt = min(0.1, max(0, last.map { date.timeIntervalSince($0) } ?? 0))
@@ -75,7 +77,8 @@ struct LyricsView: View {
                 }
                 if tools, let track = store.currentTrack {
                     VStack(spacing: 10) {
-                        VocalControl(tall: min(172, max(96, room.size.height - 90)))
+                        VocalControl(tall: min(172, max(96, room.size.height - 144)))
+                        if store.lyricsHaveMore { LinesMenu() }
                         RoundButton(symbol: "camera.fill", name: Tr("Selfie Sing：对着镜头唱，录成短片", "Selfie Sing: sing to the camera and record a clip")) { store.showSelfieSing = true }
                     }
                     .padding(12)
@@ -115,6 +118,7 @@ struct LyricsView: View {
             })
             .onChange(of: store.positionMs) { _, _ in if still { still = false } }
             .onChange(of: store.lyrics) { _, _ in still = false }
+            .onChange(of: [store.settings.showReading, store.settings.showTranslation]) { _, _ in still = false }
             .accessibilityElement()
             .accessibilityLabel(driver.painter.flatMap { p in store.lyrics.lines.indices.contains(p.motion.current) ? store.lyrics.lines[p.motion.current].text : nil } ?? Tr("歌词", "Lyrics"))
         }
@@ -147,6 +151,22 @@ struct LyricsView: View {
 
     private func step(_ text: String, _ name: String, by ms: Int) -> some View {
         Button { store.adjustLyricOffset(by: ms) } label: { Text(text).padding(8) }.accessibilityLabel(name)
+    }
+}
+
+/// Which lines stand under each line of the lyrics.
+struct LinesMenu: View {
+    @EnvironmentObject private var store: PlayerStore
+
+    var body: some View {
+        Menu {
+            Toggle(Tr("显示读音", "Show pronunciation"), isOn: Binding(get: { store.settings.showReading }, set: { store.settings.showReading = $0 }))
+            Toggle(Tr("显示翻译", "Show translation"), isOn: Binding(get: { store.settings.showTranslation }, set: { store.settings.showTranslation = $0 }))
+            Toggle(Tr("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), isOn: Binding(get: { store.settings.chineseReading }, set: { store.setChineseReading($0) }))
+        } label: {
+            Text(verbatim: "文A").font(.system(size: 14, weight: .bold)).foregroundColor(.white).frame(width: 44, height: 44).background(Color.white.opacity(0.22), in: Circle())
+        }
+        .accessibilityLabel(Tr("读音和翻译", "Pronunciation and translation"))
     }
 }
 

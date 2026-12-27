@@ -25,6 +25,8 @@ targets:
         buildPhase: resources
       - path: ../shared/sing/voice.bin
         buildPhase: resources
+      - path: ../shared/readings/readings.dat
+        buildPhase: resources
     dependencies:
       - package: OldPlayerCore
       - sdk: AVFoundation.framework
