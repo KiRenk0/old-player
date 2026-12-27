@@ -27,9 +27,10 @@ on:
       - ".github/workflows/ios.yml"
 
 jobs:
-  # FFmpeg and TagLib take a while and hardly ever change, so the result is kept.
+  # FFmpeg and TagLib take a while and hardly ever change, so the result is kept. On Intel, because the arm64 machines are
+  # often all taken and everything else waits for this.
   media:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - id: kept
