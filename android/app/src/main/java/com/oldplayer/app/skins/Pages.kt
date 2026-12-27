@@ -77,6 +77,8 @@ fun Windows() {
                 Window.PluginCatalog -> PluginCatalogPage()
                 Window.LastFm -> LastFmPage()
                 Window.SelfieSing -> SelfieSingPage()
+                is Window.Info -> InfoPage(w.song)
+                Window.Rules -> RulesPage()
             }
         }
     }

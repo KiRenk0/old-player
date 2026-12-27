@@ -1,0 +1,1737 @@
+{
+  "now": 1780000000000,
+  "zoneMinutes": 480,
+  "extra": {
+    "list_index": "07"
+  },
+  "tracks": [
+    {
+      "id": 1,
+      "uri": "/music/Queen/A Night at the Opera/11 Bohemian Rhapsody.flac",
+      "title": "Bohemian Rhapsody",
+      "artist": "Queen",
+      "album": "A Night at the Opera",
+      "albumArtist": "Queen",
+      "genre": "Rock / Progressive Rock",
+      "composer": "Freddie Mercury",
+      "year": 1975,
+      "trackNo": 11,
+      "discNo": 1,
+      "durationMs": 354320,
+      "codec": "FLAC",
+      "sampleRate": 96000,
+      "bitDepth": 24,
+      "channels": 2,
+      "bitRate": 2900,
+      "size": 128450560,
+      "addedAt": 1745440000000,
+      "modifiedAt": 1736800000000,
+      "playCount": 42,
+      "skipCount": 0,
+      "firstPlayedAt": 1745526400000,
+      "lastPlayedAt": 1779740800000,
+      "rating": 5,
+      "trackGain": -7.254,
+      "albumGain": -6.5,
+      "trackPeak": 0.98,
+      "tags": {
+        "BPM": "72",
+        "DATE": "1975-11-21",
+        "LABEL": "EMI / Elektra",
+        "MOOD": "Epic"
+      }
+    },
+    {
+      "id": 2,
+      "uri": "D:\\Music\\周杰伦\\叶惠美\\03 晴天.mp3",
+      "title": "晴天",
+      "artist": "周杰伦",
+      "album": "叶惠美",
+      "albumArtist": "",
+      "genre": "Pop",
+      "composer": "",
+      "year": 2003,
+      "trackNo": 3,
+      "discNo": 0,
+      "durationMs": 269000,
+      "codec": "MP3",
+      "sampleRate": 44100,
+      "bitDepth": 0,
+      "channels": 2,
+      "bitRate": 320,
+      "size": 10760000,
+      "addedAt": 1779136000000,
+      "modifiedAt": 0,
+      "playCount": 7,
+      "skipCount": 2,
+      "firstPlayedAt": 1776457600000,
+      "lastPlayedAt": 1776544000000,
+      "rating": 4,
+      "trackGain": null,
+      "albumGain": null,
+      "trackPeak": null,
+      "tags": {}
+    },
+    {
+      "id": 3,
+      "uri": "/music/loose/no tags (live).ogg",
+      "title": "",
+      "artist": "",
+      "album": "",
+      "albumArtist": "",
+      "genre": "",
+      "composer": "",
+      "year": 0,
+      "trackNo": 0,
+      "discNo": 0,
+      "durationMs": 61500,
+      "codec": "OGG",
+      "sampleRate": 48000,
+      "bitDepth": 0,
+      "channels": 1,
+      "bitRate": 0,
+      "size": 900,
+      "addedAt": 1779913600000,
+      "modifiedAt": 0,
+      "playCount": 0,
+      "skipCount": 0,
+      "firstPlayedAt": null,
+      "lastPlayedAt": null,
+      "rating": 0,
+      "trackGain": null,
+      "albumGain": null,
+      "trackPeak": null,
+      "tags": {}
+    },
+    {
+      "id": 4,
+      "uri": "src://nas/The Beatles/Help!/13.m4a",
+      "title": "Yesterday",
+      "artist": "The Beatles",
+      "album": "Help!",
+      "albumArtist": "The Beatles",
+      "genre": "",
+      "composer": "",
+      "year": 1965,
+      "trackNo": 13,
+      "discNo": 0,
+      "durationMs": 125000,
+      "codec": "AAC",
+      "sampleRate": 44100,
+      "bitDepth": 0,
+      "channels": 2,
+      "bitRate": 256,
+      "size": 0,
+      "addedAt": 1774816000000,
+      "modifiedAt": 0,
+      "playCount": 0,
+      "skipCount": 0,
+      "firstPlayedAt": null,
+      "lastPlayedAt": null,
+      "rating": 3,
+      "trackGain": null,
+      "albumGain": null,
+      "trackPeak": null,
+      "tags": {
+        "COMMENT": "50% off, 'quoted'",
+        "MOOD": "calm"
+      }
+    },
+    {
+      "id": 5,
+      "uri": "/music/mix/Under Pressure.flac",
+      "title": "under pressure (AND more)",
+      "artist": "Queen / David Bowie",
+      "album": "Hot Space",
+      "albumArtist": "Queen",
+      "genre": "Rock",
+      "composer": "",
+      "year": 1982,
+      "trackNo": 0,
+      "discNo": 0,
+      "durationMs": 3725000,
+      "codec": "FLAC",
+      "sampleRate": 44100,
+      "bitDepth": 16,
+      "channels": 6,
+      "bitRate": 0,
+      "size": 0,
+      "addedAt": 1774816000000,
+      "modifiedAt": 0,
+      "playCount": 1,
+      "skipCount": 0,
+      "firstPlayedAt": 1779999999000,
+      "lastPlayedAt": 1779999999000,
+      "rating": 0,
+      "trackGain": null,
+      "albumGain": null,
+      "trackPeak": null,
+      "tags": {}
+    }
+  ],
+  "formats": [
+    {
+      "pattern": "%artist% - %title%",
+      "error": false,
+      "results": [
+        "Queen - Bohemian Rhapsody",
+        "周杰伦 - 晴天",
+        "? - no tags (live)",
+        "The Beatles - Yesterday",
+        "Queen / David Bowie - under pressure (AND more)"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "[%album artist% - ][%date% - ]%album%",
+      "error": false,
+      "results": [
+        "Queen - 1975-11-21 - A Night at the Opera",
+        "周杰伦 - 2003 - 叶惠美",
+        "?",
+        "The Beatles - 1965 - Help!",
+        "Queen - 1982 - Hot Space"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "%tracknumber%. %title%",
+      "error": false,
+      "results": [
+        "11. Bohemian Rhapsody",
+        "03. 晴天",
+        "?. no tags (live)",
+        "13. Yesterday",
+        "?. under pressure (AND more)"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "[%discnumber%.]%tracknumber%[ - %track artist%]",
+      "error": false,
+      "results": [
+        "1.11",
+        "03",
+        "?",
+        "13",
+        "? - Queen / David Bowie"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "%nothing%|[%nothing%]|[x]|[%title%x]",
+      "error": false,
+      "results": [
+        "?|||Bohemian Rhapsodyx",
+        "?|||晴天x",
+        "?|||no tags (live)x",
+        "?|||Yesterdayx",
+        "?|||under pressure (AND more)x"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "''|'%title%'|'[x]'",
+      "error": false,
+      "results": [
+        "'|%title%|[x]",
+        "'|%title%|[x]",
+        "'|%title%|[x]",
+        "'|%title%|[x]",
+        "'|%title%|[x]"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "%length% %length_seconds% %samplerate% %bitspersample% %channels% %bitrate%",
+      "error": false,
+      "results": [
+        "5:54 354 96000 24 stereo 2900",
+        "4:29 269 44100 ? stereo 320",
+        "1:01 61 48000 ? mono ?",
+        "2:05 125 44100 ? stereo 256",
+        "1:02:05 3725 44100 16 6ch ?"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "%added%|%last_played%|%first_played%|%last_modified%",
+      "error": false,
+      "results": [
+        "2025-04-24 04:26:40|2026-05-26 04:26:40|2025-04-25 04:26:40|2025-01-14 04:26:40",
+        "2026-05-19 04:26:40|2026-04-19 04:26:40|2026-04-18 04:26:40|?",
+        "2026-05-28 04:26:40|?|?|?",
+        "2026-03-30 04:26:40|?|?|?",
+        "2026-03-30 04:26:40|2026-05-29 04:26:39|2026-05-29 04:26:39|?"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "%filename%|%filename_ext%|%directoryname%|%path%",
+      "error": false,
+      "results": [
+        "11 Bohemian Rhapsody|11 Bohemian Rhapsody.flac|A Night at the Opera|/music/Queen/A Night at the Opera/11 Bohemian Rhapsody.flac",
+        "03 晴天|03 晴天.mp3|叶惠美|D:\\Music\\周杰伦\\叶惠美\\03 晴天.mp3",
+        "no tags (live)|no tags (live).ogg|loose|/music/loose/no tags (live).ogg",
+        "13|13.m4a|Help!|src://nas/The Beatles/Help!/13.m4a",
+        "Under Pressure|Under Pressure.flac|mix|/music/mix/Under Pressure.flac"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "%filesize% %filesize_natural%",
+      "error": false,
+      "results": [
+        "128450560 122.5 MB",
+        "10760000 10.3 MB",
+        "900 900 B",
+        "? ?",
+        "? ?"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "%replaygain_track_gain% %replaygain_album_gain% %replaygain_track_peak%",
+      "error": false,
+      "results": [
+        "-7.25 dB -6.50 dB 0.980000",
+        "? ? ?",
+        "? ? ?",
+        "? ? ?",
+        "? ? ?"
+      ],
+      "found": [
+        true,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "%mood% %BPM% %label%",
+      "error": false,
+      "results": [
+        "Epic 72 EMI / Elektra",
+        "? ? ?",
+        "? ? ?",
+        "calm ? ?",
+        "? ? ?"
+      ],
+      "found": [
+        true,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "pattern": "%list_index%",
+      "error": false,
+      "results": [
+        "07",
+        "07",
+        "07",
+        "07",
+        "07"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$if(%rating%,$repeat(*,%rating%),none)",
+      "error": false,
+      "results": [
+        "*****",
+        "****",
+        "none",
+        "***",
+        "none"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$if2(%genre%,no genre)",
+      "error": false,
+      "results": [
+        "Rock / Progressive Rock",
+        "Pop",
+        "no genre",
+        "no genre",
+        "Rock"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "pattern": "$if3(%nothing%,%composer%,%codec%)",
+      "error": false,
+      "results": [
+        "Freddie Mercury",
+        "MP3",
+        "OGG",
+        "AAC",
+        "FLAC"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$ifequal(%year%,2003,then,else)$ifgreater(%play_count%,5,many)",
+      "error": false,
+      "results": [
+        "elsemany",
+        "thenmany",
+        "else",
+        "else",
+        "else"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$iflonger(%title%,5,long,short)",
+      "error": false,
+      "results": [
+        "long",
+        "short",
+        "long",
+        "long",
+        "long"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$select(%rating%,a,b,c,d,e)",
+      "error": false,
+      "results": [
+        "e",
+        "d",
+        "",
+        "c",
+        ""
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$if($and(%genre%,%rating%),both)$if($or(%genre%,%rating%),any)$if($not(%genre%),neither)$if($xor(%genre%,%rating%),one)",
+      "error": false,
+      "results": [
+        "bothany",
+        "bothany",
+        "neither",
+        "anyneitherone",
+        "anyone"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$if($greater(%year%,1980),new,old)$if($stricmp(%artist%,QUEEN),!)$if($strcmp(%artist%,QUEEN),?)$if($longer(%title%,%album%),>)",
+      "error": false,
+      "results": [
+        "old!",
+        "new",
+        "old>",
+        "old>",
+        "new>"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$add(1,2,3) $sub(10,3) $mul(4,-5) $div(7,2) $div(1,0) $mod(7,4) $max(3,9,4) $min(3,9,4) $muldiv(10,3,4) $div(-7,2)",
+      "error": false,
+      "results": [
+        "6 7 -20 3 0 3 9 3 7 -3",
+        "6 7 -20 3 0 3 9 3 7 -3",
+        "6 7 -20 3 0 3 9 3 7 -3",
+        "6 7 -20 3 0 3 9 3 7 -3",
+        "6 7 -20 3 0 3 9 3 7 -3"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$len(%title%) $upper(%title%) $lower(%title%)",
+      "error": false,
+      "results": [
+        "17 BOHEMIAN RHAPSODY bohemian rhapsody",
+        "2 晴天 晴天",
+        "14 NO TAGS (LIVE) no tags (live)",
+        "9 YESTERDAY yesterday",
+        "25 UNDER PRESSURE (AND MORE) under pressure (and more)"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$caps(%title%)|$caps2(%title%)|$caps(don''t STOP me-now)",
+      "error": false,
+      "results": [
+        "Bohemian Rhapsody|Bohemian Rhapsody|Don't Stop Me-Now",
+        "晴天|晴天|Don't Stop Me-Now",
+        "No Tags (Live)|No Tags (Live)|Don't Stop Me-Now",
+        "Yesterday|Yesterday|Don't Stop Me-Now",
+        "Under Pressure (And More)|Under Pressure (AND More)|Don't Stop Me-Now"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$left(%title%,3)|$right(%title%,3)|$cut(%title%,0)|$left(%title%,-1)|$right(%title%,99)",
+      "error": false,
+      "results": [
+        "Boh|ody|||Bohemian Rhapsody",
+        "晴天|晴天|||晴天",
+        "no |ve)|||no tags (live)",
+        "Yes|day|||Yesterday",
+        "und|re)|||under pressure (AND more)"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$substr(%title%,2,4)|$substr(abcdef,0,2)|$substr(abcdef,5,99)|$substr(abcdef,4,2)",
+      "error": false,
+      "results": [
+        "ohe|ab|ef|",
+        "天|ab|ef|",
+        "o t|ab|ef|",
+        "est|ab|ef|",
+        "nde|ab|ef|"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$pad(ab,5,.)|$pad_right(ab,5)|$padcut(%title%,6,_)",
+      "error": false,
+      "results": [
+        "ab...|   ab|Bohemi",
+        "ab...|   ab|晴天____",
+        "ab...|   ab|no tag",
+        "ab...|   ab|Yester",
+        "ab...|   ab|under "
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$num(%play_count%,4) $num(-5,3) $num(abc,2)",
+      "error": false,
+      "results": [
+        "0042 -05 00",
+        "0007 -05 00",
+        "0000 -05 00",
+        "0000 -05 00",
+        "0001 -05 00"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "pattern": "$replace(%title%,a,4,e,3)|$replace(aaa,a,aa)|$trim('  x ')|$insert(abcd,-,2)",
+      "error": false,
+      "results": [
+        "Boh3mi4n Rh4psody|aaaaaa|x|ab-cd",
+        "晴天|aaaaaa|x|ab-cd",
+        "no t4gs (liv3)|aaaaaa|x|ab-cd",
+        "Y3st3rd4y|aaaaaa|x|ab-cd",
+        "und3r pr3ssur3 (AND mor3)|aaaaaa|x|ab-cd"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$abbr(%album%)|$abbr(%album%,12)|$abbr('Now 42 (deluxe) [x]')",
+      "error": false,
+      "results": [
+        "ANatO|ANatO|N42dx",
+        "叶|叶惠美|N42dx",
+        "?|?|N42dx",
+        "H|Help!|N42dx",
+        "HS|Hot Space|N42dx"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$longest(a,bbb,cc)$shortest(aa,b,ccc)",
+      "error": false,
+      "results": [
+        "bbbb",
+        "bbbb",
+        "bbbb",
+        "bbbb",
+        "bbbb"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$stripprefix(%artist%)|$swapprefix(%artist%)|$swapprefix(Los Lobos,Los)",
+      "error": false,
+      "results": [
+        "Queen|Queen|Lobos, Los",
+        "周杰伦|周杰伦|Lobos, Los",
+        "?|?|Lobos, Los",
+        "Beatles|Beatles, The|Lobos, Los",
+        "Queen / David Bowie|Queen / David Bowie|Lobos, Los"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$roman(1994) $roman(0) $char(26228)$char(0)",
+      "error": false,
+      "results": [
+        "MCMXCIV 0 晴",
+        "MCMXCIV 0 晴",
+        "MCMXCIV 0 晴",
+        "MCMXCIV 0 晴",
+        "MCMXCIV 0 晴"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$strstr(%title%,e)|$strchr(%title%,e)|$strrchr(%title%,e)|$if($strstr(%title%,Bo),yes,no)",
+      "error": false,
+      "results": [
+        "4|4|4|yes",
+        "0|0|0|no",
+        "13|13|13|no",
+        "2|2|5|no",
+        "4|4|24|no"
+      ],
+      "found": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$filename(%path%)|$ext(%path%)|$directory(%path%)|$directory(%path%,2)|$directory(%path%,9)|$directory_path(%path%)",
+      "error": false,
+      "results": [
+        "11 Bohemian Rhapsody|flac|A Night at the Opera|Queen||/music/Queen/A Night at the Opera",
+        "03 晴天|mp3|叶惠美|周杰伦||D:\\Music\\周杰伦\\叶惠美",
+        "no tags (live)|ogg|loose|music||/music/loose",
+        "13|m4a|Help!|The Beatles||src://nas/The Beatles/Help!",
+        "Under Pressure|flac|mix|music||/music/mix"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$year(%date%) $month(%date%) $day_of_month(%date%) $date(%added%) $time(%added%)",
+      "error": false,
+      "results": [
+        "1975 11 21 2025-04-24 04:26:40",
+        "2003   2026-05-19 04:26:40",
+        "   2026-05-28 04:26:40",
+        "1965   2026-03-30 04:26:40",
+        "1982   2026-03-30 04:26:40"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$meta(genre)|$meta(genre,1)|$meta_num(artist)|$meta_sep(artist,'; ')|$meta_sep(artist,'; ',' & ')|$if($meta_test(genre,composer),yes,no)",
+      "error": false,
+      "results": [
+        "Rock, Progressive Rock|Progressive Rock|1|Queen|Queen|yes",
+        "Pop|?|1|周杰伦|周杰伦|no",
+        "?|?|0|?|?|no",
+        "?|?|1|The Beatles|The Beatles|no",
+        "Rock|?|2|Queen; David Bowie|Queen & David Bowie|no"
+      ],
+      "found": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$info(samplerate)",
+      "error": false,
+      "results": [
+        "96000",
+        "44100",
+        "48000",
+        "44100",
+        "44100"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$puts(x,%title%)$get(x)$get(y)$put(z,1)$get(z)",
+      "error": false,
+      "results": [
+        "Bohemian Rhapsody11",
+        "晴天11",
+        "no tags (live)11",
+        "Yesterday11",
+        "under pressure (AND more)11"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "(%title%, x)",
+      "error": false,
+      "results": [
+        "(Bohemian Rhapsody, x)",
+        "(晴天, x)",
+        "(no tags (live), x)",
+        "(Yesterday, x)",
+        "(under pressure (AND more), x)"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$if(%title%,(a,b),c)",
+      "error": false,
+      "results": [
+        "(a,b)",
+        "(a,b)",
+        "(a,b)",
+        "(a,b)",
+        "(a,b)"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "$if(%title%,',',c)",
+      "error": false,
+      "results": [
+        ",",
+        ",",
+        ",",
+        ",",
+        ","
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "%title%\n// a remark\n!",
+      "error": false,
+      "results": [
+        "Bohemian Rhapsody!",
+        "晴天!",
+        "no tags (live)!",
+        "Yesterday!",
+        "under pressure (AND more)!"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$upper([%nothing%]x)[$upper(x)][$upper(%codec%)]",
+      "error": false,
+      "results": [
+        "XFLAC",
+        "XMP3",
+        "XOGG",
+        "XAAC",
+        "XFLAC"
+      ],
+      "found": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "pattern": "$tab()$crlf()$tab(2)",
+      "error": false,
+      "results": [
+        "\t\n\t\t",
+        "\t\n\t\t",
+        "\t\n\t\t",
+        "\t\n\t\t",
+        "\t\n\t\t"
+      ],
+      "found": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "pattern": "%title",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "$nosuch(1)",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "$left(a)",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "$left(a,1",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "[%title%",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "a]",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "'open",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "$left",
+      "error": true,
+      "results": [],
+      "found": []
+    },
+    {
+      "pattern": "$if(a,b,c,d)",
+      "error": true,
+      "results": [],
+      "found": []
+    }
+  ],
+  "searches": [
+    {
+      "text": "",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "queen",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "Queen AND more",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "WHAT IS LOVE",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "100% HAS",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "LOVE",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "NOT ALONE",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "SORT",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "HAS x",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "nofield IS x",
+      "kind": "plain",
+      "ids": []
+    },
+    {
+      "text": "artist IS queen",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "artist HAS QUEEN",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "artist HAS ueen",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "%artist% IS 周杰伦",
+      "kind": "query",
+      "ids": [
+        2
+      ]
+    },
+    {
+      "text": "\"artist\" IS queen",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "album artist IS queen",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "%album artist% IS 周杰伦",
+      "kind": "query",
+      "ids": [
+        2
+      ]
+    },
+    {
+      "text": "album artist IS 周杰伦",
+      "kind": "query",
+      "ids": []
+    },
+    {
+      "text": "genre IS Rock",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "genre IS progressive rock",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "genre MISSING",
+      "kind": "query",
+      "ids": [
+        3,
+        4
+      ]
+    },
+    {
+      "text": "genre PRESENT",
+      "kind": "query",
+      "ids": [
+        1,
+        2,
+        5
+      ]
+    },
+    {
+      "text": "NOT genre PRESENT",
+      "kind": "query",
+      "ids": [
+        3,
+        4
+      ]
+    },
+    {
+      "text": "title MISSING",
+      "kind": "query",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "text": "%title% MISSING",
+      "kind": "query",
+      "ids": []
+    },
+    {
+      "text": "%title% HAS live",
+      "kind": "query",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "text": "* HAS bowie",
+      "kind": "query",
+      "ids": [
+        5
+      ]
+    },
+    {
+      "text": "* HAS epic",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "%rating% GREATER 3",
+      "kind": "query",
+      "ids": [
+        1,
+        2
+      ]
+    },
+    {
+      "text": "rating LESS 1",
+      "kind": "query",
+      "ids": [
+        3,
+        5
+      ]
+    },
+    {
+      "text": "rating EQUAL 4",
+      "kind": "query",
+      "ids": [
+        2
+      ]
+    },
+    {
+      "text": "rating MISSING",
+      "kind": "query",
+      "ids": [
+        3,
+        5
+      ]
+    },
+    {
+      "text": "play_count LESS 5",
+      "kind": "query",
+      "ids": [
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "text": "%length% GREATER 5:00",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "%length_seconds% LESS 126",
+      "kind": "query",
+      "ids": [
+        3,
+        4
+      ]
+    },
+    {
+      "text": "%bpm% GREATER 70",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "mood IS CALM",
+      "kind": "query",
+      "ids": [
+        4
+      ]
+    },
+    {
+      "text": "MOOD PRESENT",
+      "kind": "query",
+      "ids": [
+        1,
+        4
+      ]
+    },
+    {
+      "text": "%label% IS elektra",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "label HAS emi",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "year GREATER 1970 AND year LESS 2000",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "artist IS queen AND rating IS 5 OR title HAS yesterday",
+      "kind": "query",
+      "ids": [
+        1,
+        4
+      ]
+    },
+    {
+      "text": "artist IS queen AND (rating IS 5 OR title HAS under)",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "NOT (genre PRESENT OR rating PRESENT)",
+      "kind": "query",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "text": "artist HAS queen AND NOT album HAS hot",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "%added% DURING LAST 2 WEEKS",
+      "kind": "query",
+      "ids": [
+        2,
+        3
+      ]
+    },
+    {
+      "text": "%added% DURING LAST WEEK",
+      "kind": "query",
+      "ids": [
+        3
+      ]
+    },
+    {
+      "text": "%last_played% DURING LAST 5 DAYS",
+      "kind": "query",
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "text": "%last_played% DURING LAST 1.5 HOURS",
+      "kind": "query",
+      "ids": [
+        5
+      ]
+    },
+    {
+      "text": "%added% DURING 2026",
+      "kind": "query",
+      "ids": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "text": "%added% DURING 2026-05",
+      "kind": "query",
+      "ids": [
+        2,
+        3
+      ]
+    },
+    {
+      "text": "%added% BEFORE 2026-01-01",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "%added% AFTER 2026-03",
+      "kind": "query",
+      "ids": [
+        2,
+        3
+      ]
+    },
+    {
+      "text": "%added% SINCE 2026-03-30",
+      "kind": "query",
+      "ids": [
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "text": "%date% DURING 1975-11",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "date BEFORE 1970",
+      "kind": "query",
+      "ids": [
+        4
+      ]
+    },
+    {
+      "text": "%date% AFTER 1975",
+      "kind": "query",
+      "ids": [
+        2,
+        5
+      ]
+    },
+    {
+      "text": "NOT %last_played% DURING LAST 30 DAYS",
+      "kind": "query",
+      "ids": [
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "text": "genre PRESENT SORT BY %date%",
+      "kind": "query",
+      "ids": [
+        5,
+        2,
+        1
+      ]
+    },
+    {
+      "text": "genre PRESENT SORT DESCENDING BY %date%",
+      "kind": "query",
+      "ids": [
+        1,
+        2,
+        5
+      ]
+    },
+    {
+      "text": "ALL SORT BY rating",
+      "kind": "query",
+      "ids": [
+        4,
+        2,
+        1,
+        3,
+        5
+      ]
+    },
+    {
+      "text": "ALL SORT DESCENDING BY rating",
+      "kind": "query",
+      "ids": [
+        1,
+        2,
+        4,
+        3,
+        5
+      ]
+    },
+    {
+      "text": "SORT BY %length%",
+      "kind": "query",
+      "ids": [
+        3,
+        4,
+        2,
+        1,
+        5
+      ]
+    },
+    {
+      "text": "SORT ASCENDING BY play_count",
+      "kind": "query",
+      "ids": [
+        5,
+        2,
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "text": "NOT artist IS 周杰伦 SORT DESCENDING BY album artist",
+      "kind": "query",
+      "ids": [
+        4,
+        1,
+        5,
+        3
+      ]
+    },
+    {
+      "text": "SORT BY \"$right(%path%,4)\"",
+      "kind": "query",
+      "ids": [
+        4,
+        2,
+        3,
+        1,
+        5
+      ]
+    },
+    {
+      "text": "\"$left(%title%,3)\" IS boh",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "\"$if($greater(%year%,1980),new,old)\" IS new",
+      "kind": "query",
+      "ids": [
+        2,
+        5
+      ]
+    },
+    {
+      "text": "\"$meta(mood)\" MISSING",
+      "kind": "query",
+      "ids": [
+        2,
+        3,
+        5
+      ]
+    },
+    {
+      "text": "title IS \"under pressure (AND more)\"",
+      "kind": "query",
+      "ids": [
+        5
+      ]
+    },
+    {
+      "text": "title HAS \"(AND\"",
+      "kind": "query",
+      "ids": [
+        5
+      ]
+    },
+    {
+      "text": "rock AND rating PRESENT",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "nofield IS x OR rating IS 5",
+      "kind": "query",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "text": "artist IS",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "artist IS queen AND",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "(artist IS queen",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "artist IS queen)",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "rating GREATER lots",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "%added% DURING soon",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "%added% DURING LAST 2 FORTNIGHTS",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "%added% DURING 2026-02-30",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "\"$nosuch(%title%)\" IS x",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "artist IS queen NOT rating IS 5",
+      "kind": "error",
+      "ids": []
+    },
+    {
+      "text": "SORT BY %title% extra $x(",
+      "kind": "error",
+      "ids": []
+    }
+  ],
+  "tags": {
+    "raw": [
+      [
+        "title",
+        "x"
+      ],
+      [
+        "Mood",
+        " happy "
+      ],
+      [
+        "MOOD",
+        "happy"
+      ],
+      [
+        "mood",
+        "loud"
+      ],
+      [
+        "DATE",
+        "2001"
+      ],
+      [
+        "LYRICS-eng",
+        "la la"
+      ],
+      [
+        "replaygain_track_gain",
+        "-3 dB"
+      ],
+      [
+        "Comment",
+        ""
+      ],
+      [
+        "BPM",
+        "120\u0000"
+      ],
+      [
+        "iTunNORM",
+        "0000"
+      ],
+      [
+        "broken",
+        "�"
+      ],
+      [
+        "",
+        "nameless"
+      ],
+      [
+        "Catalog Number",
+        "ABC-1"
+      ],
+      [
+        "TRACK",
+        "03/012"
+      ],
+      [
+        "disc",
+        "2"
+      ],
+      [
+        "Publisher",
+        "EMI"
+      ],
+      [
+        "LABEL",
+        "EMI"
+      ],
+      [
+        "WM/Mood",
+        "loud"
+      ],
+      [
+        "TMPO",
+        "121"
+      ],
+      [
+        "major_brand",
+        "M4A"
+      ]
+    ],
+    "kept": {
+      "BPM": "120 / 121",
+      "CATALOG NUMBER": "ABC-1",
+      "LABEL": "EMI",
+      "MOOD": "happy / loud",
+      "TOTALTRACKS": "12"
+    }
+  }
+}

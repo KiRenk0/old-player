@@ -6,6 +6,8 @@ import androidx.core.content.edit
 import com.oldplayer.core.audio.EngineSettings
 import com.oldplayer.core.audio.OutputMode
 import com.oldplayer.core.audio.ReplayGainMode
+import com.oldplayer.core.library.Facet
+import com.oldplayer.core.library.LibraryRules
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -33,6 +35,36 @@ class Settings(context: Context) {
         get() = folderList.lines().filter { it.isNotEmpty() }
         set(v) { folderList = v.joinToString("\n") }
     var useIndex by flag(true)
+
+    private var artistSeparators by text("")
+    private var artistExceptions by text("")
+    private var splitGenres by flag(false)
+    private var excludedFolders by text("")
+    private var shortestSeconds by number(0)
+    /** How names are split and what is hidden. */
+    var rules: LibraryRules
+        get() {
+            fun list(s: String) = s.lines().filter { it.isNotEmpty() }
+            return LibraryRules(list(artistSeparators), list(artistExceptions), splitGenres, list(excludedFolders), shortestSeconds)
+        }
+        set(v) {
+            artistSeparators = v.artistSeparators.joinToString("\n"); artistExceptions = v.artistExceptions.joinToString("\n")
+            splitGenres = v.splitGenres; excludedFolders = v.excludedFolders.joinToString("\n"); shortestSeconds = v.shortestSeconds
+        }
+
+    /** Text that heads each group of a song list, in title formatting; empty for none. */
+    var songGrouping by text("")
+    /** What stands below the title of a song, in title formatting; empty for artist and album. */
+    var songLine by text("")
+    var filtersOpen by flag(false)
+    private var filterNames by text("Genre,Artist,Album")
+    var filterFacets: List<Facet>
+        get() = filterNames.split(',').mapNotNull { n -> Facet.entries.firstOrNull { it.name == n } }.distinct().take(4).ifEmpty { listOf(Facet.Genre) }
+        set(v) { filterNames = v.joinToString(",") { it.name } }
+    /** Whether an open playlist shows the others as tabs above it. */
+    var playlistTabs by flag(false)
+    /** The set aside queue in use; 0 for one without a name. */
+    var queueSlot by longNumber(0L)
 
     private var outputMode by text(OutputMode.Standard.name)
     private var crossfade by decimal(0f)

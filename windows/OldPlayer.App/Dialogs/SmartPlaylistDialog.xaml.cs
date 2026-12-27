@@ -60,6 +60,7 @@ public partial class SmartPlaylistDialog
         SortDescBox.Checked += (_, _) => UpdatePreview();
         SortDescBox.Unchecked += (_, _) => UpdatePreview();
         LimitBox.TextChanged += (_, _) => UpdatePreview();
+        QueryBox.TextChanged += (_, _) => UpdatePreview();
     }
 
     private void LoadSpec(SmartSpec spec)
@@ -68,8 +69,9 @@ public partial class SmartPlaylistDialog
         SortBox.SelectedItem = SortBox.Items.Cast<Choice>().FirstOrDefault(c => c.Value == spec.SortBy) ?? SortBox.Items[0];
         SortDescBox.IsChecked = spec.SortDesc;
         LimitBox.Text = spec.Limit.ToString();
+        QueryBox.Text = spec.Query;
         RuleRows.Children.Clear();
-        if (spec.Rules.Count == 0) AddRuleRow(new("rating", ">=", "4"));
+        if (spec.Rules.Count == 0 && spec.Query.Length == 0) AddRuleRow(new("rating", ">=", "4"));
         else foreach (var r in spec.Rules) AddRuleRow(r);
         UpdatePreview();
     }
@@ -131,12 +133,13 @@ public partial class SmartPlaylistDialog
         }
         _ = int.TryParse(LimitBox.Text.Trim(), out var limit);
         var sortBy = (SortBox.SelectedItem as Choice)?.Value ?? "";
-        return new SmartSpec(MatchMode.SelectedIndex == 0, rules, sortBy, SortDescBox.IsChecked == true, Math.Max(0, limit));
+        return new SmartSpec(MatchMode.SelectedIndex == 0, rules, sortBy, SortDescBox.IsChecked == true, Math.Max(0, limit), QueryBox.Text.Trim());
     }
 
     private void UpdatePreview()
     {
         if (PreviewText is null) return;
+        if (TrackQuery.Parse(QueryBox.Text, TrackQuery.NamesIn(_model.AllTracks), out var error) is null && error != null) { PreviewText.Text = error; return; }
         var count = SmartPlaylistEngine.Evaluate(_model.AllTracks, BuildSpec()).Count;
         PreviewText.Text = Tr($"当前匹配 {count} 首", $"{count} matching now");
     }

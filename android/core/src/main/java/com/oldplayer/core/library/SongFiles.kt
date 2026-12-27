@@ -75,7 +75,7 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
                 trackNo = number("track", "tracknumber"), discNo = number("disc", "discnumber"), durationMs = Math.round(i.seconds * 1000),
                 codec = if (ext in setOf("M4A", "MP4", "M4B", "MKA", "")) i.codec.uppercase() else ext, sampleRate = i.sampleRate, bitDepth = i.bitDepth,
                 channels = i.channels, bitRate = (i.bitRate / 1000).toInt(), trackGain = gain("replaygain_track_gain"), trackPeak = gain("replaygain_track_peak"),
-                albumGain = gain("replaygain_album_gain"), albumPeak = gain("replaygain_album_peak"),
+                albumGain = gain("replaygain_album_gain"), albumPeak = gain("replaygain_album_peak"), tags = TagSet.from(tags.map { it.key to it.value }),
             )
         }
     }

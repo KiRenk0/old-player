@@ -16,8 +16,8 @@ G="gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-pr
 ## 测试
 
 ```bash
-dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false             # 130 项，约 1.5 分钟
-(cd android && $G :core:testDebugUnitTest)                            # 32 项，SmbTest 跳过，约 40 秒
+dotnet test windows/OldPlayer.Tests -m:1 -nodeReuse:false             # 178 项，约 20–90 秒
+(cd android && $G :core:testDebugUnitTest)                            # 72 项，SmbTest 跳过，约 1.5 分钟
 ```
 
 - 只跑一部分：`--filter PluginTests`；`--tests "*PluginTest"`。
@@ -35,8 +35,9 @@ dotnet build windows/OldPlayer.App
 
 - Windows：`OldPlayer.exe --skin=ipod --page=now --section=Albums --viz=scope --do=next`，对正在运行的实例也有效。
   - 自动化时设 `OLDPLAYER_NO_FOCUS=1`，不抢键盘焦点。
-  - Debug 版另有 `--dialog=<设置页序号|tag|tags|rename|gain>`、`--pose=`、`--output=`、`--desktop=on|off`。
-- Android 不需要设备：`$G :app:testDebugUnitTest --tests "*PhoneShots"`（另有 `PageShots`、`TurnedShots`、`TabletShots`），图片在 `F:/oldplayer-tools/shots/android`。画不出可视化。
+  - Debug 版另有 `--dialog=<设置页序号|tag|tags|rename|gain>`、`--pose=`、`--output=`、`--desktop=on|off`，以及 `--search=`、`--filter=on|off`、`--group=<标题格式>`、`--open=<分组名>`、`--dialog=info|rules|smart`。
+  - 设 `OLDPLAYER_INSTANCE=-名字` 可以同时运行另一个实例，不打扰用户正在用的播放器。
+- Android 不需要设备：`$G :app:testDebugUnitTest --tests "*PhoneShots"`（另有 `PageShots`、`TurnedShots`、`TabletShots`、`LibraryPhoneShots`、`LibraryTabletShots`），图片在 `F:/oldplayer-tools/shots/android`。画不出可视化。
 - 可视化：`dotnet run --project windows/VizShots -- shared windows/ffmpeg <歌曲> <秒> <输出文件夹> [预设 id…]`。
 
 ## 设备（Debug 版）

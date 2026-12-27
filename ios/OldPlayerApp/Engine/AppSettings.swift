@@ -101,6 +101,36 @@ final class AppSettings: ObservableObject {
     @Published var importedBookmarks: [Data] {
         didSet { defaults.set(importedBookmarks, forKey: Keys.importedBookmarks) }
     }
+    /// How names are split and what is hidden.
+    @Published var libraryRules: LibraryRules {
+        didSet {
+            if let data = try? JSONEncoder().encode(libraryRules) {
+                defaults.set(data, forKey: Keys.libraryRules)
+            }
+        }
+    }
+    /// Text that heads each group of a song list, in title formatting; empty for none.
+    @Published var songGrouping: String {
+        didSet { defaults.set(songGrouping, forKey: Keys.songGrouping) }
+    }
+    /// What stands below the title of a song, in title formatting; empty for artist and album.
+    @Published var songLine: String {
+        didSet { defaults.set(songLine, forKey: Keys.songLine) }
+    }
+    @Published var filtersOpen: Bool {
+        didSet { defaults.set(filtersOpen, forKey: Keys.filtersOpen) }
+    }
+    @Published var filterFacets: [Facet] {
+        didSet { defaults.set(filterFacets.map(\.rawValue), forKey: Keys.filterFacets) }
+    }
+    /// Whether an open playlist shows the others as tabs above it.
+    @Published var playlistTabs: Bool {
+        didSet { defaults.set(playlistTabs, forKey: Keys.playlistTabs) }
+    }
+    /// The set aside queue in use; 0 for one without a name.
+    @Published var queueSlot: Int64 {
+        didSet { defaults.set(NSNumber(value: queueSlot), forKey: Keys.queueSlot) }
+    }
     /// Strictly OFF by default until the user explicitly enables System Media Library sync.
     @Published var mediaLibrarySyncEnabled: Bool {
         didSet { defaults.set(mediaLibrarySyncEnabled, forKey: Keys.mediaLibrarySyncEnabled) }
@@ -180,6 +210,13 @@ final class AppSettings: ObservableObject {
         static let lastFmApiKey = "op.lastFmApiKey"
         static let lastFmUsername = "op.lastFmUsername"
         static let sortOrder = "op.sortOrder"
+        static let libraryRules = "op.libraryRules"
+        static let songGrouping = "op.songGrouping"
+        static let songLine = "op.songLine"
+        static let filtersOpen = "op.filtersOpen"
+        static let filterFacets = "op.filterFacets"
+        static let playlistTabs = "op.playlistTabs"
+        static let queueSlot = "op.queueSlot"
         static let importedBookmarks = "op.importedBookmarks"
         static let mediaLibrarySyncEnabled = "op.mediaLibrarySyncEnabled"
         static let includeCloudMediaItems = "op.includeCloudMediaItems"
@@ -236,6 +273,14 @@ final class AppSettings: ObservableObject {
         self.lastFmApiKey = defaults.string(forKey: Keys.lastFmApiKey) ?? ""
         self.lastFmUsername = defaults.string(forKey: Keys.lastFmUsername) ?? ""
         self.sortOrder = OldPlayerCore.SortOrder(rawValue: defaults.string(forKey: Keys.sortOrder) ?? "") ?? .title
+        self.libraryRules = defaults.data(forKey: Keys.libraryRules).flatMap { try? JSONDecoder().decode(LibraryRules.self, from: $0) } ?? LibraryRules()
+        self.songGrouping = defaults.string(forKey: Keys.songGrouping) ?? ""
+        self.songLine = defaults.string(forKey: Keys.songLine) ?? ""
+        self.filtersOpen = defaults.bool(forKey: Keys.filtersOpen)
+        let columns = (defaults.stringArray(forKey: Keys.filterFacets) ?? []).compactMap { Facet(rawValue: $0) }
+        self.filterFacets = columns.isEmpty ? [.genre, .artist, .album] : columns
+        self.playlistTabs = defaults.bool(forKey: Keys.playlistTabs)
+        self.queueSlot = (defaults.object(forKey: Keys.queueSlot) as? NSNumber)?.int64Value ?? 0
         self.importedBookmarks = (defaults.array(forKey: Keys.importedBookmarks) as? [Data]) ?? []
         self.mediaLibrarySyncEnabled = defaults.bool(forKey: Keys.mediaLibrarySyncEnabled)
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)

@@ -175,4 +175,32 @@ class EngineTest {
             p.close()
         }
     }
+
+    @Test fun anotherQueuePlaysOnOnlyWhenSomethingPlayed() {
+        val db = com.oldplayer.core.library.LibraryDb(android.content.ContextWrapper(null))
+        val p = Player(db, { _, _ -> Ramp(480_000) }) { r, fill, _ -> Card(r, fill, heard) }
+        try {
+            engine = p.engine
+            val names = java.util.concurrent.LinkedBlockingQueue<String>()
+            p.onStarted = { names.add(it.title) }
+            fun next() = names.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+            val songs = (1L..3L).map { com.oldplayer.core.library.Track(id = it, uri = "$it", title = "$it", durationMs = 600_000) }
+            // Nothing plays: the place is kept, and nothing starts.
+            p.switchQueue(songs, 1, 1.5)
+            assertNull(names.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertEquals(1.5, p.position, 0.001)
+            assertEquals("2", p.current.value?.track?.title)
+            p.toggle()
+            assertEquals("2", next())
+            p.switchQueue(listOf(songs[2], songs[0]), 0, 0.0) // at once, before the engine says that it plays
+            assertEquals("3", next())
+            assertEquals(2, p.queue.value.size)
+            p.switchQueue(emptyList(), 0, 0.0)
+            assertNull(p.current.value)
+        } finally {
+            p.close()
+        }
+        assertEquals(listOf(false, true, true, false), listOf(1999L, 2000L, 30_000L, 30_001L).map { com.oldplayer.core.library.LibraryDb.countsAsSkip(it, 300_000) })
+        assertFalse(com.oldplayer.core.library.LibraryDb.countsAsSkip(5000, 10_000)) // half of it was heard
+    }
 }

@@ -74,10 +74,39 @@ public struct BackupTrackMeta: Codable, Equatable, Sendable {
     public var playCount: Int
     public var lastPlayedAt: Int64?
     public var lyricOffsetMs: Int
+    // Optional because backups made before 1.11 do not have them.
+    public var firstPlayedAt: Int64?
+    public var skipCount: Int?
+    public var resumeMs: Int64?
+    public var bookmarks: [BackupBookmark]?
 
-    public init(ref: BackupTrackRef, rating: Int, playCount: Int, lastPlayedAt: Int64?, lyricOffsetMs: Int) {
+    public init(ref: BackupTrackRef, rating: Int, playCount: Int, lastPlayedAt: Int64?, lyricOffsetMs: Int,
+                firstPlayedAt: Int64? = nil, skipCount: Int? = nil, resumeMs: Int64? = nil, bookmarks: [BackupBookmark]? = nil) {
         self.ref = ref; self.rating = rating; self.playCount = playCount
         self.lastPlayedAt = lastPlayedAt; self.lyricOffsetMs = lyricOffsetMs
+        self.firstPlayedAt = firstPlayedAt; self.skipCount = skipCount
+        self.resumeMs = resumeMs; self.bookmarks = bookmarks
+    }
+
+    /// Leaves out songs there is nothing to remember about.
+    static func allOf(db: LibraryDb, tracks: [Track]) throws -> [BackupTrackMeta] {
+        let marks = Dictionary(grouping: try db.bookmarks(), by: { $0.trackId })
+        return tracks.compactMap { t -> BackupTrackMeta? in
+            let own = (marks[t.id] ?? []).map { BackupBookmark(positionMs: $0.positionMs, name: $0.name, createdAt: $0.createdAt) }
+            if t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == nil && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0 && own.isEmpty { return nil }
+            return BackupTrackMeta(ref: .from(t), rating: t.rating, playCount: t.playCount, lastPlayedAt: t.lastPlayedAt, lyricOffsetMs: t.lyricOffsetMs,
+                                   firstPlayedAt: t.firstPlayedAt, skipCount: t.skipCount, resumeMs: t.resumeMs, bookmarks: own.isEmpty ? nil : own)
+        }
+    }
+}
+
+public struct BackupBookmark: Codable, Equatable, Sendable {
+    public var positionMs: Int64
+    public var name: String
+    public var createdAt: Int64
+
+    public init(positionMs: Int64, name: String, createdAt: Int64) {
+        self.positionMs = positionMs; self.name = name; self.createdAt = createdAt
     }
 }
 
@@ -85,9 +114,10 @@ public struct BackupPlaylist: Codable, Equatable, Sendable {
     public var name: String
     public var createdAt: Int64
     public var items: [BackupTrackRef]
+    public var folder: String?
 
-    public init(name: String, createdAt: Int64, items: [BackupTrackRef]) {
-        self.name = name; self.createdAt = createdAt; self.items = items
+    public init(name: String, createdAt: Int64, items: [BackupTrackRef], folder: String? = nil) {
+        self.name = name; self.createdAt = createdAt; self.items = items; self.folder = folder
     }
 }
 
@@ -95,9 +125,10 @@ public struct BackupSmartPlaylist: Codable, Equatable, Sendable {
     public var name: String
     public var rulesJson: String
     public var createdAt: Int64
+    public var folder: String?
 
-    public init(name: String, rulesJson: String, createdAt: Int64) {
-        self.name = name; self.rulesJson = rulesJson; self.createdAt = createdAt
+    public init(name: String, rulesJson: String, createdAt: Int64, folder: String? = nil) {
+        self.name = name; self.rulesJson = rulesJson; self.createdAt = createdAt; self.folder = folder
     }
 }
 
@@ -170,14 +201,8 @@ public enum Backup {
         let byId = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
 
-        let tracks = all.filter { $0.rating > 0 || $0.playCount > 0 || $0.lastPlayedAt != nil || $0.lyricOffsetMs != 0 }
-            .map { BackupTrackMeta(ref: .from($0), rating: $0.rating, playCount: $0.playCount, lastPlayedAt: $0.lastPlayedAt, lyricOffsetMs: $0.lyricOffsetMs) }
-
-        let playlists = try db.allPlaylists().map { p in
-            let items = try db.playlistTracks(playlistId: p.id).map(BackupTrackRef.from)
-            return BackupPlaylist(name: p.name, createdAt: p.createdAt, items: items)
-        }
-        let smart = try db.allSmartPlaylists().map { BackupSmartPlaylist(name: $0.name, rulesJson: $0.rulesJson, createdAt: $0.createdAt) }
+        let tracks = try BackupTrackMeta.allOf(db: db, tracks: all)
+        let (playlists, smart) = try lists(db: db)
         let history = try db.allHistory().compactMap { h -> BackupHistory? in
             guard let t = byId[h.trackId] else { return nil }
             return BackupHistory(ref: .from(t), playedAt: h.playedAt, listenedMs: h.listenedMs)
@@ -197,6 +222,19 @@ public enum Backup {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try enc.encode(payload)
         return String(decoding: data, as: UTF8.self)
+    }
+
+    static func lists(db: LibraryDb) throws -> ([BackupPlaylist], [BackupSmartPlaylist]) {
+        var folders: [Int64: String] = [:]
+        for f in try db.playlistFolders() { folders[f.id] = f.name }
+        let playlists = try db.allPlaylists().map { p -> BackupPlaylist in
+            let items = try db.playlistTracks(playlistId: p.id).map(BackupTrackRef.from)
+            return BackupPlaylist(name: p.name, createdAt: p.createdAt, items: items, folder: p.folderId.flatMap { folders[$0] })
+        }
+        let smart = try db.allSmartPlaylists().map { s -> BackupSmartPlaylist in
+            BackupSmartPlaylist(name: s.name, rulesJson: s.rulesJson, createdAt: s.createdAt, folder: s.folderId.flatMap { folders[$0] })
+        }
+        return (playlists, smart)
     }
 
     public static func parse(_ json: String) throws -> BackupData {
@@ -248,8 +286,20 @@ public enum Backup {
         var matched = 0
         for m in data.tracks {
             guard let t = resolve(m.ref) else { continue }
-            try db.restoreTrackMeta(id: t.id, rating: m.rating, playCount: m.playCount, lastPlayedAt: m.lastPlayedAt, lyricOffsetMs: m.lyricOffsetMs)
+            try db.restoreTrackMeta(id: t.id, rating: m.rating, playCount: m.playCount, lastPlayedAt: m.lastPlayedAt, lyricOffsetMs: m.lyricOffsetMs,
+                                    firstPlayedAt: m.firstPlayedAt, skipCount: m.skipCount, resumeMs: m.resumeMs)
+            for b in m.bookmarks ?? [] { try db.addBookmark(trackId: t.id, positionMs: b.positionMs, name: b.name, createdAt: b.createdAt) }
             matched += 1
+        }
+
+        var folders: [String: Int64] = [:]
+        for f in try db.playlistFolders() { folders[f.name.lowercased()] = f.id }
+        func putInFolder(_ id: Int64, smart: Bool, _ folder: String?) throws {
+            guard let folder, !folder.isEmpty else { return }
+            let to: Int64
+            if let known = folders[folder.lowercased()] { to = known } else { to = try db.createPlaylistFolder(name: folder) }
+            folders[folder.lowercased()] = to
+            try db.movePlaylist(id: id, smart: smart, folder: to)
         }
 
         var existingPl: [String: [Int64]] = [:]
@@ -262,6 +312,7 @@ public enum Backup {
             if existingPl[p.name.lowercased()] == ids { continue }
             let pid = try db.createPlaylist(name: p.name)
             if !ids.isEmpty { try db.setPlaylistTracks(playlistId: pid, trackIds: ids) }
+            try putInFolder(pid, smart: false, p.folder)
             existingPl[p.name.lowercased()] = ids
             plRestored += 1
         }
@@ -271,7 +322,8 @@ public enum Backup {
         for s in data.smartPlaylists {
             let key = "\(s.name.lowercased())\u{001F}\(s.rulesJson)"
             if !existingSmart.insert(key).inserted { continue }
-            try db.createSmartPlaylist(name: s.name, rulesJson: s.rulesJson, createdAt: s.createdAt)
+            let sid = try db.createSmartPlaylist(name: s.name, rulesJson: s.rulesJson, createdAt: s.createdAt)
+            try putInFolder(sid, smart: true, s.folder)
             smartRestored += 1
         }
 

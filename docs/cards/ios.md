@@ -20,7 +20,9 @@ ios/
 │   │   ├── Lyrics.swift         # LRC / 逐字增强 LRC / SPL / SRT / TTML 解析
 │   │   ├── Dsp.swift            # 10 段 EQ、Limiter、ReplayGain、AudioTap
 │   │   ├── Loudness.swift       # EBU R128 / ITU-R BS.1770-4 响度测量
-│   │   ├── LibraryDb.swift      # SQLite3 C API（v3 表结构 + v1→v2→v3 迁移 + setAlbumGain）
+│   │   ├── LibraryDb.swift      # SQLite3 C API（v4 表结构 + v1→v4 迁移 + setAlbumGain）
+│   │   ├── TitleFormat.swift、TrackQuery.swift、TagSet.swift、ExtraTags.swift  # 标题格式化、查询、自定义标签
+│   │   ├── LibraryViews.swift、LibraryList.swift  # 分组、文件夹树、隐藏规则；筛选与分组的列表逻辑
 │   │   ├── VizCore.swift        # 2048 点 FFT AudioAnalyzer、VizBook、AlchemyDirector、VizQuality
 │   │   ├── PlaybackQueue.swift  # 队列、随机、循环、睡眠“播完这首停止”、位置恢复
 │   │   ├── ErrorLog.swift       # 本地错误日志（256 KB 轮转）
@@ -45,6 +47,7 @@ ios/
 │       ├── SharedDataTests.swift      # 对齐 shared/testdata/core.json（歌词/CUE/编码/DSP）
 │       ├── LibraryAndVizTests.swift   # DB v1 迁移、Upsert 不变式、预设与队列测试
 │       ├── Phase2Tests.swift          # 智能列表/M3U/查重/备份/年报/同步/Last.fm/AutoEq/ZIP/JS 插件
+│       ├── QueryTests.swift、ViewsTests.swift、LibraryListTests.swift  # 对齐 query.json、views.json；筛选、分组、CarPlay 规则
 │       └── Phase3Tests.swift          # 8 套皮肤/专辑增益/在线封面/插件目录/更新/本地统计/DLNA/媒体库 URI
 └── OldPlayerApp/
     ├── OldPlayerApp.swift       # @main 入口、6 个独立 fileImporter、TrackInfoSheet、onOpenURL、Toast
@@ -52,6 +55,7 @@ ios/
     ├── Assets.xcassets/         # AppIcon.appiconset（1024×1024 不透明 RGB AppIcon-1024.png → Assets.car）
     ├── Engine/                  # 双卡座 AVAudioEngine（含系统音乐引擎回退）、MediaLibrarySync（含 512 MB PCM .caf 缓存）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
     ├── Visuals/                 # Metal 着色器（OldPlayerViz.metal）+ MTKView 渲染器
+    ├── Engine/LibraryShelf.swift、UI/LibraryParts.swift  # 更多视图、筛选、分组、播放列表文件夹、多队列（1.12，尚未编译验证）
     ├── UI/                      # SharedUI（AirPlayRoutePicker/TrackInfoSheet/IndexStrip/BatchSelectionBar）、CoverFlowView、SettingsSheet、YearReportView、ToolsSheets（含 CastSheetView 与官方插件目录）
     └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin（6/7 代拉丝铝原版风格 + UIKit 原生低延迟转盘防误触/惯性滚动/真实电量/菱形拖进度）、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
 ```

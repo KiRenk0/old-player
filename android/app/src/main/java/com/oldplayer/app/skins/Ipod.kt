@@ -82,14 +82,20 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
             Entry(t("歌曲", "Songs"), true) { later { val all = ui.allSongs(); { songs(t("歌曲", "Songs"), all) } } } +
             Entry(t("最近播放", "Recently Played"), true) { later { val all = ui.recent(100); { songs(t("最近播放", "Recently Played"), all) } } } +
             Entry(t("最近添加", "Recently Added"), true) { later { val all = ui.tracks.sortedByDescending { it.addedAt }; { songs(t("最近添加", "Recently Added"), all) } } } +
-            Entry(t("我喜欢的", "Favorites"), true) { later { val all = ui.tracks.filter { it.rating >= 4 }.sortedByDescending { it.rating }; { songs(t("我喜欢的", "Favorites"), all) } } })
+            Entry(t("我喜欢的", "Favorites"), true) { later { val all = ui.tracks.filter { it.rating >= 4 }.sortedByDescending { it.rating }; { songs(t("我喜欢的", "Favorites"), all) } } } +
+            Entry(t("更多视图", "More Views"), true) { screen({ t("更多视图", "More Views") }, false, Section.further.map { s -> Entry(s.title, true) { if (s == Section.Folders) folders(null) else later { val all = ui.groups(s, ui.tracks); { groups(s, all) } } } }) })
+
+    private fun folders(open: Group?): Unit = later {
+        val all = ui.shelf.folders(open, ui.tracks)
+        if (all == null) ({ songs(open!!.title, open.tracks) }) else ({ screen({ open?.title ?: Section.Folders.title }, true, all.map { g -> Entry(g.title, true, g.cover) { if (g.folder == null) songs(open?.title ?: g.title, g.tracks) else folders(g) } }) })
+    }
 
     /** Sorting thousands of names must not hold up the wheel. */
     private fun later(work: () -> () -> Unit) { scope.launch { withContext(Dispatchers.Default) { work() }() } }
 
     private fun groups(s: Section, all: List<Group>) = screen({ s.title }, s != Section.Albums, all.map { g -> Entry(g.title, true, g.cover) { open(s, g) } })
     private fun open(s: Section, g: Group) {
-        val albums = if (s == Section.Artists || s == Section.Genres) ui.groups(Section.Albums, g.tracks) else emptyList()
+        val albums = if (s != Section.Playlists && s != Section.Albums) ui.groups(Section.Albums, g.tracks) else emptyList()
         if (albums.size < 2) songs(g.title, g.tracks)
         else screen({ g.title }, false, listOf(Entry(t("全部歌曲", "All Songs"), true, g.cover) { songs(g.title, g.tracks) }) + albums.map { a -> Entry(a.title, true, a.cover) { songs(a.title, a.tracks) } })
     }
@@ -101,6 +107,8 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("滴答声", "Clicker"), value = { if (clicks) t("开", "On") else t("关", "Off") }) { clicks = !clicks; ui.settings.wheelClicks = clicks },
         Entry(t("播放速度", "Playback speed"), value = { "${ui.settings.engine.playbackSpeed}x" }) { ui.speedMenu() },
         Entry(t("睡眠定时器", "Sleep timer"), value = { ui.sleepText }) { ui.sleepMenu() },
+        Entry(t("播放队列", "Queues"), true) { ui.shelf.queues() },
+        Entry(t("歌曲信息", "Song Info"), true) { ui.track?.let { ui.windows.add(Window.Info(it)) } },
         Entry(t("画中画迷你模式", "Picture-in-picture")) { ui.wish(Wish.EnterPip) },
         Entry(t("皮肤", "Skin"), true) { screen({ t("皮肤", "Skin") }, true, Skin.entries.map { s -> Entry(s.title) { ui.wear(s) } }) },
         Entry(t("重新扫描音乐", "Scan for Music")) { ui.music.rescan(true) },

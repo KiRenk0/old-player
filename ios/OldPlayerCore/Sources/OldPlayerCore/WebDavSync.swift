@@ -65,13 +65,9 @@ public enum WebDavSync {
     public static func exportLocal(db: LibraryDb) throws -> SyncSnapshot {
         let all = try db.allTracks()
         let byId = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-        let tracks = all.filter { $0.rating > 0 || $0.playCount > 0 || $0.lastPlayedAt != nil || $0.lyricOffsetMs != 0 }
-            .map { BackupTrackMeta(ref: .from($0), rating: $0.rating, playCount: $0.playCount, lastPlayedAt: $0.lastPlayedAt, lyricOffsetMs: $0.lyricOffsetMs) }
+        let tracks = try BackupTrackMeta.allOf(db: db, tracks: all)
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-        let playlists = try db.allPlaylists().map { p in
-            BackupPlaylist(name: p.name, createdAt: p.createdAt, items: try db.playlistTracks(playlistId: p.id).map(BackupTrackRef.from))
-        }
-        let smart = try db.allSmartPlaylists().map { BackupSmartPlaylist(name: $0.name, rulesJson: $0.rulesJson, createdAt: $0.createdAt) }
+        let (playlists, smart) = try Backup.lists(db: db)
         let history = try db.allHistory().compactMap { h -> BackupHistory? in
             guard let t = byId[h.trackId] else { return nil }
             return BackupHistory(ref: .from(t), playedAt: h.playedAt, listenedMs: h.listenedMs)
@@ -103,7 +99,12 @@ public enum WebDavSync {
             else { rating = l.rating }
             let offset = (r.lyricOffsetMs != 0 && l.lyricOffsetMs == 0) ? r.lyricOffsetMs : l.lyricOffsetMs
             let last: Int64? = [l.lastPlayedAt, r.lastPlayedAt].compactMap { $0 }.max()
-            trackMap[k] = BackupTrackMeta(ref: l.ref, rating: rating, playCount: max(l.playCount, r.playCount), lastPlayedAt: last, lyricOffsetMs: offset)
+            let first: Int64? = [l.firstPlayedAt, r.firstPlayedAt].compactMap { $0 }.min()
+            let resume: Int64 = (l.resumeMs ?? 0) > 0 ? (l.resumeMs ?? 0) : (r.resumeMs ?? 0)
+            var places: Set<Int64> = []
+            let marks = ((l.bookmarks ?? []) + (r.bookmarks ?? [])).filter { places.insert($0.positionMs).inserted }.sorted { $0.positionMs < $1.positionMs }
+            trackMap[k] = BackupTrackMeta(ref: l.ref, rating: rating, playCount: max(l.playCount, r.playCount), lastPlayedAt: last, lyricOffsetMs: offset,
+                                          firstPlayedAt: first, skipCount: max(l.skipCount ?? 0, r.skipCount ?? 0), resumeMs: resume, bookmarks: marks.isEmpty ? nil : marks)
         }
 
         var plMap: [String: BackupPlaylist] = [:]
@@ -125,7 +126,7 @@ public enum WebDavSync {
             for item in r.items where seen.insert(trackKey(item)).inserted {
                 mergedItems.append(item)
             }
-            plMap[k] = BackupPlaylist(name: l.name, createdAt: l.createdAt, items: mergedItems)
+            plMap[k] = BackupPlaylist(name: l.name, createdAt: l.createdAt, items: mergedItems, folder: l.folder ?? r.folder)
         }
 
         var smartMap: [String: BackupSmartPlaylist] = [:]

@@ -118,6 +118,7 @@
                     <Button Style="{StaticResource GlossButton}" Content="{c:Tr '重新扫描', 'Scan again'}" Command="{Binding RescanCommand}"/>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,8,0,0" Text="{c:Tr '局域网共享按 \\\\服务器\\共享 的形式添加即可。移除文件夹不会删除里面的文件。', 'Add network shares as \\\\server\\share. Removing a folder does not delete its files.'}"/>
+                <Button DockPanel.Dock="Bottom" Style="{StaticResource GlossButton}" Content="{c:Tr '曲库显示：拆分艺术家、隐藏文件夹和短曲…', 'Library display: split artists, hide folders and short songs…'}" Click="OnLibraryRules" HorizontalAlignment="Left" Margin="0,12,0,0"/>
                 <ListBox x:Name="FolderList" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource GlassRow}"/>
             </DockPanel>
 

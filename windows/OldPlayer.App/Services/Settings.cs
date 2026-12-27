@@ -2,9 +2,13 @@ using System.IO;
 using System.Text.Json;
 using OldPlayer.Core;
 using OldPlayer.Core.Audio;
+using OldPlayer.Core.Library;
 using OldPlayer.Core.Sources;
 
 namespace OldPlayer.App.Services;
+
+/// <summary>A column the listener chose: one of the known ones, or a pattern with a heading of its own. Width 0 is the usual one.</summary>
+public sealed record SongColumn(string Id, string Pattern = "", string Title = "", double Width = 0);
 
 public sealed class Settings
 {
@@ -14,6 +18,19 @@ public sealed class Settings
     public string Viz { get; set; } = "alchemy";
     public bool VizLowRes { get; set; }
     public List<string> Folders { get; set; } = [];
+    /// <summary>How names are split and what is hidden.</summary>
+    public LibraryRules Library { get; set; } = LibraryRules.None;
+    /// <summary>Columns of the song list; empty for the usual ones.</summary>
+    public List<SongColumn> SongColumns { get; set; } = [];
+    /// <summary>See <see cref="ViewModels.MainViewModel.SongGrouping"/>.</summary>
+    public string SongGrouping { get; set; } = "";
+    public bool SongCheckBoxes { get; set; }
+    public bool FiltersOpen { get; set; }
+    public List<Facet> FilterFacets { get; set; } = [Facet.Genre, Facet.Artist, Facet.Album];
+    public bool PlaylistTabs { get; set; }
+    public List<long> ClosedPlaylistFolders { get; set; } = [];
+    /// <summary>The saved queue in use, or 0 for one without a name.</summary>
+    public long QueueSlot { get; set; }
     public List<SourceConfig> Sources { get; set; } = [];
     public long CacheLimitMb { get; set; } = 2048;
 

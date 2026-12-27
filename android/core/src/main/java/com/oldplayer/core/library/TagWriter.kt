@@ -117,14 +117,15 @@ class TagWriter(private val context: Context, private val files: SongFiles) {
     }
 
     companion object {
-        /** What [pattern] would make of the names, to be looked at before anything happens. */
+        /** What [pattern] would make of the names, to be looked at before anything happens. A %pattern% that makes no sense is a PatternException. */
         fun plan(tracks: List<Track>, pattern: String): List<RenameStep> {
             val taken = HashSet<String>()
+            val format = if (TitleFormat.isPattern(pattern)) TitleFormat.parse(pattern) else null
             return tracks.filter { !it.isNetwork && !it.isCue }.mapNotNull { s ->
                 val old = Track.nameOf(s.uri)
                 // A song without a number loses the number and what separates it from the rest.
                 val mine = if (s.trackNo > 0) pattern else Regex("\\{track\\}[\\s._-]*").replace(pattern, "")
-                val bare = clean(Regex("\\{(track|disc|title|artist|album|year)\\}").replace(mine) { m ->
+                val bare = if (format != null) clean(format.apply(s)) else clean(Regex("\\{(track|disc|title|artist|album|year)\\}").replace(mine) { m ->
                     when (m.groupValues[1]) { "track" -> "%02d".format(s.trackNo); "disc" -> "${maxOf(1, s.discNo)}"; "title" -> s.displayTitle; "artist" -> s.displayArtist; "album" -> s.displayAlbum; else -> if (s.year > 0) "${s.year}" else "" }
                 })
                 val name = "$bare.${old.substringAfterLast('.')}"

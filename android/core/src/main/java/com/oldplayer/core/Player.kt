@@ -92,11 +92,31 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         synchronized(lock) {
             if (entries.isNotEmpty()) return
             fillQueue(tracks, index)
-            val cur = _current.value?.track
-            val durSec = (cur?.durationMs ?: 0L) / 1000.0
-            resumeFrom = if (positionSec <= 0.0 || (durSec > 0 && positionSec >= durSec - 1.0)) 0.0 else positionSec
+            resumeAt(positionSec)
         }
         seeks.update { it + 1 }
+    }
+
+    /** Takes up another queue where it was left. It plays on when something was playing. */
+    fun switchQueue(tracks: List<Track>, index: Int, positionSec: Double) {
+        val playing = synchronized(lock) { opening || engine.state == PlaybackState.Playing } // a song still being opened is on its way
+        recordListening()
+        if (!playing) replace { engine.stop() }
+        val (e, from) = synchronized(lock) {
+            fillQueue(tracks, index)
+            resumeAt(positionSec)
+            failures = 0
+            if (!playing || _current.value == null) _playing.value = null
+            _current.value to resumeFrom
+        }
+        if (playing) { if (e != null) start(e, from) else replace { engine.stop() } }
+        seeks.update { it + 1 }
+    }
+
+    /** The end of a song is no place to go on from. */
+    private fun resumeAt(seconds: Double) {
+        val length = (_current.value?.track?.durationMs ?: 0L) / 1000.0
+        resumeFrom = if (seconds <= 0.0 || (length > 0 && seconds >= length - 1.0)) 0.0 else seconds
     }
 
     private fun fillQueue(tracks: List<Track>, index: Int) {
@@ -210,25 +230,27 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     private var newest = 0
     private var newestSeek = 0
     private var startsWaiting = 0
+    private var opening = false // the newest order is a song that has not begun yet
 
     private fun order(act: () -> Unit) { orders.execute { try { act() } catch (e: Exception) { _messages.tryEmit(e.message ?: e.toString()) } } }
 
     /** Replaces whatever was playing or still waiting to play. */
-    private fun replace(act: () -> Unit) {
+    private fun replace(opens: Boolean = false, act: () -> Unit) {
         val mine: Int
         synchronized(lock) {
             reading.set(true)
             reading = AtomicBoolean()
             mine = ++newest
             startsWaiting++
+            opening = opens
         }
-        order { try { if (mine == synchronized(lock) { newest }) act() } finally { synchronized(lock) { startsWaiting-- } } }
+        order { try { if (mine == synchronized(lock) { newest }) act() } finally { synchronized(lock) { startsWaiting--; if (mine == newest) opening = false } } }
     }
 
     private fun start(e: QueueEntry, from: Double = 0.0) {
         recordListening()
         _current.value = e
-        replace {
+        replace(true) {
             val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit(t("正在连接“${e.track.displayTitle}”…", "Connecting to “${e.track.displayTitle}”…")) }, 1, TimeUnit.SECONDS) else null
             try { engine.play(item(e), from) } finally { slow?.cancel(false) }
             seeks.update { it + 1 }
@@ -250,7 +272,7 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
     }
     fun pause() = order { engine.pause() }
     fun toggle() { if (state.value == PlaybackState.Playing) pause() else play() }
-    fun next() { neighbour(1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; start(it) } }
+    fun next() { neighbour(1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; recordListening(true); start(it) } }
     /** Restarts the track first, like the iPod did, and goes back only near its beginning. */
     fun previous() { if (position > 3) seek(0.0) else neighbour(-1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; start(it) } }
     fun stop() { recordListening(); synchronized(lock) { resumeFrom = 0.0 }; replace { engine.stop() } }
@@ -326,14 +348,18 @@ class Player(private val library: LibraryDb, private val open: (Track, cancelled
         listeningSince = if (run) now else 0
     }
 
-    private fun recordListening() {
+    private fun recordListening(passedOver: Boolean = false) {
         val (track, began, ms) = synchronized(lock) {
             clock(false)
             val t = listeningTo
             listeningTo = null
             Triple(t, startedAt, listenedMs).also { listenedMs = 0 }
         }
-        if (track == null || track.id <= 0 || !LibraryDb.countsAsPlay(ms, track.durationMs)) return
+        if (track == null || track.id <= 0) return
+        if (!LibraryDb.countsAsPlay(ms, track.durationMs)) {
+            if (passedOver && LibraryDb.countsAsSkip(ms, track.durationMs)) waiting.execute { library.recordSkip(track.id) }
+            return
+        }
         waiting.execute { library.recordPlay(track.id, ms); onPlayed(track, began, ms) }
     }
 

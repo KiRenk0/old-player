@@ -83,14 +83,18 @@ public partial class IpodWindow
         new(Tr("最近播放", "Recently played"), () => Push(SongPage(Tr("最近播放", "Recently played"), [.. Model.Library.RecentHistory(100).Select(h => h.Track).DistinctBy(t => t.Id)])), true),
         new(Tr("最近添加", "Recently added"), () => Push(SongPage(Tr("最近添加", "Recently added"), [.. Model.AllTracks.OrderByDescending(t => t.AddedAt)])), true),
         new(Tr("我喜欢的", "Favorites"), () => Push(SongPage(Tr("我喜欢的", "Favorites"), [.. Model.AllTracks.Where(t => t.Rating >= 4).OrderByDescending(t => t.Rating).ThenBy(t => t.DisplayTitle, StringComparer.CurrentCultureIgnoreCase)])), true),
+        new(Tr("更多视图", "More Views"), () => Push(new Page(Tr("更多视图", "More Views"), [.. MainViewModel.MoreViews.Select(s => new IpodEntry(MainViewModel.SectionName(s), () => Push(s == Section.Folders ? FolderPage(null) : GroupPage(s)), true))], false)), true),
     ], false);
+
+    private Page FolderPage(GroupItem? open) => new(open?.Title ?? MainViewModel.SectionName(Section.Folders),
+        [.. Model.FolderGroups(open).Select(g => new IpodEntry(g.Title, () => Push(g is { Folder.Folders.Count: > 0 } ? FolderPage(g) : SongPage(g.Folder is null ? open!.Title : g.Title, g.Tracks)), true, g.Cover))], true);
 
     private Page GroupPage(Section section) => new(MainViewModel.SectionName(section),
         [.. Model.GroupsOf(section, Model.AllTracks).Select(g => new IpodEntry(g.Title, () => OpenGroup(section, g), true, g.Cover))], section != Section.Albums);
 
     private void OpenGroup(Section section, GroupItem g)
     {
-        var albums = section is Section.Artists or Section.Genres ? Model.GroupsOf(Section.Albums, g.Tracks) : [];
+        var albums = section is Section.Artists or Section.Genres or Section.AlbumArtists or Section.Composers or Section.Years or Section.Decades ? Model.GroupsOf(Section.Albums, g.Tracks) : [];
         if (albums.Count < 2) { Push(SongPage(g.Title, g.Tracks)); return; }
         Push(new Page(g.Title, [new IpodEntry(Tr("全部歌曲", "All Songs"), () => Push(SongPage(g.Title, g.Tracks)), true, g.Cover),
             .. albums.Select(a => new IpodEntry(a.Title, () => Push(SongPage(a.Title, a.Tracks)), true, a.Cover))], false));

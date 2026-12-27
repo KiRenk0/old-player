@@ -31,9 +31,54 @@ data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: S
     }
 }
 
-data class BackupTrackMeta(val ref: BackupTrackRef, val rating: Int, val playCount: Int, val lastPlayedAt: Long?, val lyricOffsetMs: Int)
-data class BackupPlaylist(val name: String, val createdAt: Long, val items: List<BackupTrackRef>)
-data class BackupSmartPlaylist(val name: String, val rulesJson: String, val createdAt: Long)
+data class BackupTrackMeta(val ref: BackupTrackRef, val rating: Int, val playCount: Int, val lastPlayedAt: Long?, val lyricOffsetMs: Int,
+    val firstPlayedAt: Long? = null, val skipCount: Int = 0, val resumeMs: Long = 0, val bookmarks: List<BackupBookmark> = emptyList()) {
+    fun toJson() = JSONObject().apply {
+        put("ref", ref.toJson()); put("rating", rating); put("playCount", playCount)
+        lastPlayedAt?.let { put("lastPlayedAt", it) }
+        put("lyricOffsetMs", lyricOffsetMs)
+        firstPlayedAt?.let { put("firstPlayedAt", it) }
+        put("skipCount", skipCount); put("resumeMs", resumeMs)
+        if (bookmarks.isNotEmpty()) put("bookmarks", JSONArray().also { a -> for (b in bookmarks) a.put(JSONObject().apply { put("positionMs", b.positionMs); put("name", b.name); put("createdAt", b.createdAt) }) })
+    }
+
+    companion object {
+        fun parse(o: JSONObject): BackupTrackMeta {
+            val marks = o.optJSONArray("bookmarks") ?: JSONArray()
+            return BackupTrackMeta(BackupTrackRef.parse(o.getJSONObject("ref")), o.optInt("rating"), o.optInt("playCount"), if (o.isNull("lastPlayedAt")) null else o.optLong("lastPlayedAt"), o.optInt("lyricOffsetMs"),
+                if (o.isNull("firstPlayedAt")) null else o.optLong("firstPlayedAt"), o.optInt("skipCount"), o.optLong("resumeMs"),
+                (0 until marks.length()).map { marks.getJSONObject(it).let { b -> BackupBookmark(b.optLong("positionMs"), b.optString("name"), b.optLong("createdAt")) } })
+        }
+
+        /** Leaves out songs there is nothing to remember about. */
+        fun allOf(db: LibraryDb, tracks: List<Track>): List<BackupTrackMeta> {
+            val marks = db.bookmarks().groupBy { it.trackId }
+            return tracks.mapNotNull { t ->
+                val own = marks[t.id].orEmpty().map { BackupBookmark(it.positionMs, it.name, it.createdAt) }
+                if (t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == null && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0L && own.isEmpty()) null
+                else BackupTrackMeta(BackupTrackRef.from(t), t.rating, t.playCount, t.lastPlayedAt, t.lyricOffsetMs, t.firstPlayedAt, t.skipCount, t.resumeMs, own)
+            }
+        }
+    }
+}
+data class BackupBookmark(val positionMs: Long, val name: String, val createdAt: Long)
+data class BackupPlaylist(val name: String, val createdAt: Long, val items: List<BackupTrackRef>, val folder: String? = null) {
+    fun toJson() = JSONObject().apply {
+        put("name", name); put("createdAt", createdAt)
+        put("items", JSONArray().also { a -> items.forEach { a.put(it.toJson()) } })
+        folder?.let { put("folder", it) }
+    }
+    companion object {
+        fun parse(o: JSONObject): BackupPlaylist {
+            val items = o.optJSONArray("items") ?: JSONArray()
+            return BackupPlaylist(o.getString("name"), o.optLong("createdAt"), (0 until items.length()).map { BackupTrackRef.parse(items.getJSONObject(it)) }, if (o.isNull("folder")) null else o.optString("folder"))
+        }
+    }
+}
+data class BackupSmartPlaylist(val name: String, val rulesJson: String, val createdAt: Long, val folder: String? = null) {
+    fun toJson() = JSONObject().apply { put("name", name); put("rulesJson", rulesJson); put("createdAt", createdAt); folder?.let { put("folder", it) } }
+    companion object { fun parse(o: JSONObject) = BackupSmartPlaylist(o.getString("name"), o.getString("rulesJson"), o.optLong("createdAt"), if (o.isNull("folder")) null else o.optString("folder")) }
+}
 data class BackupHistory(val ref: BackupTrackRef, val playedAt: Long, val listenedMs: Long)
 
 data class BackupData(
@@ -75,28 +120,10 @@ object Backup {
                 settings.vizLowRes?.let { put("vizLowRes", it) }
                 settings.lyricStyle?.let { put("lyricStyle", it) }
             })
-            put("tracks", JSONArray().also { arr ->
-                for (t in all) if (t.rating > 0 || t.playCount > 0 || t.lastPlayedAt != null || t.lyricOffsetMs != 0)
-                    arr.put(JSONObject().apply {
-                        put("ref", BackupTrackRef.from(t).toJson())
-                        put("rating", t.rating)
-                        put("playCount", t.playCount)
-                        t.lastPlayedAt?.let { put("lastPlayedAt", it) }
-                        put("lyricOffsetMs", t.lyricOffsetMs)
-                    })
-            })
-            put("playlists", JSONArray().also { arr ->
-                for (p in db.playlists()) arr.put(JSONObject().apply {
-                    put("name", p.name)
-                    put("createdAt", System.currentTimeMillis())
-                    put("items", JSONArray().also { items -> db.playlistTracks(p.id).forEach { items.put(BackupTrackRef.from(it).toJson()) } })
-                })
-            })
-            put("smartPlaylists", JSONArray().also { arr ->
-                for (s in db.smartPlaylists()) arr.put(JSONObject().apply {
-                    put("name", s.name); put("rulesJson", s.rulesJson); put("createdAt", s.createdAt)
-                })
-            })
+            val (playlists, smart) = lists(db)
+            put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
+            put("playlists", JSONArray().also { arr -> for (p in playlists) arr.put(p.toJson()) })
+            put("smartPlaylists", JSONArray().also { arr -> for (s in smart) arr.put(s.toJson()) })
             put("history", JSONArray().also { arr ->
                 for (h in db.allHistory()) {
                     val t = byId[h.trackId] ?: continue
@@ -109,6 +136,12 @@ object Backup {
             })
         }
         return root.toString(2)
+    }
+
+    internal fun lists(db: LibraryDb): Pair<List<BackupPlaylist>, List<BackupSmartPlaylist>> {
+        val folders = db.playlistFolders().associate { it.id to it.name }
+        return db.playlists().map { p -> BackupPlaylist(p.name, System.currentTimeMillis(), db.playlistTracks(p.id).map(BackupTrackRef::from), folders[p.folderId]) } to
+            db.smartPlaylists().map { BackupSmartPlaylist(it.name, it.rulesJson, it.createdAt, folders[it.folderId]) }
     }
 
     fun parse(json: String): BackupData {
@@ -142,19 +175,15 @@ object Backup {
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()
         val tracks = (0 until tracksArr.length()).map { i ->
-            val t = tracksArr.getJSONObject(i)
-            BackupTrackMeta(BackupTrackRef.parse(t.getJSONObject("ref")), t.optInt("rating"), t.optInt("playCount"), if (t.isNull("lastPlayedAt")) null else t.optLong("lastPlayedAt"), t.optInt("lyricOffsetMs"))
+            BackupTrackMeta.parse(tracksArr.getJSONObject(i))
         }
         val plArr = o.optJSONArray("playlists") ?: JSONArray()
         val playlists = (0 until plArr.length()).map { i ->
-            val p = plArr.getJSONObject(i)
-            val items = p.optJSONArray("items") ?: JSONArray()
-            BackupPlaylist(p.getString("name"), p.optLong("createdAt"), (0 until items.length()).map { j -> BackupTrackRef.parse(items.getJSONObject(j)) })
+            BackupPlaylist.parse(plArr.getJSONObject(i))
         }
         val spArr = o.optJSONArray("smartPlaylists") ?: JSONArray()
         val smart = (0 until spArr.length()).map { i ->
-            val sp = spArr.getJSONObject(i)
-            BackupSmartPlaylist(sp.getString("name"), sp.getString("rulesJson"), sp.optLong("createdAt"))
+            BackupSmartPlaylist.parse(spArr.getJSONObject(i))
         }
         val hArr = o.optJSONArray("history") ?: JSONArray()
         val history = (0 until hArr.length()).map { i ->
@@ -193,8 +222,14 @@ object Backup {
         var matched = 0
         for (m in data.tracks) {
             val t = resolve(m.ref) ?: continue
-            db.restoreTrackMeta(t.id, m.rating, m.playCount, m.lastPlayedAt, m.lyricOffsetMs)
+            db.restoreTrackMeta(t.id, m.rating, m.playCount, m.lastPlayedAt, m.lyricOffsetMs, m.firstPlayedAt, m.skipCount, m.resumeMs)
+            for (b in m.bookmarks) db.addBookmark(t.id, b.positionMs, b.name, b.createdAt)
             matched++
+        }
+
+        val folders = db.playlistFolders().associateTo(HashMap()) { it.name.lowercase() to it.id }
+        fun putInFolder(id: Long, smart: Boolean, folder: String?) {
+            if (!folder.isNullOrEmpty()) db.movePlaylist(id, smart, folders.getOrPut(folder.lowercase()) { db.createPlaylistFolder(folder) })
         }
 
         val existingPl = db.playlists().associate { it.name.lowercase() to db.playlistTracks(it.id).map { t -> t.id } }.toMutableMap()
@@ -204,6 +239,7 @@ object Backup {
             if (existingPl[p.name.lowercase()] == ids) continue
             val id = db.createPlaylist(p.name)
             if (ids.isNotEmpty()) db.setPlaylist(id, ids)
+            putInFolder(id, false, p.folder)
             existingPl[p.name.lowercase()] = ids
             plRestored++
         }
@@ -212,7 +248,7 @@ object Backup {
         var smartRestored = 0
         for (s in data.smartPlaylists) {
             if (!existingSmart.add(s.name.lowercase() to s.rulesJson)) continue
-            db.createSmartPlaylist(s.name, s.rulesJson, s.createdAt)
+            putInFolder(db.createSmartPlaylist(s.name, s.rulesJson, s.createdAt), true, s.folder)
             smartRestored++
         }
 

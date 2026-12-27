@@ -194,7 +194,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         music.scope.launch(Dispatchers.IO) {
             try {
                 music.ensureRestored()
-                val nodes = AutoBrowser.children(music.db, parentId, page, pageSize).map { toMediaItem(music, it, includeArtwork = true) }
+                val nodes = AutoBrowser.children(music.db, parentId, page, pageSize, music.settings.rules).map { toMediaItem(music, it, includeArtwork = true) }
                 future.set(LibraryResult.ofItemList(ImmutableList.copyOf(nodes), params))
             } catch (e: Exception) {
                 ErrorLog.write("auto", "onGetChildren($parentId): ${e.message}", e)
@@ -211,7 +211,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         music.scope.launch(Dispatchers.IO) {
             try {
                 music.ensureRestored()
-                val node = AutoBrowser.item(music.db, mediaId)
+                val node = AutoBrowser.item(music.db, mediaId, music.settings.rules)
                 future.set(if (node != null) LibraryResult.ofItem(toMediaItem(music, node, includeArtwork = true), null) else LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_IO))
             } catch (e: Exception) {
                 future.set(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_UNKNOWN))
@@ -225,7 +225,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         val music = Music.of(this)
         music.scope.launch(Dispatchers.IO) {
             music.ensureRestored()
-            val count = AutoBrowser.search(music.db, query).size
+            val count = AutoBrowser.search(music.db, query, rules = music.settings.rules).size
             session.notifySearchResultChanged(browser, query, count, params)
         }
         return Futures.immediateFuture(LibraryResult.ofVoid(params))
@@ -237,7 +237,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
         val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
         music.scope.launch(Dispatchers.IO) {
             music.ensureRestored()
-            val items = AutoBrowser.search(music.db, query, page, pageSize).map { toMediaItem(music, it, includeArtwork = true) }
+            val items = AutoBrowser.search(music.db, query, page, pageSize, music.settings.rules).map { toMediaItem(music, it, includeArtwork = true) }
             future.set(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
         }
         return future
@@ -252,7 +252,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
             music.scope.launch(Dispatchers.IO) {
                 try {
                     music.ensureRestored()
-                    val resolved = AutoBrowser.resolveSearchQueue(music.db, searchQuery)
+                    val resolved = AutoBrowser.resolveSearchQueue(music.db, searchQuery, music.settings.rules)
                     if (resolved != null && resolved.first.isNotEmpty()) {
                         val firstTrack = resolved.first[resolved.second]
                         val id = if (searchQuery.trim().isNotEmpty()) {
@@ -403,7 +403,7 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
         if (firstId != null && firstId.startsWith("ctx:")) {
             scope.launch(Dispatchers.IO) {
                 music.ensureRestored()
-                AutoBrowser.resolveQueue(music.db, firstId)?.let { (tracks, idx) -> player.playAll(tracks, idx) }
+                AutoBrowser.resolveQueue(music.db, firstId, music.settings.rules)?.let { (tracks, idx) -> player.playAll(tracks, idx) }
             }
         } else if (player.current.value != null && player.state.value == PlaybackState.Stopped && startPositionMs != C.TIME_UNSET && startPositionMs > 0) {
             player.seek(startPositionMs / 1000.0)

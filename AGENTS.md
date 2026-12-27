@@ -12,10 +12,15 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，版本 1.11.0）
+## 当前状态（2026-12-27，已发布 1.11.0，1.12 开发中）
 
+- **1.12“查询和曲库”已写完，在分支 `library-query`，还没有合并到 `main`**（工作树 `F:/old-player-library`，基于 `9fa7304`，即 1.11.0）。这是补齐 ECHO、Salt Player、foobar 2000 功能的第一阶段，七个阶段的清单见[路线图](docs/roadmap.md)：
+  - 三端内核：`TitleFormat`、`TrackQuery`、`LibraryViews`、`LibraryRules`、`TagSet`，数据库 v4，备份和 WebDAV 同步。标准答案在 `shared/testdata/query.json`、`views.json`。写法说明见 [search.md](docs/search.md)。
+  - 三端界面：文件夹等五种新视图、筛选、分组、播放列表文件夹和标签页、多队列、歌曲信息、“曲库显示”规则。Windows 另有自定义列和勾选框，手机上改为“第二行内容”。入口都放在现有菜单里。
+  - 测试（合并 1.11.0 之后）：Windows 178/178；Android `:core` 72 项（`SmbTest` 跳过）、`:app` 22 项，全部通过。Android 默认界面与 1.10.0 逐像素比较，只多了新入口。
+  - **iOS 没有编译过**：本机没有 Swift 编译器，只用语法解析器查过，类型错误查不出来。要推送后由 GitHub Actions 验证。没有在真实手机上看过。
+  - **合并时注意**：主文件夹 `F:\old player` 里有别人未提交的车载界面改动，与这个分支都改了 `Ui.kt`、`SettingsPages.kt`、`Music.kt`、`PlaybackService.kt`、`PlayerStore.swift`、`AppSettings.swift`、`AudioEngineController.swift`、`SettingsSheet.swift`、`OldPlayerApp.swift`、本文件、`map.md` 和 `roadmap.md`。主文件夹里还有 27 个本阶段文件的旧副本，以工作树的版本为准。
 - **`v1.11.0` 导入流媒体下载（Windows / Android / iOS）**：新增三端 `StreamingDownloads`（共用答案 `shared/testdata/streaming.json`）。Windows `StreamingDialog` 自动查找下载文件夹；Android `StreamingPage` 在常见位置打开文件夹选择器；iOS `StreamingDownloadsView` 从“文件”导入。加密格式只识别、计数、说明原因，不解密。同时修复 Windows 把整个盘符加入曲库、拔掉硬盘后歌曲被移除的问题。自动测试：Windows 170 项通过，Android `:core` 61 项（`SmbTest` 跳过）、`:app` 18 项通过。**没有验证**：真实手机上的下载位置和选择器、iOS 真机。
-
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
 - 已完成路线图中除真机/硬件/真实账号验证外的全部项目：示例插件打包、“第一步”（17 项）、“第二步”（11 项）、“第三步”（6 项）、“插件接口以后要加的”（7 项，保持 `api: 1` 只增不改）、英文 README、GitHub Actions CI、多时间范围本地听歌统计增强与 **Last.fm 听歌记录及统计**（默认关闭，离线队列补发，凭据加密保存）。
 - Windows 与 Android 双端已完成：`wmp9` 经典银皮肤、可视化高清/低清画质切换与暂停冻结、Cover Flow 原生 3D 双面专辑翻转。自动测试：Windows 158 项全部通过（含本次 `SharedDataTests` 1/1 复验），Android `:core` 51 项通过、`:app` 11 项通过。
@@ -45,8 +50,11 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
-2. 在 Windows / Android / iPhone 真机实测 `v1.10.0` 的逐字卡拉OK动效、唱歌人声衰减听感与 Selfie Sing 摄像头舞台。
+1. 看 `library-query` 分支的 iOS 编译结果并修正错误。用户检查 1.12 后，与车载界面的改动一起合并到 `main`。
+2. 开始第二阶段（1.13：音效链与播放控制）。`bookmarks` 表和 `resume_ms` 列已经建好，还没有界面。
+3. 发布前把 `VERSION`、`ios/project.yml` 的版本号改成 1.12.0。
+4. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
+5. 在 Windows / Android / iPhone 真机实测 `v1.10.0` 的逐字卡拉OK动效、唱歌人声衰减听感与 Selfie Sing 摄像头舞台。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

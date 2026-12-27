@@ -20,11 +20,17 @@ erDiagram
     int size "指纹"
     int modified_at "指纹"
     int play_count
-    int rating "界面上还没有"
+    int rating
+    int first_played_at
+    int skip_count
+    int resume_ms "续播位置，下一阶段使用"
   }
+  tracks ||--o{ track_tags : "其他标签"
+  playlist_folders ||--o{ playlists : "收纳"
   playlists {
     int id PK
     text name
+    int folder_id
   }
   playlist_items {
     int playlist_id
@@ -43,7 +49,9 @@ erDiagram
 - 删除歌曲时，播放列表项和听歌记录一起删除（外键级联）。
 - 所有访问都很短，Windows 端共用一个加锁的连接，日志模式是 WAL。
 
-> **还没有表结构升级机制。** Windows 只有 `CREATE TABLE IF NOT EXISTS`，Android 的 `onUpgrade` 是空的，版本号一直是 1。第一次需要加列时，要先把升级机制补上，否则老用户的数据库不会改变。
+- 其余的表：`track_tags`（文件里的自定义标签）、`playlist_folders`、`queues`（放在一边的队列）、`bookmarks`（书签，界面在下一阶段）。
+
+表结构有版本号，现在是 **4**。打开旧数据库时逐版升级，播放次数、星级和播放列表都保留。加一列的步骤见[曲库卡片](../cards/library.md)。
 
 ## 扫描
 
@@ -69,6 +77,18 @@ Android 的来源多一个：系统的媒体索引（MediaStore）。用户也�
 QQ音乐、网易云音乐等下载的普通音频与其他文件没有区别，加入它们的文件夹就能播放。界面只是帮用户找到文件夹。
 
 加密的文件（`.ncm`、`.mflac`、`.mgg`、`.kgm`、`.kwm` 等）用来限制会员内容，Old Player 不解密。但不能悄悄跳过，否则用户会以为扫描坏了：扫描时按来源计数，手动扫描后说明。`.xm` 不算加密格式，因为它也是 tracker 音乐。
+
+## 查询、视图和显示规则
+
+- **`TitleFormat` 和 `TrackQuery`** 是一门小语言的两半，用法见[查询和标题格式化](../search.md)。三端各写一份，`shared/testdata/query.json` 是共同的标准答案。普通的词不算查询，仍按原来的方式在标题、艺术家和专辑里查找。
+- **`LibraryViews`** 按艺术家、专辑艺术家、作曲、年份等分组，并建立文件夹树。标准答案在 `shared/testdata/views.json`。
+- **`LibraryRules`** 决定怎样拆分合写的艺术家，以及哪些歌曲不显示。它**只隐藏，不删除**：评分和播放次数都在，关掉规则就会回来。排除的文件夹里，新文件不再读取。
+- **筛选**的每一栏只列出前面几栏剩下的内容。选中的值暂时不存在时会跳过，不会忘记。
+- **分组**会改变播放顺序：同一组的歌曲排在一起，听到的顺序和看到的一致。
+
+## 多个队列
+
+`queues` 表保存放在一边的队列，包括当时的歌曲和位置。换队列时，正在用的队列先存回原来的名字；没有名字的会存成“原来的队列”，所以不会丢。原来在播放就接着播放，原来停着就停在新队列的位置上。
 
 ## CUE 分轨
 
@@ -97,7 +117,7 @@ Android 11 以上修改别的应用的文件要由用户同意，界面会先弹
 
 ## 批量重命名
 
-用 `{track}`、`{disc}`、`{title}`、`{artist}`、`{album}`、`{year}` 组成模式。先由 `Plan` 列出每个文件会变成什么、有没有冲突，确认后才执行。执行后得到一份反向的步骤，用来撤销。没有音轨号的歌曲会自动去掉模式里的音轨号和它后面的分隔符。
+用 `{track}`、`{disc}`、`{title}`、`{artist}`、`{album}`、`{year}` 组成模式，或者用[标题格式化](../search.md)。先由 `Plan` 列出每个文件会变成什么、有没有冲突，确认后才执行。执行后得到一份反向的步骤，用来撤销。没有音轨号的歌曲会自动去掉模式里的音轨号和它后面的分隔符。
 
 ## 响度
 
@@ -105,6 +125,6 @@ Android 11 以上修改别的应用的文件要由用户同意，界面会先弹
 
 ## 听歌统计
 
-听满一半或 4 分钟记一次，保存在 `history`。“最近播放”和“统计”两个页面都从这张表计算。
+听满一半或 4 分钟记一次，保存在 `history`。听了 2 到 30 秒就按“下一首”，算一次跳过。“最近播放”和“统计”两个页面都从这张表计算。
 
 **来源**：[LibraryDb.cs](../../windows/OldPlayer.Core/Library/LibraryDb.cs)、[LibraryScanner.cs](../../windows/OldPlayer.Core/Library/LibraryScanner.cs)、[TagService.cs](../../windows/OldPlayer.Core/Library/TagService.cs)、[TextFile.cs](../../windows/OldPlayer.Core/Library/TextFile.cs)、[Loudness.cs](../../windows/OldPlayer.Core/Audio/Loudness.cs)、[LibraryDb.kt](../../android/core/src/main/java/com/oldplayer/core/library/LibraryDb.kt)、[TagWriter.kt](../../android/core/src/main/java/com/oldplayer/core/library/TagWriter.kt)

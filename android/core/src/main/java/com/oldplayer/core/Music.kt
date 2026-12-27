@@ -273,7 +273,7 @@ class Music private constructor(val context: Context) {
 
     /** @param byHand the scan at start-up only speaks when something changed, and leaves servers alone: it may be on mobile data. */
     fun rescan(byHand: Boolean) = work(t("正在查找音乐…", "Looking for music…")) {
-        val r = scanner.scan(settings.folders, settings.useIndex && mayReadIndex) { done, total -> if (total > 0) say(t("正在读取 $done / $total", "Reading $done of $total"), done == total) }
+        val r = scanner.scan(settings.folders, settings.useIndex && mayReadIndex, settings.rules) { done, total -> if (total > 0) say(t("正在读取 $done / $total", "Reading $done of $total"), done == total) }
         if (r.added + r.removed > 0) reload()
         var added = r.added
         var removed = r.removed

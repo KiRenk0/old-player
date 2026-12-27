@@ -476,6 +476,9 @@ struct QueueListView: View {
                     Text(Tr("播放队列为空", "Queue is empty"))
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(dimColor)
+                    Menu { QueuesMenu() } label: {
+                        Text(Tr("队列 ▾", "Queues ▾")).font(.system(size: 12, weight: .semibold)).foregroundColor(accentColor)
+                    }
                     Spacer()
                 }
             } else {
@@ -533,6 +536,10 @@ struct QueueListView: View {
                         .font(.system(size: 12))
                         .foregroundColor(dimColor)
                     Spacer()
+                    Menu { QueuesMenu() } label: {
+                        Text(Tr("队列 ▾", "Queues ▾")).font(.system(size: 12, weight: .semibold)).foregroundColor(textColor.opacity(0.85))
+                    }
+                    .padding(.trailing, 12)
                     Button(Tr("清空", "Clear")) {
                         store.clearQueue()
                     }
@@ -722,6 +729,11 @@ struct TrackInfoSheet: View {
         return String(format: "%+.2f dB", val)
     }
 
+    private func formatDay(_ ms: Int64?) -> String {
+        guard let ms, ms > 0 else { return "—" }
+        return Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .numeric, time: .shortened)
+    }
+
     private func formatPeak(_ val: Double?) -> String {
         guard let val else { return "—" }
         return String(format: "%.4f", val)
@@ -768,6 +780,11 @@ struct TrackInfoSheet: View {
 
                 Section(Tr("播放与文件", "Playback & Source")) {
                     infoRow(Tr("播放次数", "Play Count"), "\(track.playCount)")
+                    infoRow(Tr("跳过次数", "Skips"), "\(track.skipCount)")
+                    infoRow(Tr("首次播放", "First Played"), formatDay(track.firstPlayedAt))
+                    infoRow(Tr("上次播放", "Last Played"), formatDay(track.lastPlayedAt))
+                    infoRow(Tr("添加时间", "Date Added"), formatDay(track.addedAt))
+                    infoRow(Tr("修改时间", "Date Modified"), formatDay(track.modifiedAt))
                     infoRow(Tr("星级评分", "Rating"), track.rating > 0 ? String(repeating: "★", count: track.rating) : "—")
                     infoRow(Tr("歌词偏移", "Lyric Offset"), "\(track.lyricOffsetMs) ms")
                     if track.isCue {
@@ -783,6 +800,12 @@ struct TrackInfoSheet: View {
                             .textSelection(.enabled)
                     }
                     .padding(.vertical, 2)
+                }
+
+                if track.tags.count > 0 {
+                    Section(Tr("其他标签", "Other Tags")) {
+                        ForEach(track.tags.asDictionary.keys.sorted(), id: \.self) { name in infoRow(name, track.tags[name] ?? "") }
+                    }
                 }
             }
             .navigationTitle(Tr("歌曲信息", "Track Info"))

@@ -34,8 +34,14 @@ enum class Skin(val id: String, private val zh: String, private val en: String) 
 
 enum class Section(private val zh: String, private val en: String) {
     Playlists("播放列表", "Playlists"), Artists("艺术家", "Artists"), Songs("歌曲", "Songs"), Albums("专辑", "Albums"), Genres("流派", "Genres"),
-    Recent("最近播放", "Recently played"), Added("最近添加", "Recently added"), Favorites("我喜欢的", "Favorites"), Stats("听歌统计", "Statistics");
+    Recent("最近播放", "Recently played"), Added("最近添加", "Recently added"), Favorites("我喜欢的", "Favorites"), Stats("听歌统计", "Statistics"),
+    Folders("文件夹", "Folders"), AlbumArtists("专辑艺术家", "Album artists"), Composers("作曲", "Composers"), Years("年份", "Years"), Decades("年代", "Decades");
     val title get() = t(zh, en)
+    companion object {
+        /** Kept behind one entry where room is short. */
+        val further = listOf(Folders, AlbumArtists, Composers, Years, Decades)
+        val usual = entries - further.toSet()
+    }
 }
 
 enum class SongSort(private val zh: String, private val en: String) {
@@ -43,11 +49,19 @@ enum class SongSort(private val zh: String, private val en: String) {
     val title get() = t(zh, en)
 }
 
-class Group(val title: String, val subtitle: String, val tracks: List<Track>, val playlist: Long? = null, val smartPlaylist: Long? = null) { val cover get() = tracks.firstOrNull() }
+class Group(val title: String, val subtitle: String, val tracks: List<Track>, val playlist: Long? = null, val smartPlaylist: Long? = null,
+    /** Where this one was opened from, for folders in folders. */ val parent: Group? = null, val folder: FolderNode? = null,
+    /** Set for a folder of playlists. */ val listFolder: Long? = null, /** The folder a playlist lies in. */ val folderId: Long? = null, /** Holds the songs without a value. */ val nameless: Boolean = false) {
+    val cover get() = tracks.firstOrNull()
+    val depth: Int get() = 1 + (parent?.depth ?: 0)
+    fun within(g: Group) = Group(title, subtitle, tracks, playlist, smartPlaylist, g, folder, listFolder, folderId, nameless)
+}
 class Stats(val range: StatsRange, val periodLabel: String, val periodSummary: String, val detailSummary: String, val total: String, val tables: List<Pair<String, List<PlayStat>>>)
 /** A letter for the index at the side and where its rows begin. */
 class Mark(val label: String, val at: Int)
-class Page(val section: Section, val group: Group?, val groups: List<Group>?, val songs: List<Track>, val stats: Stats?, val marks: List<Mark>)
+class Page(val section: Section, val group: Group?, val groups: List<Group>?, val songs: List<Track>, val stats: Stats?, val marks: List<Mark>,
+    /** What is wrong with the search; empty when it is fine. */ val problem: String = "", val filters: List<FilterColumn>? = null,
+    /** Headings by the place of the song they stand above. */ val heads: Map<Int, String> = emptyMap(), /** The other playlists, when they are shown as tabs. */ val tabs: List<Group> = emptyList())
 
 /** A new one for every change, because the plugins in it change without being replaced. */
 class Plugins(val all: List<Plugin>)
@@ -70,7 +84,10 @@ sealed interface Window {
     class InstallPlugin(val zip: ByteArray, val manifest: PluginManifest, val hasScript: Boolean) : Window
     class Tags(val songs: List<Track>) : Window
     class Rename(val songs: List<Track>) : Window
-    class Name(val title: String, val text: String, val done: (String) -> Unit) : Window
+    /** Asks for a line of text. [check] says what is wrong with it. */
+    class Name(val title: String, val text: String, val label: String? = null, val note: String? = null, val check: ((String) -> String?)? = null, val done: (String) -> Unit) : Window
+    class Info(val song: Track) : Window
+    data object Rules : Window
     class SmartPlaylistEdit(val id: Long?) : Window
     data object Duplicates : Window
     data object Streaming : Window
@@ -114,7 +131,9 @@ class Ui private constructor(val context: Context) {
     val floating = FloatingLyrics(this)
     val updater = Updater(this)
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
+    val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
+
+    val shelf = Shelf(this)
 
     var skin by mutableStateOf(Skin.entries.firstOrNull { it.id == settings.skin } ?: Skin.Iphone); private set
     var customTheme by mutableStateOf<com.oldplayer.core.plugins.SkinTheme?>(null); private set
@@ -133,6 +152,7 @@ class Ui private constructor(val context: Context) {
     var page by mutableStateOf(Page(Section.Albums, null, emptyList(), emptyList(), null, emptyList())); private set
     /** False until the library has been read, so nobody is told it is empty too early. */
     var ready by mutableStateOf(false); private set
+    /** The songs to show; [Music.tracks] has the hidden ones too. */
     var tracks by mutableStateOf<List<Track>>(emptyList()); private set
     var albums by mutableStateOf<List<Group>>(emptyList()); private set
     var current by mutableStateOf<QueueEntry?>(null); private set
@@ -208,16 +228,16 @@ class Ui private constructor(val context: Context) {
         }
         scope.launch { music.messages.collectLatest { toast = it; delay(3500); toast = null } }
         scope.launch {
-            music.tracks.filterNotNull().collectLatest { all ->
-                val sorted = withContext(Dispatchers.Default) { groups(Section.Albums, all) }
-                tracks = all
+            combine(music.tracks.filterNotNull(), snapshotFlow { shelf.rules }) { all, rules -> all to rules }.collectLatest { (all, rules) ->
+                val (shown, sorted) = withContext(Dispatchers.Default) { all.filter(rules::shows).let { it to groups(Section.Albums, it) } }
+                tracks = shown
                 albums = sorted
                 ready = true
             }
         }
         scope.launch {
-            combine(snapshotFlow { Triple(section, group, search) }, snapshotFlow { sort to sortDesc }, music.tracks.filterNotNull(), music.changes) { s, orderBy, all, _ -> Triple(s, orderBy, all) }
-                .collectLatest { (s, orderBy, all) -> page = withContext(Dispatchers.Default) { build(s.first, s.second, s.third.trim(), all, orderBy.first, orderBy.second) } }
+            combine(snapshotFlow { Triple(section, group, search) }, snapshotFlow { sort to sortDesc }, snapshotFlow { shelf.how }, music.tracks.filterNotNull(), music.changes) { s, orderBy, how, all, _ -> Triple(s, orderBy, how to all) }
+                .collectLatest { (s, orderBy, from) -> page = withContext(Dispatchers.Default) { build(s.first, s.second, s.third.trim(), from.second.filter(from.first.rules::shows), from.first, orderBy.first, orderBy.second) } }
         }
         scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { loadLyrics(it) } }
         scope.launch(Dispatchers.IO) { covers.trim() }
@@ -238,23 +258,29 @@ class Ui private constructor(val context: Context) {
     private fun inAlbumOrder(all: List<Track>) = all.sortedWith(compareBy(order) { t: Track -> t.displayAlbum }.thenBy { it.discNo }.thenBy { it.trackNo }.thenBy { it.uri }.thenBy { it.cueStartMs })
 
     fun groups(section: Section, from: List<Track>): List<Group> = when (section) {
-        Section.Artists -> from.groupBy { it.groupArtist.lowercase() }.values.map { g ->
-            Group(g[0].groupArtist, t("${g.distinctBy { it.displayAlbum }.size} 张专辑，${g.size} 首", "${g.distinctBy { it.displayAlbum }.size} albums, ${g.size} songs"), inAlbumOrder(g)) }.byName { it.title }
+        Section.Artists, Section.AlbumArtists -> by(if (section == Section.Artists) Facet.Artist else Facet.AlbumArtist, from) { g -> g.distinctBy { it.displayAlbum }.size.let { n -> t("$n 张专辑，${g.size} 首", "$n albums, ${g.size} songs") } }
         Section.Albums -> from.groupBy { it.albumKey.lowercase() }.values.map { g ->
             Group(g[0].displayAlbum, if (g.distinctBy { it.groupArtist.lowercase() }.size > 1) t("群星", "Various artists") else g[0].groupArtist, inAlbumOrder(g)) }.byName { it.title }
-        Section.Genres -> from.groupBy { it.genre.ifEmpty { t("未知流派", "Unknown genre") }.lowercase() }.values.map { g ->
-            Group(g[0].genre.ifEmpty { t("未知流派", "Unknown genre") }, songCount(g.size), inAlbumOrder(g)) }.byName { it.title }
-        Section.Playlists -> music.db.playlists().map { Group(it.name, songCount(it.count), music.db.playlistTracks(it.id), it.id) } +
+        Section.Genres -> by(Facet.Genre, from)
+        Section.Composers -> by(Facet.Composer, from)
+        Section.Years -> by(Facet.Year, from)
+        Section.Decades -> by(Facet.Decade, from)
+        Section.Folders -> shelf.folders(null, from).orEmpty()
+        Section.Playlists -> music.db.playlists().map { Group(it.name, songCount(it.count), music.db.playlistTracks(it.id), it.id, folderId = it.folderId) } +
             music.db.smartPlaylists().map { sp ->
                 val list = SmartPlaylistEngine.evaluate(from, SmartSpec.parse(sp.rulesJson))
-                Group(sp.name, t("智能 · ${list.size} 首", "Smart · ${list.size} songs"), list, smartPlaylist = sp.id)
+                Group(sp.name, t("智能 · ${list.size} 首", "Smart · ${list.size} songs"), list, smartPlaylist = sp.id, folderId = sp.folderId)
             }
         else -> emptyList()
     }
 
+    private fun by(facet: Facet, from: List<Track>, about: (List<Track>) -> String = { songCount(it.size) }) = LibraryViews.group(from, facet, shelf.rules)
+        .map { g -> Group(facet.titleOf(g.key), about(g.tracks), inAlbumOrder(g.tracks), nameless = g.key.isEmpty()) }
+        .partition { !it.nameless }.let { (named, others) -> named.byName { it.title } + others }
+
     fun songCount(n: Int) = t("$n 首歌曲", if (n == 1) "1 song" else "$n songs")
     fun allSongs() = tracks.byName { it.displayTitle }
-    fun recent(limit: Int) = music.db.recent(limit)
+    fun recent(limit: Int) = music.db.recent(limit).filter(shelf.rules::shows)
 
     private fun applySort(list: List<Track>, by: SongSort, desc: Boolean, fallback: (List<Track>) -> List<Track>): List<Track> = when (by) {
         SongSort.Default -> fallback(list)
@@ -278,26 +304,38 @@ class Ui private constructor(val context: Context) {
         )
     }
 
-    private fun build(section: Section, open: Group?, find: String, all: List<Track>, by: SongSort, desc: Boolean): Page {
-        fun fits(t: Track) = find.isEmpty() || t.displayTitle.contains(find, true) || t.artist.contains(find, true) || t.album.contains(find, true)
+    private fun build(section: Section, open: Group?, find: String, all: List<Track>, how: How, by: SongSort, desc: Boolean): Page {
+        val finder = Shelf.Finder(find, all)
+        val named: (Group) -> Boolean = { it.title.contains(find, true) }
+        /** Searches, filters, sorts and groups, in this order. */
+        fun list(songs: List<Track>, lettered: Boolean = false, tabs: List<Group> = emptyList(), usual: (List<Track>) -> List<Track> = { it }): Page {
+            val (left, filters) = finder.of(songs).let { if (shelf.filters(how, section, open)) shelf.filter(it, how) else it to null }
+            val sorted = applySort(left, by, desc) { if (finder.sorts) it else usual(it) }
+            // One open album is a group by itself.
+            val (rows, heads) = how.grouping?.takeIf { !(open != null && section == Section.Albums) }?.let { shelf.together(sorted, it) } ?: (sorted to emptyMap())
+            val marks = if (lettered && how.grouping == null && !finder.sorts && (by == SongSort.Default || by == SongSort.Title)) marks(rows) { it.displayTitle } else emptyList()
+            return Page(section, open, null, rows, null, marks, finder.problem, filters, heads, tabs)
+        }
+        if (open?.listFolder != null) return Page(section, open, shelf.lists(open, groups(section, all)).filter(named), emptyList(), null, emptyList())
         if (open != null) {
+            if (open.folder != null) shelf.folders(open, all, finder::of)?.let { return Page(section, open, it, emptyList(), null, emptyList(), finder.problem) }
             val fresh = when {
                 open.playlist != null -> music.db.playlistTracks(open.playlist)
                 open.smartPlaylist != null -> music.db.smartPlaylists().firstOrNull { it.id == open.smartPlaylist }
                     ?.let { SmartPlaylistEngine.evaluate(all, SmartSpec.parse(it.rulesJson)) } ?: emptyList()
                 else -> { val byId = all.associateBy { it.id }; open.tracks.mapNotNull { byId[it.id] } }
             }
-            return Page(section, open, null, applySort(fresh.filter(::fits), by, desc) { it }, null, emptyList())
+            return list(fresh, tabs = if (how.tabs && section == Section.Playlists) groups(section, all) else emptyList())
         }
         return when (section) {
-            Section.Songs -> applySort(all.filter(::fits), by, desc) { it.byName { s -> s.displayTitle } }
-                .let { Page(section, null, null, it, null, if (by == SongSort.Default || by == SongSort.Title) marks(it) { s -> s.displayTitle } else emptyList()) }
-            Section.Recent -> Page(section, null, null, applySort(recent(300).filter(::fits), by, desc) { it }, null, emptyList())
-            Section.Added -> Page(section, null, null, applySort(all.filter(::fits), by, desc) { it.sortedWith(compareByDescending<Track> { s -> s.addedAt }.thenBy(order) { s -> s.displayTitle }) }, null, emptyList())
-            Section.Favorites -> Page(section, null, null, applySort(all.filter { it.rating >= 4 && fits(it) }, by, desc) { it.sortedWith(compareByDescending<Track> { s -> s.rating }.thenBy(order) { s -> s.displayTitle }) }, null, emptyList())
+            Section.Songs -> list(all, lettered = true) { it.byName { s -> s.displayTitle } }
+            Section.Recent -> list(recent(300))
+            Section.Added -> list(all) { it.sortedWith(compareByDescending<Track> { s -> s.addedAt }.thenBy(order) { s -> s.displayTitle }) }
+            Section.Favorites -> list(all.filter { it.rating >= 4 }) { it.sortedWith(compareByDescending<Track> { s -> s.rating }.thenBy(order) { s -> s.displayTitle }) }
             Section.Stats -> Page(section, null, null, emptyList(), stats(), emptyList())
-            Section.Playlists -> Page(section, null, groups(section, all).filter { it.title.contains(find, true) }, emptyList(), null, emptyList())
-            else -> groups(section, all.filter(::fits)).let { Page(section, null, it, emptyList(), null, marks(it) { g -> g.title }) }
+            Section.Playlists -> groups(section, all).let { if (find.isEmpty()) shelf.lists(null, it) else it.filter(named) }.let { Page(section, null, it, emptyList(), null, emptyList()) }
+            Section.Folders -> Page(section, null, shelf.folders(null, all, finder::of), emptyList(), null, emptyList(), finder.problem)
+            else -> groups(section, finder.of(all)).let { Page(section, null, it, emptyList(), null, marks(it) { g -> if (g.nameless) "" else g.title }, finder.problem) }
         }
     }
 
@@ -392,6 +430,7 @@ class Ui private constructor(val context: Context) {
 
     fun go(to: Section) { section = to; group = null; search = ""; pickedIds = emptySet() }
     fun open(g: Group?) { group = g; pickedIds = emptySet() }
+    fun up() = open(group?.parent)
 
     val sortLabel: String get() = if (sort == SongSort.Default) t("排序", "Sort") else "${sort.title} ${if (sortDesc) "↓" else "↑"}"
     fun sortBy(by: SongSort) {
@@ -402,7 +441,7 @@ class Ui private constructor(val context: Context) {
         menu = Menu(t("排序", "Sort"), SongSort.entries.map { by ->
             val label = by.title + if (by == sort && by != SongSort.Default) (if (sortDesc) " ↓" else " ↑") else ""
             Action(label, on = by == sort) { sortBy(by) }
-        })
+        } + shelf.listActions())
     }
 
     fun setRating(songs: List<Track>, rating: Int) {
@@ -479,7 +518,7 @@ class Ui private constructor(val context: Context) {
     fun play(songs: List<Track>, at: Int) = player.playAll(songs, at)
     fun openExternal(uri: Uri, displayName: String?) = scope.launch(Dispatchers.IO) {
         val path = if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
-        val all = if (ready) tracks else music.db.allTracks()
+        val all = music.tracks.value ?: music.db.allTracks()
         val known = all.filter { it.uri == path }.sortedBy { it.cueStartMs }
         if (known.isNotEmpty()) { player.playAll(known, 0); return@launch }
         StreamingDownloads.lockedBy(displayName ?: path)?.let {
@@ -791,6 +830,7 @@ class Ui private constructor(val context: Context) {
             Action(t("多选…", "Select multiple…"), Icons.Check) { startPick(track) }.takeIf { track.id > 0 },
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
+            Action(t("歌曲信息…", "Song info…"), Icons.Note) { windows.add(Window.Info(track)) },
             list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },
         ) + commands(listOf(track)))
     }
@@ -813,7 +853,7 @@ class Ui private constructor(val context: Context) {
             g.playlist?.let { id -> Action(t("列表改名…", "Rename playlist…"), Icons.List) { windows.add(Window.Name(t("列表改名", "Rename playlist"), g.title) { n -> edit { music.db.renamePlaylist(id, n) } }) } },
             (g.playlist != null || g.smartPlaylist != null).let { ok -> if (ok) Action(t("导出为 M3U…", "Export as M3U…"), Icons.List) { startExportM3u(g.title, g.tracks) } else null },
             g.playlist?.let { id -> Action(t("删除播放列表", "Delete playlist"), Icons.Close, danger = true) { edit { music.db.deletePlaylist(id) } } },
-        ) + commands(g.tracks))
+        ) + shelf.folderActions(g) + commands(g.tracks))
     }
 
     private fun busy(started: Boolean) { if (!started) music.message(t("请等当前的工作结束", "Please wait for the current job to finish")) }

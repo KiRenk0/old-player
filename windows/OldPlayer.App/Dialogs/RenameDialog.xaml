@@ -3,7 +3,7 @@
     <DockPanel Margin="18">
         <TextBlock DockPanel.Dock="Top" Text="{c:Tr '文件名格式', 'File name pattern'}" Margin="0,0,0,5"/>
         <TextBox x:Name="Pattern" DockPanel.Dock="Top" Style="{StaticResource FieldBox}" Text="{}{track} - {title}" TextChanged="OnPattern"/>
-        <TextBlock DockPanel.Dock="Top" Text="{c:Tr '可用：{track} {disc} {title} {artist} {album} {year}', 'You can use {track} {disc} {title} {artist} {album} {year}'}" Foreground="{DynamicResource Pane.Dim}" FontSize="11" Margin="0,5,0,10"/>
+        <TextBlock DockPanel.Dock="Top" Text="{c:Tr '可用：{track} {disc} {title} {artist} {album} {year}，或标题格式，例如 [%tracknumber%. ]%title%', 'You can use {track} {disc} {title} {artist} {album} {year}, or title formatting such as [%tracknumber%. ]%title%'}" Foreground="{DynamicResource Pane.Dim}" FontSize="11" Margin="0,5,0,10"/>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
             <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '关闭', 'Close'}" IsCancel="True" Margin="8,0,0,0"/>
             <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '重命名', 'Rename'}" Click="OnApply"/>

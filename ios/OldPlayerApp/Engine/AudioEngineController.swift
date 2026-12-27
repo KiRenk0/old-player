@@ -569,10 +569,21 @@ final class AudioEngineController {
             return
         }
         let wasPlaying = (state == .playing)
+        // Another place in the same song: what was heard of it still counts.
+        let heard = scrobbleAccumulatedMs
+        let counted = scrobbleFiredForCurrent
         _ = play(track: track, resolvedFileUrl: currentResolvedUrl, startMs: toMs, replayGainMode: replayGainMode)
+        scrobbleAccumulatedMs = heard
+        scrobbleFiredForCurrent = counted
         if !wasPlaying {
             pause()
         }
+    }
+
+    /// How long the song was heard without counting as played. Asked for once, when it is left.
+    func takeUncountedMs() -> Int64 {
+        defer { scrobbleAccumulatedMs = 0 }
+        return scrobbleFiredForCurrent ? 0 : Int64(scrobbleAccumulatedMs)
     }
 
     private func startTimer() {

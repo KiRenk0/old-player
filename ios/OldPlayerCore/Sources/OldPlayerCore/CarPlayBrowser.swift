@@ -95,11 +95,42 @@ public enum CarPlayBrowser {
         }
     }
 
+    private static func shown(_ db: LibraryDb, _ rules: LibraryRules) -> [Track] {
+        ((try? db.allTracks()) ?? []).filter { rules.shows($0) }
+    }
+
+    /// The artists a song is listed under. Names that stay whole go by the song's own artist, as this list always has here.
+    private static func artists(of t: Track, _ rules: LibraryRules) -> [String] {
+        if rules.artistSeparators.isEmpty { return [t.displayArtist] }
+        return LibraryViews.values(of: t, facet: .artist, rules: rules).map { $0.isEmpty ? Tr("未知艺术家", "Unknown Artist") : $0 }
+    }
+
+    private static func genres(of t: Track, _ rules: LibraryRules) -> [String] {
+        LibraryViews.values(of: t, facet: .genre, rules: rules).map { raw in
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? Tr("未知流派", "Unknown Genre") : name
+        }
+    }
+
+    /// Songs by name, whatever the case it is written in; a song with several names is under each.
+    private static func grouped(_ tracks: [Track], by names: (Track) -> [String]) -> [(name: String, tracks: [Track])] {
+        var labels: [String: String] = [:]
+        var songs: [String: [Track]] = [:]
+        for t in tracks {
+            for name in names(t) {
+                let key = name.lowercased()
+                if labels[key] == nil { labels[key] = name }
+                songs[key, default: []].append(t)
+            }
+        }
+        return labels.map { (name: $0.value, tracks: songs[$0.key] ?? []) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     public static func rootNode() -> CarPlayNode {
         CarPlayNode(id: rootId, title: "Old Player", kind: .folder, isBrowsable: true, isPlayable: false)
     }
 
-    public static func children(db: LibraryDb, parentId: String, limit: Int = 200) -> [CarPlayNode] {
+    public static func children(db: LibraryDb, parentId: String, limit: Int = 200, rules: LibraryRules = .none) -> [CarPlayNode] {
         let all: [CarPlayNode]
         switch parentId {
         case rootId:
@@ -115,11 +146,11 @@ public enum CarPlayBrowser {
 
         case recentId:
             let cap = limit > 0 ? limit : 100
-            let list = (try? db.recent(limit: cap)) ?? []
+            let list = ((try? db.recent(limit: cap)) ?? []).filter { rules.shows($0) }
             all = list.map { songNode(context: recentId, track: $0) }
 
         case favoritesId:
-            let tracks = (try? db.allTracks()) ?? []
+            let tracks = shown(db, rules)
             let favs = tracks
                 .filter { $0.rating >= 4 }
                 .sorted { a, b in
@@ -129,12 +160,12 @@ public enum CarPlayBrowser {
             all = favs.map { songNode(context: favoritesId, track: $0) }
 
         case songsId:
-            let tracks = ((try? db.allTracks()) ?? [])
+            let tracks = shown(db, rules)
                 .sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
             all = tracks.map { songNode(context: songsId, track: $0) }
 
         case albumsId:
-            let tracks = (try? db.allTracks()) ?? []
+            let tracks = shown(db, rules)
             let grouped = Dictionary(grouping: tracks) { $0.displayAlbum.lowercased() }
             all = grouped.values.compactMap { group -> CarPlayNode? in
                 guard let sample = sortAlbumTracks(group).first else { return nil }
@@ -152,47 +183,17 @@ public enum CarPlayBrowser {
             }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
         case artistsId:
-            let tracks = (try? db.allTracks()) ?? []
-            let grouped = Dictionary(grouping: tracks) { $0.displayArtist.lowercased() }
-            all = grouped.values.compactMap { group -> CarPlayNode? in
-                guard let sample = group.first else { return nil }
-                let key = sample.displayArtist.lowercased()
-                return CarPlayNode(
-                    id: "artist:\(enc(key))",
-                    title: sample.displayArtist,
-                    subtitle: songCount(group.count),
-                    kind: .artist,
-                    isBrowsable: true,
-                    isPlayable: false,
-                    track: nil,
-                    coverTrack: sample
-                )
-            }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            all = grouped(shown(db, rules), by: { artists(of: $0, rules) }).map { name, songs in
+                CarPlayNode(id: "artist:\(enc(name.lowercased()))", title: name, subtitle: songCount(songs.count), kind: .artist, isBrowsable: true, isPlayable: false, coverTrack: songs.first)
+            }
 
         case genresId:
-            let tracks = (try? db.allTracks()) ?? []
-            let grouped = Dictionary(grouping: tracks) { t -> String in
-                let trimmed = t.genre.trimmingCharacters(in: .whitespacesAndNewlines)
-                return (trimmed.isEmpty ? Tr("未知流派", "Unknown Genre") : trimmed).lowercased()
+            all = grouped(shown(db, rules), by: { genres(of: $0, rules) }).map { name, songs in
+                CarPlayNode(id: "genre:\(enc(name.lowercased()))", title: name, subtitle: songCount(songs.count), kind: .genre, isBrowsable: true, isPlayable: false, coverTrack: songs.first)
             }
-            all = grouped.values.compactMap { group -> CarPlayNode? in
-                guard let sample = group.first else { return nil }
-                let raw = sample.genre.trimmingCharacters(in: .whitespacesAndNewlines)
-                let label = raw.isEmpty ? Tr("未知流派", "Unknown Genre") : raw
-                return CarPlayNode(
-                    id: "genre:\(enc(label.lowercased()))",
-                    title: label,
-                    subtitle: songCount(group.count),
-                    kind: .genre,
-                    isBrowsable: true,
-                    isPlayable: false,
-                    track: nil,
-                    coverTrack: sample
-                )
-            }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
         case playlistsId:
-            let allTracks = (try? db.allTracks()) ?? []
+            let allTracks = shown(db, rules)
             let regular = ((try? db.allPlaylists()) ?? []).map { p -> CarPlayNode in
                 let pTracks = (try? db.playlistTracks(playlistId: p.id)) ?? []
                 return CarPlayNode(
@@ -224,11 +225,11 @@ public enum CarPlayBrowser {
         default:
             if parentId.hasPrefix("album:") {
                 let key = dec(String(parentId.dropFirst("album:".count)))
-                let matches = ((try? db.allTracks()) ?? []).filter { $0.displayAlbum.lowercased() == key }
+                let matches = shown(db, rules).filter { $0.displayAlbum.lowercased() == key }
                 all = sortAlbumTracks(matches).map { songNode(context: parentId, track: $0) }
             } else if parentId.hasPrefix("artist:") {
                 let key = dec(String(parentId.dropFirst("artist:".count)))
-                let matches = ((try? db.allTracks()) ?? []).filter { $0.displayArtist.lowercased() == key }
+                let matches = shown(db, rules).filter { t in artists(of: t, rules).contains { $0.lowercased() == key } }
                 let sorted = matches.sorted { a, b in
                     let alb = a.displayAlbum.localizedStandardCompare(b.displayAlbum)
                     if alb != .orderedSame { return alb == .orderedAscending }
@@ -239,11 +240,7 @@ public enum CarPlayBrowser {
                 all = sorted.map { songNode(context: parentId, track: $0) }
             } else if parentId.hasPrefix("genre:") {
                 let key = dec(String(parentId.dropFirst("genre:".count)))
-                let matches = ((try? db.allTracks()) ?? []).filter { t in
-                    let trimmed = t.genre.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let label = trimmed.isEmpty ? Tr("未知流派", "Unknown Genre") : trimmed
-                    return label.lowercased() == key
-                }
+                let matches = shown(db, rules).filter { t in genres(of: t, rules).contains { $0.lowercased() == key } }
                 all = sortAlbumTracks(matches).map { songNode(context: parentId, track: $0) }
             } else if parentId.hasPrefix("playlist:") {
                 guard let id = Int64(parentId.dropFirst("playlist:".count)) else { return [] }
@@ -252,7 +249,7 @@ public enum CarPlayBrowser {
             } else if parentId.hasPrefix("smart:") {
                 guard let id = Int64(parentId.dropFirst("smart:".count)) else { return [] }
                 guard let sp = ((try? db.allSmartPlaylists()) ?? []).first(where: { $0.id == id }) else { return [] }
-                let tracks = (try? db.allTracks()) ?? []
+                let tracks = shown(db, rules)
                 let list = SmartPlaylistEngine.evaluate(tracks: tracks, spec: SmartSpec.parse(sp.rulesJson))
                 all = list.map { songNode(context: parentId, track: $0) }
             } else {
@@ -266,11 +263,11 @@ public enum CarPlayBrowser {
         return all
     }
 
-    public static func search(db: LibraryDb, query: String, limit: Int = 50) -> [CarPlayNode] {
+    public static func search(db: LibraryDb, query: String, limit: Int = 50, rules: LibraryRules = .none) -> [CarPlayNode] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return [] }
         let context = "search:\(enc(q))"
-        let matches = ((try? db.allTracks()) ?? [])
+        let matches = shown(db, rules)
             .filter {
                 $0.displayTitle.lowercased().contains(q)
                     || $0.artist.lowercased().contains(q)
@@ -285,7 +282,7 @@ public enum CarPlayBrowser {
     }
 
     /// Resolves a playable media ID (e.g. `ctx:album:xyz/42`, `ctx:search:abc/42`, or plain `42`) to `(tracks, startIndex)`.
-    public static func resolveQueue(db: LibraryDb, mediaId: String) -> (tracks: [Track], startIndex: Int)? {
+    public static func resolveQueue(db: LibraryDb, mediaId: String, rules: LibraryRules = .none) -> (tracks: [Track], startIndex: Int)? {
         if mediaId.hasPrefix("ctx:") {
             let body = String(mediaId.dropFirst("ctx:".count))
             guard let slash = body.lastIndex(of: "/") else { return nil }
@@ -295,9 +292,9 @@ public enum CarPlayBrowser {
             let nodes: [CarPlayNode]
             if context.hasPrefix("search:") {
                 let q = dec(String(context.dropFirst("search:".count)))
-                nodes = search(db: db, query: q, limit: 500)
+                nodes = search(db: db, query: q, limit: 500, rules: rules)
             } else {
-                nodes = children(db: db, parentId: context, limit: 0)
+                nodes = children(db: db, parentId: context, limit: 0, rules: rules)
             }
             let list = nodes.compactMap(\.track)
             if let idx = list.firstIndex(where: { $0.id == trackId }), !list.isEmpty {

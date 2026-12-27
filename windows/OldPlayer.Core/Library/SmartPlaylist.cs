@@ -5,7 +5,7 @@ namespace OldPlayer.Core.Library;
 
 public sealed record SmartRule(string Field, string Op, string Value);
 
-public sealed record SmartSpec(bool MatchAll, List<SmartRule> Rules, string SortBy = "", bool SortDesc = false, int Limit = 0)
+public sealed record SmartSpec(bool MatchAll, List<SmartRule> Rules, string SortBy = "", bool SortDesc = false, int Limit = 0, string Query = "")
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
 
@@ -56,9 +56,12 @@ public static class SmartPlaylistEngine
             ? tracks
             : tracks.Where(t => spec.MatchAll ? spec.Rules.All(r => Matches(t, r, now)) : spec.Rules.Any(r => Matches(t, r, now)));
 
+        var sorted = false;
+        if (!string.IsNullOrWhiteSpace(spec.Query)) result = TrackQuery.Find(spec.Query, [.. result], out sorted, now);
         var names = StringComparer.CurrentCultureIgnoreCase;
         result = spec.SortBy switch
         {
+            "" when sorted => result,
             "title" => spec.SortDesc ? result.OrderByDescending(t => t.DisplayTitle, names) : result.OrderBy(t => t.DisplayTitle, names),
             "artist" => spec.SortDesc ? result.OrderByDescending(t => t.DisplayArtist, names) : result.OrderBy(t => t.DisplayArtist, names),
             "year" => spec.SortDesc ? result.OrderBy(t => t.Year == 0).ThenByDescending(t => t.Year) : result.OrderBy(t => t.Year == 0).ThenBy(t => t.Year),

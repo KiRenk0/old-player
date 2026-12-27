@@ -67,7 +67,7 @@ fun TagsPage(songs: List<Track>) {
     }
 }
 
-private val patterns = listOf("{track} {title}", "{track} - {artist} - {title}", "{artist} - {title}", "{disc}-{track} {title}", "{title}")
+private val patterns = listOf("{track} {title}", "{track} - {artist} - {title}", "{artist} - {title}", "{disc}-{track} {title}", "{title}", "[%tracknumber%. ]%title%")
 
 /** Shows every new name before anything is renamed. */
 @Composable
@@ -75,17 +75,18 @@ fun RenamePage(songs: List<Track>) {
     val ui = LocalUi.current
     val d = LocalDress.current
     var pattern by remember { mutableStateOf(patterns[0]) }
-    val steps = remember(pattern) { TagWriter.plan(songs, pattern) }
+    // A pattern that is still being typed may make no sense yet.
+    val (steps, problem) = remember(pattern) { try { TagWriter.plan(songs, pattern) to null } catch (e: PatternException) { emptyList<RenameStep>() to e.message } }
     val good = steps.count { it.problem == null }
     PageFrame(t("按标签改文件名", "Rename from tags")) {
-        Block(note = t("可用的项目：{track} {disc} {title} {artist} {album} {year}。旁边的歌词文件不会一起改名。", "You can use {track} {disc} {title} {artist} {album} {year}. Lyric files beside the songs keep their names.")) {
+        Block(note = t("可用的项目：{track} {disc} {title} {artist} {album} {year}，或标题格式，例如 [%tracknumber%. ]%title%。旁边的歌词文件不会一起改名。", "You can use {track} {disc} {title} {artist} {album} {year}, or title formatting such as [%tracknumber%. ]%title%. Lyric files beside the songs keep their names.")) {
             FieldRow(t("格式", "Pattern"), pattern) { pattern = it }
             PickRow(t("常用格式", "Common patterns"), pattern, patterns.map { it to it }) { pattern = it }
         }
         BigButton(t("改名 $good 个文件", "Rename $good files"), good > 0) { ui.rename(songs, steps); ui.back() }
-        if (ui.music.undoNames.isNotEmpty()) BigButton(t("撤销上次改名（${ui.music.undoNames.size} 个）", "Undo the last renaming (${ui.music.undoNames.size})")) { val undo = ui.music.undoNames; val from = undo.map { it.from }.toSet(); ui.rename(ui.tracks.filter { it.uri in from }, undo); ui.back() }
+        if (ui.music.undoNames.isNotEmpty()) BigButton(t("撤销上次改名（${ui.music.undoNames.size} 个）", "Undo the last renaming (${ui.music.undoNames.size})")) { val undo = ui.music.undoNames; val from = undo.map { it.from }.toSet(); ui.rename(ui.music.tracks.value.orEmpty().filter { it.uri in from }, undo); ui.back() }
         Spacer(Modifier.height(10.dp))
-        Block(t("预览", "Preview"), if (steps.isEmpty()) t("文件名已经符合这个格式", "The names already look like this") else null) {
+        Block(t("预览", "Preview"), if (problem != null) "⚠ $problem" else if (steps.isEmpty()) t("文件名已经符合这个格式", "The names already look like this") else null) {
             for (s in steps.take(300)) Column(Modifier.fillMaxWidth().underline(d.line).padding(12.dp, 7.dp)) {
                 Words(Track.nameOf(s.from), d.dim, 12.sp)
                 Words(s.name + (s.problem?.let { "  ⚠ $it" } ?: ""), if (s.problem == null) d.text else color(0xC8372A), 14.sp, lines = 2)
@@ -99,7 +100,8 @@ fun RenamePage(songs: List<Track>) {
 fun NamePage(w: Window.Name) {
     val ui = LocalUi.current
     var text by remember { mutableStateOf(w.text) }
-    PageFrame(w.title, if (text.isNotBlank()) t("完成", "Done") to { w.done(text.trim()); ui.back() } else null) { Block { FieldRow(t("名称", "Name"), text) { text = it } } }
+    val problem = remember(text) { if (text.isBlank()) null else w.check?.invoke(text.trim()) }
+    PageFrame(w.title, if (text.isNotBlank() && problem == null) t("完成", "Done") to { w.done(text.trim()); ui.back() } else null) { Block(note = problem?.let { "⚠ $it" } ?: w.note) { FieldRow(w.label ?: t("名称", "Name"), text) { text = it } } }
 }
 
 @Composable
@@ -112,6 +114,7 @@ fun SmartPlaylistPage(editingId: Long?) {
     var sortDesc by remember { mutableStateOf(false) }
     var limit by remember { mutableStateOf("0") }
     var rules by remember { mutableStateOf(listOf(SmartRule("rating", ">=", "4"))) }
+    var query by remember { mutableStateOf("") }
 
     LaunchedEffect(editingId) {
         if (editingId != null) {
@@ -122,16 +125,18 @@ fun SmartPlaylistPage(editingId: Long?) {
             sortBy = spec.sortBy
             sortDesc = spec.sortDesc
             limit = spec.limit.toString()
-            rules = spec.rules.ifEmpty { listOf(SmartRule("rating", ">=", "4")) }
+            query = spec.query
+            rules = spec.rules.ifEmpty { if (spec.query.isBlank()) listOf(SmartRule("rating", ">=", "4")) else emptyList() }
         }
     }
 
-    val spec = SmartSpec(matchAll, rules.filter { it.value.isNotBlank() }, sortBy, sortDesc, limit.toIntOrNull()?.coerceAtLeast(0) ?: 0)
+    val spec = SmartSpec(matchAll, rules.filter { it.value.isNotBlank() }, sortBy, sortDesc, limit.toIntOrNull()?.coerceAtLeast(0) ?: 0, query.trim())
+    val problem = remember(query, ui.tracks) { TrackQuery.parse(query.trim(), TrackQuery.namesIn(ui.tracks)).error }
     val previewCount = remember(spec, ui.tracks) { SmartPlaylistEngine.evaluate(ui.tracks, spec).size }
 
     PageFrame(
         if (editingId == null) t("新建智能播放列表", "New smart playlist") else t("编辑智能播放列表", "Edit smart playlist"),
-        if (name.isNotBlank()) t("保存", "Save") to {
+        if (name.isNotBlank() && problem == null) t("保存", "Save") to {
             val json = spec.toJson()
             ui.forever.launch(Dispatchers.IO) {
                 if (editingId == null) ui.music.db.createSmartPlaylist(name.trim(), json)
@@ -150,6 +155,7 @@ fun SmartPlaylistPage(editingId: Long?) {
                     sortDesc = preset.spec.sortDesc
                     limit = preset.spec.limit.toString()
                     rules = preset.spec.rules
+                    query = preset.spec.query
                 }
             }
         }
@@ -162,6 +168,9 @@ fun SmartPlaylistPage(editingId: Long?) {
             )) { sortBy = it }
             SwitchRow(t("降序", "Descending"), sortDesc) { sortDesc = it }
             FieldRow(t("上限（0 不限）", "Limit (0 = all)"), limit, keys = KeyboardType.Number) { limit = it }
+        }
+        Block(t("查询", "Search"), problem?.let { "⚠ $it" } ?: t("可以留空。歌曲要同时符合查询和下面的条件，例如：genre HAS rock AND play_count GREATER 5 SORT BY %year%", "May be empty. Songs must match this and the rules below, for example: genre HAS rock AND play_count GREATER 5 SORT BY %year%")) {
+            FieldRow(t("查询", "Search"), query) { query = it }
         }
         rules.forEachIndexed { idx, r ->
             val numeric = SmartPlaylistEngine.isNumeric(r.field)
@@ -177,7 +186,7 @@ fun SmartPlaylistPage(editingId: Long?) {
                 FieldRow(t("值", "Value"), r.value, keys = if (numeric) KeyboardType.Number else KeyboardType.Text) { v ->
                     rules = rules.toMutableList().also { it[idx] = r.copy(value = v) }
                 }
-                if (rules.size > 1) GoRow(t("删除此条件", "Remove rule"), danger = true) {
+                if (rules.size > 1 || query.isNotBlank()) GoRow(t("删除此条件", "Remove rule"), danger = true) {
                     rules = rules.toMutableList().also { it.removeAt(idx) }
                 }
             }

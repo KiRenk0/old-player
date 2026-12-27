@@ -2,8 +2,11 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:OldPlayer.App.Controls"
-             xmlns:vm="clr-namespace:OldPlayer.App.ViewModels">
+             xmlns:v="clr-namespace:OldPlayer.App.Views"
+             xmlns:l="clr-namespace:OldPlayer.Core.Library;assembly=OldPlayer.Core"
+             xmlns:vm="clr-namespace:OldPlayer.App.ViewModels" Loaded="OnLoaded" Unloaded="OnUnloaded">
     <UserControl.Resources>
+        <c:FolderLabel x:Key="FolderLabel"/>
         <Style x:Key="NavItem" TargetType="RadioButton">
             <Setter Property="GroupName" Value="Section"/>
             <Setter Property="Focusable" Value="False"/>
@@ -41,6 +44,73 @@
             <Setter Property="Margin" Value="3"/>
             <EventSetter Event="MouseDoubleClick" Handler="OnTileDoubleClick"/>
         </Style>
+        <GroupStyle x:Key="SongGroup">
+            <GroupStyle.ContainerStyle>
+                <Style TargetType="GroupItem"> <!-- the usual one moves the rows away from their column headers -->
+                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GroupItem"><StackPanel><ContentPresenter/><ItemsPresenter/></StackPanel></ControlTemplate></Setter.Value></Setter>
+                </Style>
+            </GroupStyle.ContainerStyle>
+            <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                    <DockPanel Margin="6,12,6,4">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding ItemCount}" Style="{StaticResource DimCell}" FontSize="11" Margin="8,0"/>
+                        <Border Height="1" Background="{DynamicResource Pane.Line}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+        </GroupStyle>
+        <Style x:Key="FolderItem" TargetType="TreeViewItem">
+            <Setter Property="Foreground" Value="{DynamicResource Pane.Text}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <EventSetter Event="Loaded" Handler="OnFolderLoaded"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TreeViewItem">
+                        <StackPanel>
+                            <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3" Padding="2,3">
+                                <DockPanel>
+                                    <ToggleButton x:Name="Mark" Focusable="False" Width="16" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border Background="Transparent">
+                                                    <Path x:Name="P" Data="M0,0 L5,4 L0,8 Z" Fill="{DynamicResource Pane.Dim}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="P" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter></Trigger></ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <ContentPresenter x:Name="PART_Header" ContentSource="Header"/>
+                                </DockPanel>
+                            </Border>
+                            <ItemsPresenter x:Name="Below" Margin="14,0,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Below" Property="Visibility" Value="Visible"/></Trigger>
+                            <Trigger Property="HasItems" Value="False"><Setter TargetName="Mark" Property="Visibility" Value="Hidden"/></Trigger>
+                            <Trigger SourceName="B" Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.Hover}"/><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Row.HoverEdge}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.On}"/><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Row.OnEdge}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SideRow" TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{DynamicResource Pane.Text}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="8,4" Margin="6,1" CornerRadius="3"><ContentPresenter/></Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.Hover}"/><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Row.HoverEdge}"/></Trigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.On}"/><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Row.OnEdge}"/></DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <DataTemplate x:Key="TileFace" DataType="{x:Type vm:GroupItem}">
             <StackPanel>
                 <Grid Width="122" Height="122">
@@ -75,11 +145,18 @@
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Disc}" Content="{c:Tr '专辑', 'Albums'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Albums}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Note}" Content="{c:Tr '歌曲', 'Songs'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Songs}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Tag}" Content="{c:Tr '流派', 'Genres'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Genres}"/>
+                        <Button Style="{StaticResource SideRow}" Click="OnMoreViews" Tag="{Binding IsMoreView}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource Glyph}" Data="{StaticResource I.Dots}" Fill="{DynamicResource Accent}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding MoreViewName}"/>
+                                <TextBlock Text=" ▾" Foreground="{DynamicResource Pane.Dim}"/>
+                            </StackPanel>
+                        </Button>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Clock}" Content="{c:Tr '最近播放', 'Recently played'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Recent}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Plus}" Content="{c:Tr '最近添加', 'Recently added'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Added}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Star}" Content="{c:Tr '我喜欢的', 'Favorites'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Favorites}"/>
                         <RadioButton Style="{StaticResource NavItem}" Tag="{StaticResource I.Chart}" Content="{c:Tr '听歌统计', 'Statistics'}" IsChecked="{Binding Section, Converter={StaticResource Is}, ConverterParameter=Stats}"/>
-                        <DockPanel Margin="14,14,14,4">
+                        <DockPanel Margin="14,14,14,4" Background="Transparent" ContextMenuOpening="OnPlaylistsHeadingMenu">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button Style="{StaticResource LinkButton}" Content="{c:Tr '智能', 'Smart'}" FontSize="11" Click="OnNewSmartPlaylist" Margin="0,0,6,0" ToolTip="{c:Tr '新建智能播放列表', 'New smart playlist'}"/>
                                 <Button Style="{StaticResource LinkButton}" Content="{c:Tr '导入', 'Import'}" FontSize="11" Click="OnImportM3u" Margin="0,0,6,0" ToolTip="{c:Tr '导入 M3U 播放列表', 'Import M3U playlist'}"/>
@@ -87,14 +164,26 @@
                             </StackPanel>
                             <TextBlock Text="{c:Tr '播放列表', 'Playlists'}" Foreground="{DynamicResource Pane.Dim}" FontSize="11"/>
                         </DockPanel>
-                        <ItemsControl ItemsSource="{Binding Playlists}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
+                        <ItemsControl ItemsSource="{Binding PlaylistRows}">
+                            <ItemsControl.Resources>
+                                <DataTemplate DataType="{x:Type vm:PlaylistFolderRow}">
+                                    <Button Style="{StaticResource SideRow}" Click="OnToggleFolder" Tag="folder">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="{c:Tr '重命名…', 'Rename…'}" Click="OnRenameFolder"/>
+                                                <MenuItem Header="{c:Tr '删除文件夹（保留播放列表）', 'Delete folder (playlists stay)'}" Click="OnDeleteFolder"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <TextBlock><Run Text="{Binding Mark, Mode=OneWay}" Foreground="{DynamicResource Pane.Dim}"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}"/></TextBlock>
+                                    </Button>
+                                </DataTemplate>
+                                <DataTemplate DataType="{x:Type vm:GroupItem}">
                                     <Button Click="OnOpenPlaylist" Focusable="False" Cursor="Hand">
                                         <Button.ContextMenu>
                                             <ContextMenu Opened="OnPlaylistMenuOpened">
                                                 <MenuItem Header="{c:Tr '编辑智能规则…', 'Edit smart rules…'}" Click="OnEditSmartPlaylist" Tag="smart"/>
                                                 <MenuItem Header="{c:Tr '重命名…', 'Rename…'}" Click="OnRenamePlaylist" Tag="plain"/>
+                                                <MenuItem Header="{c:Tr '放进文件夹', 'Put in folder'}" Tag="move"/>
                                                 <MenuItem Header="{c:Tr '导出为 M3U…', 'Export as M3U…'}" Click="OnExportM3u"/>
                                                 <MenuItem Header="{c:Tr '删除播放列表', 'Delete playlist'}" Click="OnDeletePlaylist"/>
                                             </ContextMenu>
@@ -102,17 +191,20 @@
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
                                                 <Border x:Name="B" Background="Transparent" Padding="9,4" Margin="6,1" CornerRadius="3">
-                                                    <StackPanel Orientation="Horizontal">
+                                                    <StackPanel x:Name="Line" Orientation="Horizontal">
                                                         <Path Style="{StaticResource Glyph}" Data="{StaticResource I.List}" Fill="{DynamicResource Accent}" Margin="0,0,8,0"/>
                                                         <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Pane.Text}"/>
                                                     </StackPanel>
                                                 </Border>
-                                                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.Hover}"/></Trigger></ControlTemplate.Triggers>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Row.Hover}"/></Trigger>
+                                                    <DataTrigger Binding="{Binding FolderId, Converter={StaticResource ShowIf}}" Value="Visible"><Setter TargetName="Line" Property="Margin" Value="16,0,0,0"/></DataTrigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Button.Template>
                                     </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
+                            </ItemsControl.Resources>
                         </ItemsControl>
                     </StackPanel>
                 </ScrollViewer>
@@ -130,8 +222,9 @@
                         <Border BorderBrush="#40000000" BorderThickness="1"/>
                     </Grid>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource LinkButton}" Content="{Binding SortLabel}" Click="OnSortMenu" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
-                        <Button Style="{StaticResource LinkButton}" Content="{c:Tr '全部播放', 'Play all'}" Click="OnPlayAll" Margin="12,0,0,0" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{c:Tr '筛选', 'Filter'}" Click="OnFilter" Margin="12,0,0,0" Visibility="{Binding CanFilter, Converter={StaticResource ShowIf}}"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{Binding SortLabel}" Click="OnSortMenu" Margin="12,0,0,0" Visibility="{Binding ShowsList, Converter={StaticResource ShowIf}}"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{c:Tr '全部播放', 'Play all'}" Click="OnPlayAll" Margin="12,0,0,0" Visibility="{Binding ShowsList, Converter={StaticResource ShowIf}}"/>
                         <Button Style="{StaticResource LinkButton}" Content="{c:Tr '随机播放全部', 'Shuffle all'}" Command="{Binding ShuffleAllCommand}" Margin="12,0,0,0"/>
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
@@ -142,28 +235,30 @@
                 </DockPanel>
             </Border>
 
+            <WrapPanel x:Name="Tabs" DockPanel.Dock="Top" Margin="14,7,0,2" Visibility="{Binding ShowsPlaylistTabs, Converter={StaticResource ShowIf}}"/>
+            <v:FilterPane DockPanel.Dock="Top" Visibility="{Binding ShowsFilters, Converter={StaticResource ShowIf}}"/>
+            <TreeView DockPanel.Dock="Left" Width="240" ItemsSource="{Binding FolderRoot.Folders}" ItemContainerStyle="{StaticResource FolderItem}" Visibility="{Binding ShowsTree, Converter={StaticResource ShowIf}}"
+                      Background="Transparent" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0" Padding="4,6" AutomationProperties.Name="{c:Tr '文件夹', 'Folders'}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      SelectedItemChanged="OnFolderChosen" ContextMenuOpening="OnFolderMenu" TreeViewItem.Expanded="OnFolderExpanded" TreeViewItem.Collapsed="OnFolderCollapsed">
+                <TreeView.ItemTemplate>
+                    <HierarchicalDataTemplate DataType="{x:Type l:FolderNode}" ItemsSource="{Binding Folders}">
+                        <TextBlock Text="{Binding Converter={StaticResource FolderLabel}}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                    </HierarchicalDataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+
             <Grid>
                 <ListBox x:Name="Tiles" ItemsSource="{Binding Groups}" ItemTemplate="{StaticResource TileFace}" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Tile}"
-                         Visibility="{Binding ShowsGroups, Converter={StaticResource ShowIf}}" ScrollViewer.CanContentScroll="True" KeyDown="OnTilesKey">
+                         Visibility="{Binding ShowsTiles, Converter={StaticResource ShowIf}}" ScrollViewer.CanContentScroll="True" KeyDown="OnTilesKey">
                     <ListBox.ItemsPanel><ItemsPanelTemplate><c:VirtualTilePanel TileWidth="146" TileHeight="186"/></ItemsPanelTemplate></ListBox.ItemsPanel>
                 </ListBox>
 
-                <ListView x:Name="SongList" ItemsSource="{Binding Songs}" Visibility="{Binding ShowsSongs, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
+                <ListView x:Name="SongList" ItemsSource="{Binding Songs}" VirtualizingPanel.IsVirtualizingWhenGrouping="True" Visibility="{Binding ShowsList, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
                           ItemContainerStyle="{StaticResource SongRow}" AlternationCount="2" SelectionMode="Extended" ContextMenuOpening="OnSongMenu" MouseDoubleClick="OnSongDoubleClick" KeyDown="OnSongKey"
                           GridViewColumnHeader.Click="OnColumnClick"
                           VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SizeChanged="OnSongListSize">
                     <ListView.View>
-                        <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}">
-                            <GridViewColumn Header="#" Width="36"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding TrackNo, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '标题', 'Title'}" Width="220"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayTitle}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '时长', 'Length'}" Width="52"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DurationText}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '艺术家', 'Artist'}" Width="140"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayArtist}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '专辑', 'Album'}" Width="160"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DisplayAlbum}" Style="{StaticResource Cell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '年份', 'Year'}" Width="46"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Year, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '星级', 'Rating'}" Width="78"><GridViewColumn.CellTemplate><DataTemplate><c:StarRating Track="{Binding}" Rating="{Binding Rating}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '格式', 'Format'}" Width="54"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Codec}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                            <GridViewColumn Header="{c:Tr '次数', 'Plays'}" Width="44"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding PlayCount, StringFormat={}{0:#}}" Style="{StaticResource DimCell}"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-                        </GridView>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource ColumnHeader}"/> <!-- the columns come from Controls/SongColumns.cs -->
                     </ListView.View>
                 </ListView>
 

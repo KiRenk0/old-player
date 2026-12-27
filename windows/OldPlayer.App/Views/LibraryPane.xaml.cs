@@ -29,7 +29,11 @@ public partial class LibraryPane
     {
         if (HitRow<ListViewItem>(e.OriginalSource) && SongList.SelectedItem is Track t) Model.PlaySongCommand.Execute(t);
     }
-    private void OnSongKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter && SongList.SelectedItem is Track t) Model.PlaySongCommand.Execute(t); }
+    private void OnSongKey(object sender, KeyEventArgs e)
+    {
+        if (e is { Key: Key.System, SystemKey: Key.Enter } && SongList.SelectedItem is Track chosen) { new SongInfoDialog(chosen) { Owner = Window.GetWindow(this) }.ShowDialog(); e.Handled = true; }
+        else if (e.Key == Key.Enter && SongList.SelectedItem is Track t) Model.PlaySongCommand.Execute(t);
+    }
     private void OnPlayAll(object sender, RoutedEventArgs e) { if (Model.Songs.Count > 0) Model.Player.PlayAll(Model.Songs); }
 
     private void OnSortMenu(object sender, RoutedEventArgs e)
@@ -42,31 +46,9 @@ public partial class LibraryPane
             item.Click += (_, _) => Model.SetSort(by);
             menu.Items.Add(item);
         }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(GroupingMenu());
         menu.IsOpen = true;
-    }
-
-    private void OnColumnClick(object sender, RoutedEventArgs e)
-    {
-        if (e.OriginalSource is not GridViewColumnHeader { Column: { } col }) return;
-        var index = ((GridView)SongList.View).Columns.IndexOf(col);
-        SongSort? sort = index switch
-        {
-            1 => SongSort.Title,
-            3 => SongSort.Artist,
-            5 => SongSort.Year,
-            8 => SongSort.Plays,
-            _ => null,
-        };
-        if (sort is { } s) Model.SetSort(s);
-    }
-
-    /// <summary>Title, artist and album share whatever width the fixed columns leave.</summary>
-    private void OnSongListSize(object sender, SizeChangedEventArgs e)
-    {
-        var columns = ((GridView)SongList.View).Columns;
-        var free = e.NewSize.Width - 22 - columns[0].Width - columns[2].Width - columns[5].Width - columns[6].Width - columns[7].Width - columns[8].Width;
-        if (free < 180) return;
-        (columns[1].Width, columns[3].Width, columns[4].Width) = (free * 0.42, free * 0.27, free * 0.31);
     }
 
     private async void OnAddFolder(object sender, RoutedEventArgs e)
@@ -83,6 +65,7 @@ public partial class LibraryPane
     private void OnSongMenu(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
+        if (HitRow<GridViewColumnHeader>(e.OriginalSource)) { ColumnMenu().IsOpen = true; return; }
         if (Selected is { Count: > 0 } tracks) SongMenu.Build(Window.GetWindow(this), Model, tracks).IsOpen = true;
     }
 
@@ -123,6 +106,7 @@ public partial class LibraryPane
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
             if (item.Tag is "smart") item.Visibility = list.IsSmart ? Visibility.Visible : Visibility.Collapsed;
+            else if (item.Tag is "move") FillMoveMenu(item, list);
             else if (item.Tag is "plain") item.Visibility = list.IsSmart ? Visibility.Collapsed : Visibility.Visible;
         }
     }

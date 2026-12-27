@@ -16,6 +16,7 @@ struct AlbumGroup: Identifiable, Hashable {
 
 enum LibrarySection: String, CaseIterable, Identifiable {
     case playlists, artists, songs, albums, genres, recentAdded, recentPlayed, favorites
+    case folders, albumArtists, composers, years, decades
 
     var id: String { rawValue }
 
@@ -29,6 +30,11 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .recentAdded: return Tr("最近添加", "Recently Added")
         case .recentPlayed: return Tr("最近播放", "Recently Played")
         case .favorites: return Tr("我喜欢的", "Favorites")
+        case .folders: return Tr("文件夹", "Folders")
+        case .albumArtists: return Tr("专辑艺术家", "Album Artists")
+        case .composers: return Tr("作曲", "Composers")
+        case .years: return Tr("年份", "Years")
+        case .decades: return Tr("年代", "Decades")
         }
     }
 }
@@ -77,9 +83,12 @@ final class PlayerStore: ObservableObject {
     let lastFmClient = LastFmClient()
     let lastFmScrobbler: LastFmScrobbler
     private let scanner = LibraryScanner()
-    private var db: LibraryDb?
+    private(set) var db: LibraryDb?
+    private(set) lazy var shelf = LibraryShelf(store: self)
 
+    /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
+    private(set) var everyTrack: [Track] = []
     @Published private(set) var playlists: [Playlist] = []
     @Published private(set) var smartPlaylists: [SmartPlaylist] = []
     @Published private(set) var albums: [AlbumGroup] = []
@@ -139,6 +148,8 @@ final class PlayerStore: ObservableObject {
     private var mediaLibraryPlayTask: Task<Void, Never>?
     private var mediaLibraryObserver: NSObjectProtocol?
     private var currentTrackStartedAtMs: Int64 = 0
+    /// A song that was asked for and is still being fetched.
+    private var openingKey: UInt64?
     private var cancellables = Set<AnyCancellable>()
 
     init() {
@@ -174,6 +185,11 @@ final class PlayerStore: ObservableObject {
             }
             .store(in: &cancellables)
         pluginManager.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
+        shelf.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
                 publisher?.send()
             }
@@ -302,14 +318,7 @@ final class PlayerStore: ObservableObject {
     }
 
     var filteredTracks: [Track] {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let sorted = sortTracks(tracks, by: settings.sortOrder)
-        if q.isEmpty { return sorted }
-        return sorted.filter {
-            $0.displayTitle.lowercased().contains(q)
-                || $0.displayArtist.lowercased().contains(q)
-                || $0.displayAlbum.lowercased().contains(q)
-        }
+        shelf.search(searchQuery, in: tracks) { sortTracks($0, by: settings.sortOrder) }.tracks
     }
 
     var sleepText: String {
@@ -320,7 +329,7 @@ final class PlayerStore: ObservableObject {
         return String(format: "%d:%02d", m, s)
     }
 
-    private func sortTracks(_ list: [Track], by order: OldPlayerCore.SortOrder) -> [Track] {
+    func sortTracks(_ list: [Track], by order: OldPlayerCore.SortOrder) -> [Track] {
         switch order {
         case .title: return list.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         case .artist: return list.sorted { $0.displayArtist.localizedStandardCompare($1.displayArtist) == .orderedAscending }
@@ -391,6 +400,9 @@ final class PlayerStore: ObservableObject {
 
     func nextTrack() {
         guard let next = queue.advance(manual: true) else { return }
+        if let left = currentTrack, LibraryDb.countsAsSkip(listenedMs: audio.takeUncountedMs(), durationMs: left.durationMs) {
+            try? db?.recordSkip(id: left.id)
+        }
         syncQueuePublished()
         startEntry(next, startMs: 0)
     }
@@ -477,6 +489,7 @@ final class PlayerStore: ObservableObject {
     private func startEntry(_ entry: QueueEntry, startMs: Int64) {
         remotePlayTask?.cancel()
         mediaLibraryPlayTask?.cancel()
+        openingKey = nil
         currentTrack = entry.track
         currentKey = entry.key
         durationMs = max(1, entry.track.durationMs)
@@ -504,7 +517,9 @@ final class PlayerStore: ObservableObject {
                     toast(Tr("正在通过系统音乐引擎播放（受保护曲目）", "Playing via Apple Music engine (protected track)"))
                 }
             case .localAsset(let assetUrl, let item):
+                openingKey = targetKey
                 mediaLibraryPlayTask = Task {
+                    defer { if self.openingKey == targetKey { self.openingKey = nil } }
                     do {
                         let localUrl = try await MediaLibraryAudioCache.shared.resolveLocalFile(persistentId: persistentId, assetUrl: assetUrl)
                         guard !Task.isCancelled && self.currentKey == targetKey else { return }
@@ -526,7 +541,9 @@ final class PlayerStore: ObservableObject {
             let targetTrack = entry.track
             let targetKey = entry.key
             let sources = settings.networkSources
+            openingKey = targetKey
             remotePlayTask = Task {
+                defer { if self.openingKey == targetKey { self.openingKey = nil } }
                 do {
                     let localUrl = try await remoteCache.resolveLocalFile(for: targetTrack, sources: sources)
                     guard !Task.isCancelled && self.currentKey == targetKey else { return }
@@ -563,7 +580,7 @@ final class PlayerStore: ObservableObject {
 
     func carPlayChildren(parentId: String, limit: Int = 100) -> [CarPlayNode] {
         guard let db else { return [] }
-        return CarPlayBrowser.children(db: db, parentId: parentId, limit: limit)
+        return CarPlayBrowser.children(db: db, parentId: parentId, limit: limit, rules: settings.libraryRules)
     }
 
     @discardableResult
@@ -573,7 +590,7 @@ final class PlayerStore: ObservableObject {
             shuffleAll()
             return true
         }
-        guard let db, let resolved = CarPlayBrowser.resolveQueue(db: db, mediaId: id) else { return false }
+        guard let db, let resolved = CarPlayBrowser.resolveQueue(db: db, mediaId: id, rules: settings.libraryRules) else { return false }
         play(tracks: resolved.tracks, startIndex: resolved.startIndex)
         return true
     }
@@ -587,14 +604,48 @@ final class PlayerStore: ObservableObject {
     private func restoreLastQueue() {
         let uris = settings.lastQueueUris
         guard !uris.isEmpty else { return }
-        let byUri = Dictionary(grouping: tracks, by: \.uri).compactMapValues(\.first)
+        let byUri = Dictionary(grouping: everyTrack, by: \.uri).compactMapValues(\.first)
         queue.restore(uris: uris, currentIndex: settings.lastQueueIndex, tracksByUri: byUri)
         syncQueuePublished()
-        if let cur = queue.current {
-            currentTrack = cur.track
-            durationMs = max(1, cur.track.durationMs)
-            positionMs = min(max(0, settings.lastPositionMs), max(0, durationMs - 1000))
-            loadLyrics(for: cur.track)
+        showCurrent(at: settings.lastPositionMs)
+    }
+
+    /// Shows the current song at its place without playing it.
+    private func showCurrent(at place: Int64) {
+        guard let cur = queue.current else { return }
+        currentTrack = cur.track
+        durationMs = max(1, cur.track.durationMs)
+        positionMs = min(max(0, place), max(0, durationMs - 1000))
+        loadLyrics(for: cur.track)
+    }
+
+    /// Takes up another queue where it was left. It plays on when something was playing.
+    func switchQueue(tracks list: [Track], index: Int, positionMs place: Int64) {
+        let playing = playbackState == .playing || openingKey != nil // a song still being fetched is on its way
+        queue.setQueue(list, startIndex: index)
+        syncQueuePublished()
+        guard let entry = queue.current else {
+            remotePlayTask?.cancel()
+            mediaLibraryPlayTask?.cancel()
+            openingKey = nil
+            audio.stop()
+            currentTrack = nil
+            currentKey = nil
+            positionMs = 0
+            durationMs = 0
+            lyrics = .empty
+            persistQueueState()
+            return
+        }
+        // The end of a song is no place to go on from.
+        let length = entry.track.durationMs
+        let start = place < 0 || (length > 0 && place >= length - 1000) ? 0 : place
+        if playing {
+            startEntry(entry, startMs: start)
+        } else {
+            audio.stop()
+            showCurrent(at: start)
+            persistQueueState()
         }
     }
 
@@ -602,11 +653,14 @@ final class PlayerStore: ObservableObject {
 
     func reloadFromDb() {
         guard let db else { return }
-        let loaded = (try? db.allTracks()) ?? []
+        let rules = settings.libraryRules
+        everyTrack = (try? db.allTracks()) ?? []
+        let loaded = everyTrack.filter { rules.shows($0) }
         tracks = loaded
         playlists = (try? db.allPlaylists()) ?? []
         smartPlaylists = (try? db.allSmartPlaylists()) ?? []
-        recentTracks = (try? db.recent(limit: 100)) ?? []
+        recentTracks = ((try? db.recent(limit: 100)) ?? []).filter { rules.shows($0) }
+        shelf.refresh()
 
         // Build album, artist, genre groups
         let albumDict = Dictionary(grouping: loaded) { $0.displayAlbum }
@@ -629,13 +683,16 @@ final class PlayerStore: ObservableObject {
             let ts = genreDict[key] ?? []
             return AlbumGroup(id: "gen:\(key)", title: key, subtitle: songCount(ts.count), coverTrack: ts[0], tracks: ts)
         }
+        // Names are only taken apart when the listener wants it.
+        if !rules.artistSeparators.isEmpty { artists = shelf.grouped(by: .artist, prefix: "art") }
+        if rules.splitGenres { genres = shelf.grouped(by: .genre, prefix: "gen") }
     }
 
     func rescan(force: Bool) async {
         guard let db else { return }
         scanningText = Tr("正在扫描音乐…", "Scanning music…")
         let roots = resolveBookmarkUrls()
-        let report = await scanner.scan(db: db, extraRoots: roots, forceRescan: force)
+        let report = await scanner.scan(db: db, extraRoots: roots, forceRescan: force, rules: settings.libraryRules)
         scanningText = nil
         lockedDownloads = report.locked
         reloadFromDb()
@@ -678,7 +735,7 @@ final class PlayerStore: ObservableObject {
         }
         Task {
             await rescan(force: false)
-            if let match = tracks.first(where: { URL(string: $0.uri)?.lastPathComponent == target.lastPathComponent }) {
+            if let match = everyTrack.first(where: { URL(string: $0.uri)?.lastPathComponent == target.lastPathComponent }) {
                 play(tracks: [match], startIndex: 0)
             }
         }
@@ -800,7 +857,7 @@ final class PlayerStore: ObservableObject {
         settings.mediaLibrarySyncEnabled = false
         stopMediaLibraryObserver()
         if let db {
-            let stale = tracks.filter { MediaLibraryUri.isMediaLibrary($0.uri) }.map(\.uri)
+            let stale = everyTrack.filter { MediaLibraryUri.isMediaLibrary($0.uri) }.map(\.uri)
             if !stale.isEmpty {
                 try? db.remove(uris: stale)
             }
@@ -1031,7 +1088,7 @@ final class PlayerStore: ObservableObject {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return }
         let entries = M3u.parse(data)
-        let result = M3u.match(entries: entries, library: tracks)
+        let result = M3u.match(entries: entries, library: everyTrack)
         let name = url.deletingPathExtension().lastPathComponent
         if !result.matched.isEmpty {
             createPlaylist(name: name, tracks: result.matched)
@@ -1077,7 +1134,7 @@ final class PlayerStore: ObservableObject {
         settings.networkSources.removeAll { $0.id == config.id }
         KeychainStore.delete(key: "source.\(config.id)")
         let prefix = "src://\(config.id)/"
-        let stale = tracks.filter { $0.uri.hasPrefix(prefix) }.map(\.uri)
+        let stale = everyTrack.filter { $0.uri.hasPrefix(prefix) }.map(\.uri)
         try? db.remove(uris: stale)
         reloadFromDb()
     }

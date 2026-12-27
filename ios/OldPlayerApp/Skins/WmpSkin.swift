@@ -232,8 +232,13 @@ struct WmpSkin: View {
     var pluginTheme: PluginSkinTheme? = nil
 
     @State private var tab: WmpTab = .nowPlaying
+    @State private var place = LibraryPlace()
     @State private var selecting = false
     @State private var selectedIds: Set<Int64> = []
+
+    private func paneTint(_ p: WmpPalette) -> LibraryTint {
+        LibraryTint(text: p.paneText, dim: p.paneDim, accent: p.accent, back: p.paneBack, line: p.line, head: p.accent.opacity(0.1))
+    }
 
     private var look: WmpPalette {
         WmpPalette.forStyle(style).applying(theme: pluginTheme)
@@ -407,8 +412,12 @@ struct WmpSkin: View {
                             .foregroundColor(p.accent)
                     }
                     Menu {
-                        ForEach(OldPlayerCore.SortOrder.allCases) { order in
-                            Button(order.title) { store.settings.sortOrder = order }
+                        SongListOptions()
+                        Divider()
+                        Menu(Tr("视图", "View")) {
+                            ForEach(LibrarySection.allCases) { s in
+                                Button { place.go(s) } label: { Label(s.title, systemImage: place.section == s ? "checkmark" : s.icon) }
+                            }
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
@@ -419,59 +428,8 @@ struct WmpSkin: View {
                 .background(p.paneBack)
                 .overlay(Rectangle().frame(height: 1).foregroundColor(p.line), alignment: .bottom)
 
-                if selecting {
-                    BatchSelectionBar(
-                        selectedTracks: store.filteredTracks.filter { selectedIds.contains($0.id) },
-                        allTracks: store.filteredTracks,
-                        onSelectAll: { selectedIds = Set(store.filteredTracks.map(\.id)) },
-                        onCancel: { selecting = false; selectedIds.removeAll() },
-                        accentColor: p.accent,
-                        backgroundColor: p.paneBack.opacity(0.95),
-                        textColor: p.paneText
-                    )
-                }
-
-                if store.tracks.isEmpty {
-                    EmptyLibraryView(textColor: p.paneText)
-                } else {
-                    List(Array(store.filteredTracks.enumerated()), id: \.element.id) { idx, t in
-                        let isCur = t.id == store.currentTrack?.id
-                        let isPicked = selectedIds.contains(t.id)
-                        Button {
-                            if selecting {
-                                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
-                            } else {
-                                store.play(tracks: store.filteredTracks, startIndex: idx)
-                                tab = .nowPlaying
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if selecting {
-                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
-                                        .foregroundColor(p.accent)
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.displayTitle)
-                                        .font(.system(size: 14, weight: isCur ? .bold : .medium))
-                                        .foregroundColor(isCur ? p.accent : p.paneText)
-                                        .lineLimit(1)
-                                    Text("\(t.displayArtist) · \(t.displayAlbum)")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(p.paneDim)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Text(t.durationText)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(p.paneDim)
-                            }
-                        }
-                        .listRowBackground(p.paneBack)
-                        .contextMenu { TrackContextMenuContent(track: t) }
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                }
+                if place.section != .songs || !place.trail.isEmpty { placeBar(p) }
+                libraryBody(p)
             }
             .background(p.paneBack)
 
@@ -492,6 +450,109 @@ struct WmpSkin: View {
             )
             .background(style == .nine ? Color(hex: 0x1B2B4A) : Color(hex: 0x0E1218))
         }
+    }
+
+    /// Where the listener is, once it is not the plain list of songs.
+    private func placeBar(_ p: WmpPalette) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                if place.trail.isEmpty { place.go(.songs) } else { place.up() }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(p.accent)
+                    .frame(width: 34, height: 30)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Tr("返回", "Back"))
+            Text(place.title)
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundColor(p.paneText)
+                .lineLimit(1)
+            Spacer()
+        }
+        .background(p.accent.opacity(0.1))
+        .overlay(Rectangle().frame(height: 1).foregroundColor(p.line), alignment: .bottom)
+    }
+
+    @ViewBuilder
+    private func libraryBody(_ p: WmpPalette) -> some View {
+        if store.tracks.isEmpty {
+            EmptyLibraryView(textColor: p.paneText)
+        } else if let rows = store.shelf.rows(at: place) {
+            StopList(rows: rows, tint: paneTint(p)) { place.open($0) }
+        } else {
+            songList(store.shelf.page(of: place), p)
+        }
+    }
+
+    private func songList(_ page: LibraryShelf.Page, _ p: WmpPalette) -> some View {
+        let list = page.tracks
+        return VStack(spacing: 0) {
+            PageHead(place: $place, page: page, tint: paneTint(p))
+            if selecting {
+                BatchSelectionBar(
+                    selectedTracks: list.filter { selectedIds.contains($0.id) },
+                    allTracks: list,
+                    onSelectAll: { selectedIds = Set(list.map(\.id)) },
+                    onCancel: { selecting = false; selectedIds.removeAll() },
+                    accentColor: p.accent,
+                    backgroundColor: p.paneBack.opacity(0.95),
+                    textColor: p.paneText
+                )
+            }
+            List {
+                if page.isGrouped {
+                    ForEach(page.blocks) { block in
+                        Section {
+                            ForEach(Array(block.tracks.enumerated()), id: \.element.id) { idx, t in songRow(t, at: block.start + idx, in: list, p) }
+                        } header: {
+                            Text(block.title ?? "").font(.system(size: 13, weight: .bold)).foregroundColor(p.accent)
+                        }
+                    }
+                } else {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, t in songRow(t, at: idx, in: list, p) }
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func songRow(_ t: Track, at idx: Int, in list: [Track], _ p: WmpPalette) -> some View {
+        let isCur = t.id == store.currentTrack?.id
+        let isPicked = selectedIds.contains(t.id)
+        return Button {
+            if selecting {
+                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
+            } else {
+                store.play(tracks: list, startIndex: idx)
+                tab = .nowPlaying
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if selecting {
+                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(p.accent)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.displayTitle)
+                        .font(.system(size: 14, weight: isCur ? .bold : .medium))
+                        .foregroundColor(isCur ? p.accent : p.paneText)
+                        .lineLimit(1)
+                    Text(store.shelf.line(of: t))
+                        .font(.system(size: 11.5))
+                        .foregroundColor(p.paneDim)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text(t.durationText)
+                    .font(.system(size: 12))
+                    .foregroundColor(p.paneDim)
+            }
+        }
+        .listRowBackground(p.paneBack)
+        .contextMenu { TrackContextMenuContent(track: t) }
     }
 
     private func transportBar(_ p: WmpPalette) -> some View {

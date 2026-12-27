@@ -55,6 +55,7 @@ public static class TagService
                 Codec = CodecName(source.Name, codec?.Description),
                 TrackGain = Known(tag.ReplayGainTrackGain), TrackPeak = Known(tag.ReplayGainTrackPeak),
                 AlbumGain = Known(tag.ReplayGainAlbumGain), AlbumPeak = Known(tag.ReplayGainAlbumPeak),
+                Tags = ExtraTags.Read(file),
             };
         }
         catch (Exception e) when (e is TagLib.UnsupportedFormatException or TagLib.CorruptFileException
@@ -82,6 +83,7 @@ public static class TagService
             AlbumGain = Gain("replaygain_album_gain", track.AlbumGain), AlbumPeak = Gain("replaygain_album_peak", track.AlbumPeak),
             DurationMs = (long)d.Duration.TotalMilliseconds, SampleRate = d.SampleRate, BitDepth = d.BitDepth,
             Channels = d.Channels, BitRate = (int)(d.BitRate / 1000), Codec = d.Codec.ToUpperInvariant(),
+            Tags = track.Tags.Count > 0 ? track.Tags : TagSet.From(tags),
         };
     }
 
@@ -258,10 +260,11 @@ public static class BatchRename
     {
         var steps = new List<RenameStep>();
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var format = TitleFormat.IsPattern(pattern) ? TitleFormat.Parse(pattern) : null;
         foreach (var t in tracks.Where(t => !t.IsNetwork && !t.IsCue))
         {
             // A song without a number loses the number and what separates it from the rest.
-            var name = Sanitize((t.TrackNo > 0 ? pattern.Replace("{track}", t.TrackNo.ToString("00")) : System.Text.RegularExpressions.Regex.Replace(pattern, @"\{track\}[\s._-]*", ""))
+            var name = Sanitize(format != null ? format.Apply(t) : (t.TrackNo > 0 ? pattern.Replace("{track}", t.TrackNo.ToString("00")) : System.Text.RegularExpressions.Regex.Replace(pattern, @"\{track\}[\s._-]*", ""))
                 .Replace("{disc}", Math.Max(1, t.DiscNo).ToString())
                 .Replace("{title}", t.DisplayTitle).Replace("{artist}", t.DisplayArtist)
                 .Replace("{album}", t.DisplayAlbum).Replace("{year}", t.Year > 0 ? t.Year.ToString() : ""));
@@ -295,7 +298,7 @@ public static class BatchRename
         return undo;
     }
 
-    private static string Sanitize(string name)
+    internal static string Sanitize(string name)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
         name = name.Trim().TrimEnd('.');

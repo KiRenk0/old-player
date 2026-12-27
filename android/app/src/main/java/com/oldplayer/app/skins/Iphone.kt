@@ -32,6 +32,8 @@ private val blackButton = glass(0.0 to 0x707070, 0.5 to 0x3A3A3A, 0.51 to 0x1C1C
 private val rowLine = color(0xDDDFE2)
 private val grey = color(0x7F858C)
 
+private val tint = Tint(Color.Black, grey, color(0x2E6CC8), Color.White, rowLine, glass(0xF7F8FA, 0xE4E8ED), rowBlue, Color.White)
+
 private enum class Face { Cover, Words, Viz, Queue }
 
 /** The music app of the first smartphones: blue glass bars, leather, linen, a cover on a polished table. Turning the phone brings Cover Flow. */
@@ -116,20 +118,20 @@ private fun Library(modifier: Modifier, onNow: (() -> Unit)?, onFlow: () -> Unit
     val ui = LocalUi.current
     var more by rememberSaveable { mutableStateOf(false) }
     val extra = tabs.none { it.first == ui.section }
-    BackHandler(ui.group != null || (extra && !more)) { if (ui.group != null) ui.open(null) else more = true }
+    BackHandler(ui.group != null || (extra && !more)) { if (ui.group != null) ui.up() else more = true }
     // The page is worked out in the background, so what slides in is always the finished one.
     val page = ui.page
-    val level = if (more) 0 else if (page.group != null) 2 else 1
+    val level = if (more) 0 else 1 + (page.group?.depth ?: 0)
     Column(modifier.background(Color.White).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))) {
         Box(Modifier.fillMaxWidth().height(45.dp).fill(navBlue).underline(color(0x2D3642)).padding(horizontal = 6.dp)) {
             Words(if (more) t("更多", "More") else page.group?.title ?: page.section.title, Color.White, 19.sp, Modifier.align(Alignment.Center).padding(horizontal = 84.dp).semantics { heading() }, bold = true, align = TextAlign.Center, shadow = engraved)
-            if (!more && page.group != null) BarButton(page.section.title, Modifier.align(Alignment.CenterStart), back = true, name = t("返回", "Back")) { ui.open(null) }
+            if (!more && page.group != null) BarButton(page.group.parent?.title ?: page.section.title, Modifier.align(Alignment.CenterStart), back = true, name = t("返回", "Back")) { ui.up() }
             else if (!more && extra) BarButton(t("更多", "More"), Modifier.align(Alignment.CenterStart), back = true) { more = true }
             if (onNow != null && ui.track != null) BarButton(t("正在\n播放", "Now\nPlaying"), Modifier.align(Alignment.CenterEnd), name = t("正在播放", "Now playing"), onClick = onNow)
         }
         AnimatedContent(Triple(level, page, more), Modifier.weight(1f).fillMaxWidth().clipToBounds(), {
             if (initialState.first == targetState.first) EnterTransition.None togetherWith ExitTransition.None else slide(targetState.first > initialState.first)
-        }, contentKey = { if (it.third) "more" else "${it.second.section} ${it.second.group?.title}" }, label = "list") { (_, p, m) ->
+        }, contentKey = { if (it.third) "more" else "${it.second.section} ${it.second.group?.depth} ${it.second.group?.title}" }, label = "list") { (_, p, m) ->
             Box(Modifier.fillMaxSize().background(Color.White)) {
                 if (m) More(onFlow) { ui.go(it); more = false }
                 else if (ui.ready && ui.tracks.isEmpty()) Empty(color(0x8A9097))
@@ -163,7 +165,10 @@ private fun Table(page: Page, onNow: (() -> Unit)?) {
     val list = rememberLazyListState(if (page.group == null) 1 else 0) // the search field hides above the first row, as it did
     val strip = if (page.marks.isEmpty()) 0.dp else 20.dp
     BackHandler(ui.picking) { ui.clearPick() }
+    val shelf = ui.shelf
     Column(Modifier.fillMaxSize()) {
+        if (page.tabs.isNotEmpty()) PlaylistTabs(page.tabs, page.group, tint)
+        page.filters?.let { FilterPane(it, tint) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), list) {
                 if (page.group == null) item("search") {
@@ -176,10 +181,11 @@ private fun Table(page: Page, onNow: (() -> Unit)?) {
                         Column(Modifier.padding(start = 12.dp, top = 2.dp).weight(1f)) {
                             Words(page.group.subtitle, color(0x5B6168), 13.5.sp, bold = true)
                             Words(page.group.title, Color.Black, 17.sp, bold = true, lines = 2)
-                            Words(ui.songCount(page.songs.size), grey, 12.5.sp, Modifier.padding(top = 4.dp))
+                            if (page.groups == null) Words(ui.songCount(page.songs.size), grey, 12.5.sp, Modifier.padding(top = 4.dp))
                         }
                     }
                 }
+                if (page.problem.isNotEmpty()) item("problem") { SearchProblem(page.problem, tint) }
                 if (page.groups != null) items(page.groups) { g ->
                     CellRow(null, { ui.open(g) }, 57.dp, { ui.groupMenu(g) }) { down ->
                         Cover(g.cover, Covers.SMALL, Modifier.size(56.dp))
@@ -203,14 +209,15 @@ private fun Table(page: Page, onNow: (() -> Unit)?) {
                     itemsIndexed(page.songs) { i, s ->
                         val on = s.id == ui.track?.id
                         val picked = s.id in ui.pickedIds
-                        CellRow(null, { if (ui.picking) ui.togglePick(s) else { ui.play(page.songs, i); onNow?.invoke() } }, if (page.group != null) 45.dp else 50.dp, { ui.songMenu(s, page.group) }) { down ->
+                        page.heads[i]?.let { GroupHeading(it, tint) }
+                        CellRow(null, { if (ui.picking) ui.togglePick(s) else { ui.play(page.songs, i); onNow?.invoke() } }, if (page.group != null && !shelf.ownLine) 45.dp else 50.dp, { ui.songMenu(s, page.group) }) { down ->
                             if (ui.picking) Box(Modifier.padding(start = 10.dp).size(18.dp).background(if (picked) color(0x2E6CC8) else Color.Transparent, RoundedCornerShape(9.dp)).border(1.5.dp, if (picked) color(0x2E6CC8) else grey, RoundedCornerShape(9.dp)), Alignment.Center) {
                                 if (picked) Glyph(Icons.Check, Color.White, 11.dp)
                             }
                             if (page.group != null) Words(if (s.trackNo > 0) "${s.trackNo}." else "", if (down) Color.White else grey, 14.sp, Modifier.width(38.dp), bold = true, align = TextAlign.End)
                             Row(Modifier.weight(1f).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (on && !ui.picking) Glyph(Icons.Volume, if (down) Color.White else color(0x2E6CC8), 17.dp, Modifier.padding(end = 6.dp))
-                                Column { Words(s.displayTitle, if (down) Color.White else Color.Black, 16.sp, bold = true); if (page.group == null) Words("${s.displayArtist} - ${s.displayAlbum}", if (down) Color.White else grey, 13.sp) }
+                                Column { Words(s.displayTitle, if (down) Color.White else Color.Black, 16.sp, bold = true); if (page.group == null || shelf.ownLine) Words(shelf.lineOf(s) ?: "${s.displayArtist} - ${s.displayAlbum}", if (down) Color.White else grey, 13.sp) }
                             }
                             if (s.rating > 0) Words("★${s.rating}", if (down) Color.White else color(0xE8A825), 11.5.sp, Modifier.padding(start = 6.dp), bold = true)
                             Words(s.durationText, if (down) Color.White else grey, 13.sp, Modifier.padding(start = 8.dp, end = maxOf(12.dp, strip)))
@@ -230,10 +237,12 @@ private fun More(onFlow: () -> Unit, open: (Section) -> Unit) {
     val ui = LocalUi.current
     LazyColumn(Modifier.fillMaxSize()) {
         items(listOf(
-            Triple("Cover Flow", Icons.Flow, onFlow), Triple(Section.Genres.title, Icons.Tag) { open(Section.Genres) }, Triple(Section.Recent.title, Icons.Clock) { open(Section.Recent) },
+            Triple("Cover Flow", Icons.Flow, onFlow), Triple(Section.Genres.title, Icons.Tag) { open(Section.Genres) }) + Section.further.map { s -> Triple(s.title, sectionIcon(s)) { open(s) } } + listOf(
+            Triple(Section.Recent.title, Icons.Clock) { open(Section.Recent) },
             Triple(Section.Added.title, Icons.Plus) { open(Section.Added) }, Triple(Section.Favorites.title, Icons.Star) { open(Section.Favorites) },
             Triple(Section.Stats.title, Icons.Chart) { open(Section.Stats) }, Triple(t("可视化效果", "Visualisation"), Icons.Full, ui::vizMenu), Triple(t("皮肤", "Skin"), Icons.Disc, ui::skinMenu),
             Triple(t("声音与设置", "Sound and settings"), Icons.Tune, ui::openSettings), Triple(t("播放速度", "Playback speed"), Icons.Clock, ui::speedMenu), Triple(t("睡眠定时器", "Sleep timer"), Icons.Moon, ui::sleepMenu),
+            Triple(t("播放队列…", "Queues…"), Icons.List) { ui.shelf.queues() },
             Triple(t("画中画迷你模式", "Picture-in-picture"), Icons.Full) { ui.wish(Wish.EnterPip) },
             Triple(t("听歌年报", "Year in Music"), Icons.Chart) { ui.windows.add(Window.YearReport) },
             Triple(t("投送到设备", "Cast to device"), Icons.Disc) { ui.windows.add(Window.Cast) },
@@ -417,6 +426,7 @@ private fun Queue() {
         }
         if (ui.queue.isNotEmpty()) Row(Modifier.fillMaxWidth().background(55.dark).padding(12.dp, 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Words(ui.songCount(ui.queue.size), 70.light, 12.sp, Modifier.weight(1f))
+            Press(null, { ui.shelf.queues() }, Modifier.padding(end = 14.dp)) { Words(t("队列 ▾", "Queues ▾"), 85.light, 12.sp) }
             Press(null, { ui.player.clearQueue() }, Modifier.padding(end = 14.dp)) { Words(t("清空", "Clear"), 85.light, 12.sp) }
             Press(null, { ui.playlistMenu(ui.queue.map { it.track }) }) { Words(t("存为播放列表", "Save as playlist"), color(0x6FB5FF), 12.sp) }
         }

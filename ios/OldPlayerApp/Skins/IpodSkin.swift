@@ -858,19 +858,7 @@ struct IpodSkin: View {
     private func musicMenu() -> PodMenuScreen {
         PodMenuScreen(title: Tr("音乐", "Music"), wide: false, items: [
             PodItem(title: Tr("播放列表", "Playlists"), leads: true) {
-                let smart = store.smartPlaylists.map { sp in
-                    let matched = store.evaluateSmartPlaylist(sp)
-                    return PodItem(title: "✦ \(sp.name)", leads: true, coverTrack: matched.first) {
-                        push(trackScreen(title: sp.name, list: matched))
-                    }
-                }
-                let normal = store.playlists.map { pl in
-                    let list = store.playlistTracks(pl)
-                    return PodItem(title: pl.name, leads: true, coverTrack: list.first) {
-                        push(trackScreen(title: pl.name, list: list))
-                    }
-                }
-                push(PodMenuScreen(title: Tr("播放列表", "Playlists"), wide: true, items: smart + normal))
+                push(listsMenu(title: Tr("播放列表", "Playlists"), folder: nil))
             },
             PodItem(title: Tr("艺术家", "Artists"), leads: true, coverTrack: store.artists.first?.coverTrack) {
                 push(groupScreen(title: Tr("艺术家", "Artists"), groups: store.artists, wide: true, drillAlbums: true))
@@ -892,8 +880,65 @@ struct IpodSkin: View {
             },
             PodItem(title: Tr("我喜欢的", "Favorites"), leads: true) {
                 push(trackScreen(title: Tr("我喜欢的", "Favorites"), list: store.tracksForSection(.favorites)))
-            }
+            },
+            PodItem(title: Tr("更多视图", "More Views"), leads: true) { push(moreViewsMenu()) }
         ])
+    }
+
+    private func listsMenu(title: String, folder: PlaylistFolder?) -> PodMenuScreen {
+        var items: [PodItem] = []
+        if folder == nil {
+            items += store.shelf.playlistFolders.map { f in
+                PodItem(title: f.name, leads: true) { push(listsMenu(title: f.name, folder: f)) }
+            }
+        }
+        items += store.smartPlaylists.filter { $0.folderId == folder?.id }.map { sp -> PodItem in
+            let matched = store.evaluateSmartPlaylist(sp)
+            return PodItem(title: "✦ \(sp.name)", leads: true, coverTrack: matched.first) {
+                push(trackScreen(title: sp.name, list: matched))
+            }
+        }
+        items += store.playlists.filter { $0.folderId == folder?.id }.map { pl -> PodItem in
+            let list = store.playlistTracks(pl)
+            return PodItem(title: pl.name, leads: true, coverTrack: list.first) {
+                push(trackScreen(title: pl.name, list: list))
+            }
+        }
+        return PodMenuScreen(title: title, wide: true, items: items)
+    }
+
+    private func moreViewsMenu() -> PodMenuScreen {
+        PodMenuScreen(title: Tr("更多视图", "More Views"), wide: false, items: LibrarySection.further.map { s in
+            PodItem(title: s.title, leads: true) {
+                if s == .folders {
+                    push(folderMenu(LibraryPlace(section: .folders)))
+                } else {
+                    push(groupScreen(title: s.title, groups: store.shelf.groups(s), wide: true, drillAlbums: true))
+                }
+            }
+        })
+    }
+
+    private func folderMenu(_ place: LibraryPlace) -> PodMenuScreen {
+        guard let rows = store.shelf.rows(at: place) else {
+            return trackScreen(title: place.title, list: place.trail.last.map { store.shelf.tracks(of: $0) } ?? [])
+        }
+        return PodMenuScreen(title: place.title, wide: true, items: rows.map { r in
+            PodItem(title: r.title, leads: true, coverTrack: r.cover) {
+                var next = place
+                next.open(r.stop)
+                push(folderMenu(next))
+            }
+        })
+    }
+
+    private func queuesMenu() -> PodMenuScreen {
+        var items = store.shelf.queues.map { q in
+            PodItem(title: q.name, value: { store.settings.queueSlot == q.id ? "✓" : "\(q.trackIds.count)" }) { store.shelf.openQueue(q.id) }
+        }
+        items.append(PodItem(title: Tr("新建空队列…", "New Empty Queue…")) { store.shelf.newQueue() })
+        items.append(PodItem(title: Tr("把当前队列另存为…", "Keep This Queue As…")) { store.shelf.keepQueueAs() })
+        return PodMenuScreen(title: Tr("播放队列", "Queues"), wide: true, items: items)
     }
 
     private func groupScreen(title: String, groups: [AlbumGroup], wide: Bool, drillAlbums: Bool) -> PodMenuScreen {
@@ -1017,6 +1062,8 @@ struct IpodSkin: View {
                     store.setSleepMinutes(15)
                 }
             },
+            PodItem(title: Tr("播放队列", "Queues"), leads: true) { push(queuesMenu()) },
+            PodItem(title: Tr("歌曲信息", "Track Info"), leads: true) { store.infoTrack = store.currentTrack },
             PodItem(title: Tr("皮肤", "Skin"), leads: true) {
                 push(PodMenuScreen(
                     title: Tr("皮肤", "Skin"),

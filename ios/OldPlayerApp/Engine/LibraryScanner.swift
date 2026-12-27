@@ -22,7 +22,8 @@ actor LibraryScanner {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
-    func scan(db: LibraryDb, extraRoots: [URL], forceRescan: Bool) async -> ScanReport {
+    /// New files in the excluded folders of `rules` are not read. Known ones stay, with their ratings.
+    func scan(db: LibraryDb, extraRoots: [URL], forceRescan: Bool, rules: LibraryRules) async -> ScanReport {
         let docs = Self.documentsDirectory()
         var roots: [URL] = [docs]
         for url in extraRoots where !roots.contains(url) {
@@ -99,6 +100,7 @@ actor LibraryScanner {
 
                 let uri = audioUrl.absoluteString
                 seenUris.insert(uri)
+                if existing[uri] == nil && rules.excludes(uri) { continue }
                 let audioStamp = fileStamp(audioUrl) ?? (0, 0)
                 let combinedSize = audioStamp.size + cueStamp.size
                 let combinedMod = max(audioStamp.modifiedAt, cueStamp.modifiedAt)
@@ -141,6 +143,7 @@ actor LibraryScanner {
             if cueClaimedPaths.contains(item.url.standardizedFileURL.path) { continue }
             let uri = item.url.absoluteString
             seenUris.insert(uri)
+            if existing[uri] == nil && rules.excludes(uri) { continue }
             if !forceRescan, let prev = existing[uri], prev.size == item.size, prev.modifiedAt == item.modifiedAt {
                 continue
             }
@@ -239,12 +242,15 @@ actor LibraryScanner {
             }
         }
 
+        var extras: [(String, String)] = []
+
         // Format-specific metadata (ID3 / iTunes / Vorbis comments) for album artist, track number, genre.
         if let formats = try? await asset.load(.availableMetadataFormats) {
             for format in formats {
                 guard let items = try? await asset.loadMetadata(for: format) else { continue }
                 for item in items {
                     let id = item.identifier?.rawValue.lowercased() ?? ""
+                    if let own = await Self.extraTag(item) { extras.append(own) }
                     if albumArtist.isEmpty && (id.contains("tpe2") || id.contains("aart") || id.contains("albumartist")) {
                         if let v = try? await item.load(.stringValue) { albumArtist = v }
                     } else if trackNo == 0 && (id.contains("trck") || id.contains("trkn") || id.contains("tracknumber")) {
@@ -292,8 +298,18 @@ actor LibraryScanner {
             channels: tech.channels,
             bitRate: tech.bitRate,
             size: size,
-            modifiedAt: modifiedAt
+            modifiedAt: modifiedAt,
+            tags: TagSet.from(extras)
         )
+    }
+
+    private static func extraTag(_ item: AVMetadataItem) async -> (String, String)? {
+        guard let raw = item.identifier?.rawValue, let slash = raw.firstIndex(of: "/") else { return nil }
+        let attributes = try? await item.load(.extraAttributes)
+        guard let name = ExtraTags.name(space: String(raw[..<slash]), key: String(raw[raw.index(after: slash)...]), info: attributes?[.info] as? String) else { return nil }
+        if let text = try? await item.load(.stringValue) { return (name, text) }
+        if let number = try? await item.load(.numberValue) { return (name, number.stringValue) }
+        return nil
     }
 }
 

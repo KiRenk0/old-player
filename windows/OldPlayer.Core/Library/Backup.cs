@@ -20,9 +20,26 @@ public sealed record BackupTrackRef(string Uri, long CueStartMs, string FileName
     }
 }
 
-public sealed record BackupTrackMeta(BackupTrackRef Ref, int Rating, int PlayCount, long? LastPlayedAt, int LyricOffsetMs);
-public sealed record BackupPlaylist(string Name, long CreatedAt, List<BackupTrackRef> Items);
-public sealed record BackupSmartPlaylist(string Name, string RulesJson, long CreatedAt);
+public sealed record BackupTrackMeta(BackupTrackRef Ref, int Rating, int PlayCount, long? LastPlayedAt, int LyricOffsetMs,
+    long? FirstPlayedAt = null, int SkipCount = 0, long ResumeMs = 0, List<BackupBookmark>? Bookmarks = null)
+{
+    /// <summary>Null for a song there is nothing to remember about.</summary>
+    public static BackupTrackMeta? From(Track t, IEnumerable<Bookmark> marks)
+    {
+        var kept = marks.Select(b => new BackupBookmark(b.PositionMs, b.Name, b.CreatedAt)).ToList();
+        if (t.Rating == 0 && t.PlayCount == 0 && t.LastPlayedAt is null && t.LyricOffsetMs == 0 && t.SkipCount == 0 && t.ResumeMs == 0 && kept.Count == 0) return null;
+        return new BackupTrackMeta(BackupTrackRef.From(t), t.Rating, t.PlayCount, t.LastPlayedAt, t.LyricOffsetMs, t.FirstPlayedAt, t.SkipCount, t.ResumeMs, kept.Count > 0 ? kept : null);
+    }
+
+    public static List<BackupTrackMeta> AllOf(LibraryDb db, IEnumerable<Track> tracks)
+    {
+        var marks = db.Bookmarks().ToLookup(b => b.TrackId);
+        return [.. tracks.Select(t => From(t, marks[t.Id])).OfType<BackupTrackMeta>()];
+    }
+}
+public sealed record BackupBookmark(long PositionMs, string Name, long CreatedAt);
+public sealed record BackupPlaylist(string Name, long CreatedAt, List<BackupTrackRef> Items, string? Folder = null);
+public sealed record BackupSmartPlaylist(string Name, string RulesJson, long CreatedAt, string? Folder = null);
 public sealed record BackupHistory(BackupTrackRef Ref, long PlayedAt, long ListenedMs);
 
 public sealed record BackupData(
@@ -43,19 +60,21 @@ public static class Backup
     {
         var all = db.AllTracks();
         var byId = all.ToDictionary(t => t.Id);
-        var tracks = all
-            .Where(t => t.Rating > 0 || t.PlayCount > 0 || t.LastPlayedAt != null || t.LyricOffsetMs != 0)
-            .Select(t => new BackupTrackMeta(BackupTrackRef.From(t), t.Rating, t.PlayCount, t.LastPlayedAt, t.LyricOffsetMs))
-            .ToList();
-        var playlists = db.Playlists().Select(p => new BackupPlaylist(
-            p.Name, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            db.PlaylistTracks(p.Id).Select(BackupTrackRef.From).ToList())).ToList();
-        var smart = db.SmartPlaylists().Select(s => new BackupSmartPlaylist(s.Name, s.RulesJson, s.CreatedAt)).ToList();
+        var tracks = BackupTrackMeta.AllOf(db, all);
+        var (playlists, smart) = Lists(db);
         var history = db.AllHistory()
             .Where(h => byId.ContainsKey(h.TrackId))
             .Select(h => new BackupHistory(BackupTrackRef.From(byId[h.TrackId]), h.PlayedAt, h.ListenedMs))
             .ToList();
         return JsonSerializer.Serialize(new BackupData(FormatName, CurrentVersion, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), settings, tracks, playlists, smart, history), Json);
+    }
+
+    internal static (List<BackupPlaylist>, List<BackupSmartPlaylist>) Lists(LibraryDb db)
+    {
+        var folders = db.PlaylistFolders().ToDictionary(f => f.Id, f => f.Name);
+        string? In(long? id) => id is { } f ? folders.GetValueOrDefault(f) : null;
+        return (db.Playlists().Select(p => new BackupPlaylist(p.Name, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), db.PlaylistTracks(p.Id).Select(BackupTrackRef.From).ToList(), In(p.FolderId))).ToList(),
+            db.SmartPlaylists().Select(s => new BackupSmartPlaylist(s.Name, s.RulesJson, s.CreatedAt, In(s.FolderId))).ToList());
     }
 
     public static BackupData Parse(string json)
@@ -107,8 +126,17 @@ public static class Backup
         foreach (var m in data.Tracks)
         {
             if (Resolve(m.Ref) is not { } t) continue;
-            db.RestoreTrackMeta(t.Id, m.Rating, m.PlayCount, m.LastPlayedAt, m.LyricOffsetMs);
+            db.RestoreTrackMeta(t.Id, m.Rating, m.PlayCount, m.LastPlayedAt, m.LyricOffsetMs, m.FirstPlayedAt, m.SkipCount, m.ResumeMs);
+            foreach (var b in m.Bookmarks ?? []) db.AddBookmark(t.Id, b.PositionMs, b.Name, b.CreatedAt);
             tracksMatched++;
+        }
+
+        var folders = db.PlaylistFolders().ToDictionary(f => f.Name, f => f.Id, StringComparer.OrdinalIgnoreCase);
+        void PutInFolder(long id, bool isSmart, string? folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return;
+            if (!folders.TryGetValue(folder, out var to)) folders[folder] = to = db.CreatePlaylistFolder(folder);
+            db.MovePlaylist(id, isSmart, to);
         }
 
         var existingPlaylists = db.Playlists().ToDictionary(p => p.Name, p => db.PlaylistTracks(p.Id).Select(t => t.Id).ToList(), StringComparer.OrdinalIgnoreCase);
@@ -119,6 +147,7 @@ public static class Backup
             if (existingPlaylists.TryGetValue(p.Name, out var cur) && cur.SequenceEqual(ids)) continue;
             var id = db.CreatePlaylist(p.Name);
             if (ids.Count > 0) db.SetPlaylist(id, ids);
+            PutInFolder(id, false, p.Folder);
             existingPlaylists[p.Name] = ids;
             playlistsRestored++;
         }
@@ -128,7 +157,7 @@ public static class Backup
         foreach (var s in data.SmartPlaylists)
         {
             if (!existingSmart.Add((s.Name.ToLowerInvariant(), s.RulesJson))) continue;
-            db.CreateSmartPlaylist(s.Name, s.RulesJson, s.CreatedAt);
+            PutInFolder(db.CreateSmartPlaylist(s.Name, s.RulesJson, s.CreatedAt), true, s.Folder);
             smartRestored++;
         }
 

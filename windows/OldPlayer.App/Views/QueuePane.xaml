@@ -17,6 +17,7 @@
         <DockPanel DockPanel.Dock="Bottom" Margin="12,6" LastChildFill="False">
             <TextBlock Text="{Binding Queue.Count, StringFormat={c:Tr '共 {0} 首', 'Songs: {0}'}}" Opacity="0.6" FontSize="11"/>
             <Button Style="{StaticResource LinkButton}" Content="{Binding SleepText}" Command="{Binding CancelSleepCommand}" ToolTip="{c:Tr '点击关闭睡眠定时器', 'Click to turn off sleep timer'}" Foreground="{DynamicResource Accent}" FontSize="11" Margin="8,0,0,0" Visibility="{Binding SleepText.Length, Converter={StaticResource ShowIf}}"/>
+            <Button Style="{StaticResource LinkButton}" Content="{c:Tr '队列 ▾', 'Queues ▾'}" FontSize="11" Margin="8,0,0,0" Click="OnQueues"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '存为播放列表', 'Save as playlist'}" FontSize="11" Click="OnSave" Visibility="{Binding Queue.Count, Converter={StaticResource ShowIf}}"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="{c:Tr '清空', 'Clear'}" FontSize="11" Margin="0,0,10,0" Command="{Binding ClearQueueCommand}" Visibility="{Binding Queue.Count, Converter={StaticResource ShowIf}}"/>
         </DockPanel>

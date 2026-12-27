@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mirror of `library.db` v3 `tracks` row across Windows and Android.
+/// Mirror of `library.db` v4 `tracks` row across Windows and Android.
 public struct Track: Identifiable, Hashable, Codable, Sendable {
     public var id: Int64
     public var uri: String
@@ -32,6 +32,12 @@ public struct Track: Identifiable, Hashable, Codable, Sendable {
     public var lastPlayedAt: Int64?
     public var rating: Int
     public var lyricOffsetMs: Int
+    public var firstPlayedAt: Int64?
+    /// Times it was passed over soon after it began.
+    public var skipCount: Int
+    /// Where to go on, for songs that remember their place.
+    public var resumeMs: Int64
+    public var tags: TagSet
 
     public init(
         id: Int64 = 0,
@@ -63,7 +69,11 @@ public struct Track: Identifiable, Hashable, Codable, Sendable {
         playCount: Int = 0,
         lastPlayedAt: Int64? = nil,
         rating: Int = 0,
-        lyricOffsetMs: Int = 0
+        lyricOffsetMs: Int = 0,
+        firstPlayedAt: Int64? = nil,
+        skipCount: Int = 0,
+        resumeMs: Int64 = 0,
+        tags: TagSet = .empty
     ) {
         self.id = id
         self.uri = uri
@@ -95,6 +105,10 @@ public struct Track: Identifiable, Hashable, Codable, Sendable {
         self.lastPlayedAt = lastPlayedAt
         self.rating = rating
         self.lyricOffsetMs = lyricOffsetMs
+        self.firstPlayedAt = firstPlayedAt
+        self.skipCount = skipCount
+        self.resumeMs = resumeMs
+        self.tags = tags
     }
 
     public var isCue: Bool { cueStartMs > 0 || cueEndMs != nil }
@@ -148,11 +162,58 @@ public struct Playlist: Identifiable, Hashable, Codable, Sendable {
     public var id: Int64
     public var name: String
     public var createdAt: Int64
+    public var folderId: Int64?
 
-    public init(id: Int64, name: String, createdAt: Int64) {
+    public init(id: Int64, name: String, createdAt: Int64, folderId: Int64? = nil) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
+        self.folderId = folderId
+    }
+}
+
+public struct PlaylistFolder: Identifiable, Hashable, Codable, Sendable {
+    public var id: Int64
+    public var name: String
+
+    public init(id: Int64, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct Bookmark: Identifiable, Hashable, Codable, Sendable {
+    public var id: Int64
+    public var trackId: Int64
+    public var positionMs: Int64
+    public var name: String
+    public var createdAt: Int64
+
+    public init(id: Int64, trackId: Int64, positionMs: Int64, name: String, createdAt: Int64) {
+        self.id = id
+        self.trackId = trackId
+        self.positionMs = positionMs
+        self.name = name
+        self.createdAt = createdAt
+    }
+}
+
+/// A queue that was set aside, to be taken up again where it was left.
+public struct SavedQueue: Identifiable, Hashable, Codable, Sendable {
+    public var id: Int64
+    public var name: String
+    public var trackIds: [Int64]
+    public var index: Int
+    public var positionMs: Int64
+    public var updatedAt: Int64
+
+    public init(id: Int64, name: String, trackIds: [Int64], index: Int, positionMs: Int64, updatedAt: Int64) {
+        self.id = id
+        self.name = name
+        self.trackIds = trackIds
+        self.index = index
+        self.positionMs = positionMs
+        self.updatedAt = updatedAt
     }
 }
 
@@ -161,12 +222,14 @@ public struct SmartPlaylist: Identifiable, Hashable, Codable, Sendable {
     public var name: String
     public var rulesJson: String
     public var createdAt: Int64
+    public var folderId: Int64?
 
-    public init(id: Int64, name: String, rulesJson: String, createdAt: Int64) {
+    public init(id: Int64, name: String, rulesJson: String, createdAt: Int64, folderId: Int64? = nil) {
         self.id = id
         self.name = name
         self.rulesJson = rulesJson
         self.createdAt = createdAt
+        self.folderId = folderId
     }
 }
 

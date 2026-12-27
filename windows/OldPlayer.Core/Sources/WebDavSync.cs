@@ -26,14 +26,8 @@ public static class WebDavSync
     {
         var all = db.AllTracks();
         var byId = all.ToDictionary(t => t.Id);
-        var tracks = all
-            .Where(t => t.Rating > 0 || t.PlayCount > 0 || t.LastPlayedAt != null || t.LyricOffsetMs != 0)
-            .Select(t => new BackupTrackMeta(BackupTrackRef.From(t), t.Rating, t.PlayCount, t.LastPlayedAt, t.LyricOffsetMs))
-            .ToList();
-        var playlists = db.Playlists().Select(p => new BackupPlaylist(
-            p.Name, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            db.PlaylistTracks(p.Id).Select(BackupTrackRef.From).ToList())).ToList();
-        var smart = db.SmartPlaylists().Select(s => new BackupSmartPlaylist(s.Name, s.RulesJson, s.CreatedAt)).ToList();
+        var tracks = BackupTrackMeta.AllOf(db, all);
+        var (playlists, smart) = Backup.Lists(db);
         var history = db.AllHistory().Where(h => byId.ContainsKey(h.TrackId))
             .Select(h => new BackupHistory(BackupTrackRef.From(byId[h.TrackId]), h.PlayedAt, h.ListenedMs)).ToList();
         return new SyncSnapshot(FormatName, CurrentVersion, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), tracks, playlists, smart, history);
@@ -61,7 +55,10 @@ public static class WebDavSync
                 (var a, null) => a,
                 (var a, var b) => Math.Max(a.Value, b.Value),
             };
-            trackMap[key] = l with { Rating = rating, PlayCount = Math.Max(l.PlayCount, r.PlayCount), LastPlayedAt = last, LyricOffsetMs = offset };
+            trackMap[key] = l with { Rating = rating, PlayCount = Math.Max(l.PlayCount, r.PlayCount), LastPlayedAt = last, LyricOffsetMs = offset,
+                FirstPlayedAt = l.FirstPlayedAt is { } a1 && r.FirstPlayedAt is { } b1 ? Math.Min(a1, b1) : l.FirstPlayedAt ?? r.FirstPlayedAt, SkipCount = Math.Max(l.SkipCount, r.SkipCount),
+                ResumeMs = l.ResumeMs > 0 ? l.ResumeMs : r.ResumeMs,
+                Bookmarks = (l.Bookmarks ?? []).Concat(r.Bookmarks ?? []).DistinctBy(b => b.PositionMs).OrderBy(b => b.PositionMs).ToList() is { Count: > 0 } marks ? marks : null };
         }
 
         var plMap = new Dictionary<string, BackupPlaylist>(StringComparer.OrdinalIgnoreCase);
@@ -72,7 +69,7 @@ public static class WebDavSync
             var seen = l.Items.Select(TrackKey).ToHashSet();
             var merged = l.Items.ToList();
             foreach (var item in r.Items) if (seen.Add(TrackKey(item))) merged.Add(item);
-            plMap[r.Name] = l with { Items = merged };
+            plMap[r.Name] = l with { Items = merged, Folder = l.Folder ?? r.Folder };
         }
 
         var smartMap = new Dictionary<string, BackupSmartPlaylist>(StringComparer.OrdinalIgnoreCase);

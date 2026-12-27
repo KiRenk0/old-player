@@ -212,6 +212,20 @@ public sealed class Player : IDisposable
         if (Current is { } t) TrackChanged?.Invoke(t);
     }
 
+    /// <summary>Takes up another queue where it was left. It plays on when something was playing.</summary>
+    public void SwitchQueue(IEnumerable<Track> tracks, int index, TimeSpan position)
+    {
+        bool playing;
+        lock (_lock) playing = _opening || Engine.State == PlaybackState.Playing; // a song still being opened is on its way
+        RecordListening();
+        if (!playing) Replace(Engine.Stop);
+        Restore(tracks, index, position);
+        QueueEntry? e;
+        TimeSpan from;
+        lock (_lock) { e = _current; from = _resumeFrom; }
+        if (playing) { if (e != null) Start(e, from); else Replace(Engine.Stop); }
+    }
+
     /// <summary>After tags change, shows the new values everywhere without interrupting playback.</summary>
     public void RefreshTracks(IReadOnlyDictionary<long, Track> updated)
     {
@@ -296,6 +310,7 @@ public sealed class Player : IDisposable
     private readonly Task _worker;
     private CancellationTokenSource _reading = new(); // cancelling it frees whoever waits for the network
     private int _newest, _startsWaiting;
+    private bool _opening; // the newest order is a song that has not begun yet
 
     private void Order(Action act) => _orders.Writer.TryWrite(() =>
     {
@@ -304,7 +319,7 @@ public sealed class Player : IDisposable
     });
 
     /// <summary>Replaces whatever was playing or still waiting to play.</summary>
-    private void Replace(Action act)
+    private void Replace(Action act, bool opens = false)
     {
         CancellationTokenSource old;
         int mine;
@@ -313,12 +328,13 @@ public sealed class Player : IDisposable
             (old, _reading) = (_reading, new CancellationTokenSource());
             mine = ++_newest;
             _startsWaiting++;
+            _opening = opens;
         }
         old.Cancel();
         Order(() =>
         {
             try { if (mine == Volatile.Read(ref _newest)) act(); }
-            finally { lock (_lock) _startsWaiting--; }
+            finally { lock (_lock) { _startsWaiting--; if (mine == _newest) _opening = false; } }
         });
     }
 
@@ -330,7 +346,7 @@ public sealed class Player : IDisposable
         {
             using var slow = new Timer(_ => Error?.Invoke(Tr($"正在连接“{e.Track.DisplayTitle}”…", $"Connecting to “{e.Track.DisplayTitle}”…")), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
             Engine.Play(ToItem(e), from);
-        });
+        }, true);
     }
 
     public void Seek(TimeSpan position)
@@ -391,7 +407,9 @@ public sealed class Player : IDisposable
     {
         QueueEntry? e;
         lock (_lock) { e = Neighbour(1, true); if (e != null) _resumeFrom = TimeSpan.Zero; }
-        if (e != null) Start(e);
+        if (e is null) return;
+        RecordListening(true);
+        Start(e);
     }
 
     /// <summary>Restarts the track first, like the iPod did, and goes back only near its beginning.</summary>
@@ -463,12 +481,17 @@ public sealed class Player : IDisposable
         StateChanged?.Invoke(s);
     }
 
-    private void RecordListening()
+    private void RecordListening(bool passedOver = false)
     {
         var track = Interlocked.Exchange(ref _listeningTo, null);
         var (ms, since) = (_listening.ElapsedMilliseconds, _listeningSince);
         _listening.Reset();
-        if (track is null || !LibraryDb.CountsAsPlay(ms, track.DurationMs)) return;
+        if (track is null) return;
+        if (!LibraryDb.CountsAsPlay(ms, track.DurationMs))
+        {
+            if (passedOver && track.Id > 0 && LibraryDb.CountsAsSkip(ms, track.DurationMs)) Library.RecordSkip(track.Id);
+            return;
+        }
         if (track.Id > 0) Library.RecordPlay(track.Id, ms);
         Played?.Invoke(track, since, ms);
     }

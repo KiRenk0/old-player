@@ -1,0 +1,513 @@
+{
+  "separators": [
+    " / ",
+    ";",
+    "、",
+    "&",
+    "feat.",
+    "ft",
+    "vs."
+  ],
+  "exceptions": [
+    "Simon & Garfunkel",
+    "AC;DC"
+  ],
+  "excluded": [
+    "D:\\Music\\周杰伦\\",
+    "/music/loo"
+  ],
+  "shortestSeconds": 100,
+  "split": [
+    {
+      "text": "",
+      "parts": []
+    },
+    {
+      "text": "Queen",
+      "parts": [
+        "Queen"
+      ]
+    },
+    {
+      "text": "Queen / David Bowie",
+      "parts": [
+        "Queen",
+        "David Bowie"
+      ]
+    },
+    {
+      "text": "A & B&C",
+      "parts": [
+        "A",
+        "B",
+        "C"
+      ]
+    },
+    {
+      "text": "simon & garfunkel & Paul",
+      "parts": [
+        "simon & garfunkel",
+        "Paul"
+      ]
+    },
+    {
+      "text": "Simon & Garfunkels",
+      "parts": [
+        "Simon",
+        "Garfunkels"
+      ]
+    },
+    {
+      "text": "Daft Punk ft Pharrell",
+      "parts": [
+        "Daft Punk",
+        "Pharrell"
+      ]
+    },
+    {
+      "text": "Daft Punk",
+      "parts": [
+        "Daft Punk"
+      ]
+    },
+    {
+      "text": "A (feat. B)",
+      "parts": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "text": "A [Feat. B & C] (live)",
+      "parts": [
+        "A",
+        "B",
+        "C] (live)"
+      ]
+    },
+    {
+      "text": "周杰伦、方文山",
+      "parts": [
+        "周杰伦",
+        "方文山"
+      ]
+    },
+    {
+      "text": "AC;DC;Queen",
+      "parts": [
+        "AC;DC",
+        "Queen"
+      ]
+    },
+    {
+      "text": "Queen; queen",
+      "parts": [
+        "Queen"
+      ]
+    },
+    {
+      "text": " & ",
+      "parts": [
+        " & "
+      ]
+    },
+    {
+      "text": "Vs. X",
+      "parts": [
+        "X"
+      ]
+    },
+    {
+      "text": "A vs. B",
+      "parts": [
+        "A",
+        "B"
+      ]
+    },
+    {
+      "text": "Avs.B",
+      "parts": [
+        "Avs.B"
+      ]
+    },
+    {
+      "text": "A feat.B",
+      "parts": [
+        "A",
+        "B"
+      ]
+    }
+  ],
+  "shown": [
+    1,
+    4,
+    5
+  ],
+  "plain": {
+    "Artist": {
+      "": [
+        3
+      ],
+      "Queen": [
+        1,
+        5
+      ],
+      "The Beatles": [
+        4
+      ],
+      "周杰伦": [
+        2
+      ]
+    },
+    "AlbumArtist": {
+      "": [
+        3
+      ],
+      "Queen": [
+        1,
+        5
+      ],
+      "The Beatles": [
+        4
+      ],
+      "周杰伦": [
+        2
+      ]
+    },
+    "Album": {
+      "": [
+        3
+      ],
+      "A Night at the Opera": [
+        1
+      ],
+      "Help!": [
+        4
+      ],
+      "Hot Space": [
+        5
+      ],
+      "叶惠美": [
+        2
+      ]
+    },
+    "Genre": {
+      "": [
+        3,
+        4
+      ],
+      "Pop": [
+        2
+      ],
+      "Rock": [
+        5
+      ],
+      "Rock / Progressive Rock": [
+        1
+      ]
+    },
+    "Composer": {
+      "": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "Freddie Mercury": [
+        1
+      ]
+    },
+    "Year": {
+      "": [
+        3
+      ],
+      "1965": [
+        4
+      ],
+      "1975": [
+        1
+      ],
+      "1982": [
+        5
+      ],
+      "2003": [
+        2
+      ]
+    },
+    "Decade": {
+      "": [
+        3
+      ],
+      "1960": [
+        4
+      ],
+      "1970": [
+        1
+      ],
+      "1980": [
+        5
+      ],
+      "2000": [
+        2
+      ]
+    },
+    "Format": {
+      "AAC": [
+        4
+      ],
+      "FLAC": [
+        1,
+        5
+      ],
+      "MP3": [
+        2
+      ],
+      "OGG": [
+        3
+      ]
+    }
+  },
+  "ruled": {
+    "Artist": {
+      "": [
+        3
+      ],
+      "David Bowie": [
+        5
+      ],
+      "Queen": [
+        1,
+        5
+      ],
+      "The Beatles": [
+        4
+      ],
+      "周杰伦": [
+        2
+      ]
+    },
+    "AlbumArtist": {
+      "": [
+        3
+      ],
+      "Queen": [
+        1,
+        5
+      ],
+      "The Beatles": [
+        4
+      ],
+      "周杰伦": [
+        2
+      ]
+    },
+    "Album": {
+      "": [
+        3
+      ],
+      "A Night at the Opera": [
+        1
+      ],
+      "Help!": [
+        4
+      ],
+      "Hot Space": [
+        5
+      ],
+      "叶惠美": [
+        2
+      ]
+    },
+    "Genre": {
+      "": [
+        3,
+        4
+      ],
+      "Pop": [
+        2
+      ],
+      "Progressive Rock": [
+        1
+      ],
+      "Rock": [
+        1,
+        5
+      ]
+    },
+    "Composer": {
+      "": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "Freddie Mercury": [
+        1
+      ]
+    },
+    "Year": {
+      "": [
+        3
+      ],
+      "1965": [
+        4
+      ],
+      "1975": [
+        1
+      ],
+      "1982": [
+        5
+      ],
+      "2003": [
+        2
+      ]
+    },
+    "Decade": {
+      "": [
+        3
+      ],
+      "1960": [
+        4
+      ],
+      "1970": [
+        1
+      ],
+      "1980": [
+        5
+      ],
+      "2000": [
+        2
+      ]
+    },
+    "Format": {
+      "AAC": [
+        4
+      ],
+      "FLAC": [
+        1,
+        5
+      ],
+      "MP3": [
+        2
+      ],
+      "OGG": [
+        3
+      ]
+    }
+  },
+  "narrow": [
+    {
+      "chosen": {},
+      "ids": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "chosen": {
+        "Artist": [
+          "queen"
+        ]
+      },
+      "ids": [
+        1,
+        5
+      ]
+    },
+    {
+      "chosen": {
+        "Artist": [
+          "queen",
+          "The Beatles"
+        ],
+        "Format": [
+          "flac",
+          "AAC"
+        ],
+        "Year": []
+      },
+      "ids": [
+        1,
+        4,
+        5
+      ]
+    },
+    {
+      "chosen": {
+        "Genre": [
+          ""
+        ],
+        "Decade": [
+          "1960"
+        ]
+      },
+      "ids": [
+        4
+      ]
+    }
+  ],
+  "folders": {
+    "name": "",
+    "path": "",
+    "ids": [],
+    "folders": [
+      {
+        "name": "/music",
+        "path": "/music",
+        "ids": [],
+        "folders": [
+          {
+            "name": "Queen",
+            "path": "/music/Queen",
+            "ids": [],
+            "folders": [
+              {
+                "name": "A Night at the Opera",
+                "path": "/music/Queen/A Night at the Opera",
+                "ids": [
+                  1
+                ],
+                "folders": []
+              }
+            ]
+          },
+          {
+            "name": "loose",
+            "path": "/music/loose",
+            "ids": [
+              3
+            ],
+            "folders": []
+          },
+          {
+            "name": "mix",
+            "path": "/music/mix",
+            "ids": [
+              5
+            ],
+            "folders": []
+          }
+        ]
+      },
+      {
+        "name": "D:/Music/周杰伦/叶惠美",
+        "path": "D:/Music/周杰伦/叶惠美",
+        "ids": [
+          2
+        ],
+        "folders": []
+      },
+      {
+        "name": "src://nas/The Beatles/Help!",
+        "path": "src://nas/The Beatles/Help!",
+        "ids": [
+          4
+        ],
+        "folders": []
+      }
+    ]
+  }
+}

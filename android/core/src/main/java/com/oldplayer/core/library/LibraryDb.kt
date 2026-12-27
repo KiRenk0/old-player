@@ -7,13 +7,36 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The same tables as windows/OldPlayer.Core/Library/LibraryDb.cs. Call from worker threads. */
-class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 3) {
+class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 4) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN lyric_offset_ms INTEGER NOT NULL DEFAULT 0")
         if (from < 3) db.execSQL("CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        if (from < 4) {
+            db.execSQL("ALTER TABLE tracks ADD COLUMN first_played_at INTEGER")
+            db.execSQL("ALTER TABLE tracks ADD COLUMN skip_count INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE tracks ADD COLUMN resume_ms INTEGER NOT NULL DEFAULT 0")
+            version4Tables(db)
+            for (table in listOf("playlists", "smart_playlists")) db.execSQL("ALTER TABLE $table ADD COLUMN folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL")
+            db.execSQL("UPDATE tracks SET first_played_at=(SELECT MIN(played_at) FROM history WHERE track_id=tracks.id)")
+            // Files on this device are read once more at the next scan, for the tags that had no place until now.
+            db.execSQL("UPDATE tracks SET size=0, modified_at=0 WHERE uri NOT LIKE 'src://%'")
+        }
+    }
+
+    private fun version4Tables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE track_tags(
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL,
+            PRIMARY KEY(track_id, name)) WITHOUT ROWID""")
+        db.execSQL("CREATE TABLE playlist_folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        db.execSQL("""CREATE TABLE bookmarks(
+            id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            position_ms INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL)""")
+        db.execSQL("""CREATE TABLE queues(
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, track_ids TEXT NOT NULL, current_index INTEGER NOT NULL,
+            position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)""")
     }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE tracks(
@@ -24,10 +47,13 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
             album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
             play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
-            lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
+            lyric_offset_ms INTEGER NOT NULL DEFAULT 0, first_played_at INTEGER, skip_count INTEGER NOT NULL DEFAULT 0,
+            resume_ms INTEGER NOT NULL DEFAULT 0,
             UNIQUE(uri, cue_start_ms))""")
-        db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        version4Tables(db)
+        db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL)")
+        db.execSQL("""CREATE TABLE smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+            folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL)""")
         db.execSQL("""CREATE TABLE playlist_items(
             playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, position INTEGER NOT NULL,
             track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, PRIMARY KEY(playlist_id, position))""")
@@ -57,11 +83,24 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             Track(l("id"), s("uri"), s("title"), s("artist"), s("album"), s("album_artist"), s("genre"), s("composer"), i("year"), i("track_no"),
                 i("disc_no"), l("duration_ms"), s("codec"), i("sample_rate"), i("bit_depth"), i("channels"), i("bit_rate"), l("cue_start_ms"),
                 ln("cue_end_ms"), d("track_gain"), d("track_peak"), d("album_gain"), d("album_peak"), l("size"), l("modified_at"), l("added_at"),
-                i("play_count"), ln("last_played_at"), i("rating"), i("lyric_offset_ms"))
+                i("play_count"), ln("last_played_at"), i("rating"), i("lyric_offset_ms"), ln("first_played_at"), i("skip_count"), l("resume_ms"))
         }
+    }.let { all ->
+        val tags = tagsOf(all.mapTo(HashSet()) { it.id })
+        if (tags.isEmpty()) all else all.map { t -> tags[t.id]?.let { t.copy(tags = it) } ?: t }
+    }
+
+    /** A short list does not need everybody's tags. */
+    private fun tagsOf(ids: Set<Long>): Map<Long, TagSet> {
+        val map = HashMap<Long, HashMap<String, String>>()
+        readableDatabase.rawQuery("SELECT track_id, name, value FROM track_tags" + if (ids.size <= 500) " WHERE track_id IN (${ids.joinToString(",")})" else "", null)
+            .use { c -> while (c.moveToNext()) map.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getString(2) }
+        return map.mapValues { TagSet.stored(it.value) }
     }
 
     private inline fun <T> Cursor.rows(read: (Cursor) -> T): List<T> { val all = ArrayList<T>(count); while (moveToNext()) all.add(read(this)); return all }
+
+    private fun Cursor.longOrNull(i: Int) = if (isNull(i)) null else getLong(i)
 
     fun allTracks() = tracks("SELECT * FROM tracks")
 
@@ -91,6 +130,9 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
                 v.put("added_at", now)
                 db.insertOrThrow("tracks", null, v)
             }
+            val id = db.rawQuery("SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?", arrayOf(t.uri, t.cueStartMs.toString())).use { it.moveToFirst(); it.getLong(0) }
+            db.delete("track_tags", "track_id=?", arrayOf(id.toString()))
+            for ((name, value) in t.tags.items) db.execSQL("INSERT INTO track_tags VALUES(?,?,?)", arrayOf<Any>(id, name, value))
         }
     }
 
@@ -104,15 +146,22 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     fun setRating(id: Long, rating: Int) = writableDatabase.execSQL("UPDATE tracks SET rating=? WHERE id=?", arrayOf<Any>(rating.coerceIn(0, 5), id))
     fun setLyricOffset(id: Long, offsetMs: Int) = writableDatabase.execSQL("UPDATE tracks SET lyric_offset_ms=? WHERE id=?", arrayOf<Any>(offsetMs, id))
 
-    fun restoreTrackMeta(id: Long, rating: Int?, playCount: Int?, lastPlayedAt: Long?, lyricOffsetMs: Int?) {
+    fun setResume(id: Long, positionMs: Long) = writableDatabase.execSQL("UPDATE tracks SET resume_ms=? WHERE id=?", arrayOf<Any>(maxOf(0, positionMs), id))
+    fun recordSkip(id: Long) = writableDatabase.execSQL("UPDATE tracks SET skip_count=skip_count+1 WHERE id=?", arrayOf<Any>(id))
+
+    fun restoreTrackMeta(id: Long, rating: Int?, playCount: Int?, lastPlayedAt: Long?, lyricOffsetMs: Int?, firstPlayedAt: Long? = null, skipCount: Int = 0, resumeMs: Long = 0) {
         writableDatabase.execSQL(
             """UPDATE tracks SET
                 rating = CASE WHEN ? > 0 THEN ? ELSE rating END,
                 play_count = MAX(play_count, ?),
                 last_played_at = CASE WHEN ? IS NULL THEN last_played_at WHEN last_played_at IS NULL THEN ? ELSE MAX(last_played_at, ?) END,
-                lyric_offset_ms = CASE WHEN ? <> 0 THEN ? ELSE lyric_offset_ms END
+                lyric_offset_ms = CASE WHEN ? <> 0 THEN ? ELSE lyric_offset_ms END,
+                first_played_at = CASE WHEN ? IS NULL THEN first_played_at WHEN first_played_at IS NULL THEN ? ELSE MIN(first_played_at, ?) END,
+                skip_count = MAX(skip_count, ?),
+                resume_ms = CASE WHEN resume_ms = 0 THEN ? ELSE resume_ms END
                WHERE id = ?""",
-            arrayOf<Any?>(rating ?: 0, rating ?: 0, playCount ?: 0, lastPlayedAt, lastPlayedAt, lastPlayedAt, lyricOffsetMs ?: 0, lyricOffsetMs ?: 0, id),
+            arrayOf<Any?>(rating ?: 0, rating ?: 0, playCount ?: 0, lastPlayedAt, lastPlayedAt, lastPlayedAt, lyricOffsetMs ?: 0, lyricOffsetMs ?: 0,
+                firstPlayedAt, firstPlayedAt, firstPlayedAt, skipCount, resumeMs, id),
         )
     }
 
@@ -120,7 +169,7 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
 
     fun recordPlay(id: Long, listenedMs: Long) = transaction { db ->
         db.execSQL("INSERT INTO history(track_id,played_at,listened_ms) SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM tracks WHERE id=?1)", arrayOf<Any>(id, now, listenedMs))
-        db.execSQL("UPDATE tracks SET play_count=play_count+1, last_played_at=? WHERE id=?", arrayOf<Any>(now, id))
+        db.execSQL("UPDATE tracks SET play_count=play_count+1, last_played_at=?, first_played_at=COALESCE(first_played_at,?) WHERE id=?", arrayOf<Any>(now, now, id))
     }
 
     fun recent(limit: Int): List<Track> =
@@ -168,8 +217,8 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
 
     // ---- smart playlists -----------------------------------------------------------------------
 
-    fun smartPlaylists(): List<SmartPlaylist> = readableDatabase.rawQuery("SELECT id, name, rules_json, created_at FROM smart_playlists ORDER BY name", null)
-        .use { c -> c.rows { SmartPlaylist(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3)) } }
+    fun smartPlaylists(): List<SmartPlaylist> = readableDatabase.rawQuery("SELECT id, name, rules_json, created_at, folder_id FROM smart_playlists ORDER BY name", null)
+        .use { c -> c.rows { SmartPlaylist(it.getLong(0), it.getString(1), it.getString(2), it.getLong(3), it.longOrNull(4)) } }
 
     fun createSmartPlaylist(name: String, rulesJson: String, createdAt: Long = now) =
         writableDatabase.insertOrThrow("smart_playlists", null, ContentValues().apply { put("name", name); put("rules_json", rulesJson); put("created_at", createdAt) })
@@ -182,8 +231,8 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     // ---- playlists -----------------------------------------------------------------------------
 
     fun playlists(): List<Playlist> = readableDatabase.rawQuery(
-        "SELECT p.id, p.name, COUNT(i.track_id) FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.name", null)
-        .use { c -> c.rows { Playlist(it.getLong(0), it.getString(1), it.getInt(2)) } }
+        "SELECT p.id, p.name, COUNT(i.track_id), p.folder_id FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id GROUP BY p.id ORDER BY p.name", null)
+        .use { c -> c.rows { Playlist(it.getLong(0), it.getString(1), it.getInt(2), it.longOrNull(3)) } }
 
     fun createPlaylist(name: String) = writableDatabase.insertOrThrow("playlists", null, ContentValues().apply { put("name", name); put("created_at", now) })
     fun renamePlaylist(id: Long, name: String) = writableDatabase.execSQL("UPDATE playlists SET name=? WHERE id=?", arrayOf<Any>(name, id))
@@ -195,8 +244,45 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     }
     fun addToPlaylist(id: Long, trackIds: List<Long>) = setPlaylist(id, playlistTracks(id).map { it.id } + trackIds)
 
+    // ---- playlist folders ----------------------------------------------------------------------
+
+    fun playlistFolders(): List<PlaylistFolder> = readableDatabase.rawQuery("SELECT id, name FROM playlist_folders ORDER BY name", null)
+        .use { c -> c.rows { PlaylistFolder(it.getLong(0), it.getString(1)) } }
+    fun createPlaylistFolder(name: String) = writableDatabase.insertOrThrow("playlist_folders", null, ContentValues().apply { put("name", name) })
+    fun renamePlaylistFolder(id: Long, name: String) = writableDatabase.execSQL("UPDATE playlist_folders SET name=? WHERE id=?", arrayOf<Any>(name, id))
+    /** The playlists in it stay, outside any folder. */
+    fun deletePlaylistFolder(id: Long) = writableDatabase.execSQL("DELETE FROM playlist_folders WHERE id=?", arrayOf<Any>(id))
+    fun movePlaylist(id: Long, smart: Boolean, folder: Long?) =
+        writableDatabase.execSQL("UPDATE ${if (smart) "smart_playlists" else "playlists"} SET folder_id=? WHERE id=?", arrayOf<Any?>(folder, id))
+
+    // ---- bookmarks -----------------------------------------------------------------------------
+
+    fun bookmarks(trackId: Long? = null): List<Bookmark> =
+        readableDatabase.rawQuery("SELECT id, track_id, position_ms, name, created_at FROM bookmarks ${if (trackId != null) "WHERE track_id=$trackId" else ""} ORDER BY track_id, position_ms", null)
+            .use { c -> c.rows { Bookmark(it.getLong(0), it.getLong(1), it.getLong(2), it.getString(3), it.getLong(4)) } }
+
+    /** One mark for each place in a song; adding it again renames it. */
+    fun addBookmark(trackId: Long, positionMs: Long, name: String, createdAt: Long = now) = transaction { db ->
+        db.execSQL("DELETE FROM bookmarks WHERE track_id=? AND position_ms=?", arrayOf<Any>(trackId, positionMs))
+        db.execSQL("INSERT INTO bookmarks(track_id,position_ms,name,created_at) SELECT id,?,?,? FROM tracks WHERE id=?", arrayOf<Any>(positionMs, name, createdAt, trackId))
+    }
+    fun deleteBookmark(id: Long) = writableDatabase.execSQL("DELETE FROM bookmarks WHERE id=?", arrayOf<Any>(id))
+
+    // ---- queues set aside ----------------------------------------------------------------------
+
+    fun savedQueues(): List<SavedQueue> = readableDatabase.rawQuery("SELECT id, name, track_ids, current_index, position_ms, updated_at FROM queues ORDER BY id", null)
+        .use { c -> c.rows { q -> SavedQueue(q.getLong(0), q.getString(1), q.getString(2).split(',').mapNotNull { it.toLongOrNull() }, q.getInt(3), q.getLong(4), q.getLong(5)) } }
+    fun createQueue(name: String) = writableDatabase.insertOrThrow("queues", null,
+        ContentValues().apply { put("name", name); put("track_ids", ""); put("current_index", -1); put("position_ms", 0); put("updated_at", now) })
+    fun saveQueue(id: Long, trackIds: List<Long>, index: Int, positionMs: Long) =
+        writableDatabase.execSQL("UPDATE queues SET track_ids=?, current_index=?, position_ms=?, updated_at=? WHERE id=?", arrayOf<Any>(trackIds.joinToString(","), index, positionMs, now, id))
+    fun renameQueue(id: Long, name: String) = writableDatabase.execSQL("UPDATE queues SET name=? WHERE id=?", arrayOf<Any>(name, id))
+    fun deleteQueue(id: Long) = writableDatabase.execSQL("DELETE FROM queues WHERE id=?", arrayOf<Any>(id))
+
     companion object {
         /** Counts as a play once half the track, or four minutes, has been heard. */
         fun countsAsPlay(listenedMs: Long, durationMs: Long) = listenedMs >= 4 * 60_000 || (durationMs > 0 && listenedMs * 2 >= durationMs)
+        /** Left early on purpose. Less than two seconds is only looking for a song. */
+        fun countsAsSkip(listenedMs: Long, durationMs: Long) = listenedMs in 2000..30_000 && !countsAsPlay(listenedMs, durationMs)
     }
 }

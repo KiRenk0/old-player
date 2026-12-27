@@ -87,6 +87,9 @@ struct SettingsSheet: View {
                     } label: {
                         Label(Tr("重新扫描曲库", "Rescan Library"), systemImage: "arrow.clockwise")
                     }
+                    NavigationLink { LibraryRulesView() } label: {
+                        Label(Tr("曲库显示", "Library Display"), systemImage: "line.3.horizontal.decrease.circle")
+                    }
 
                     Toggle(Tr("同步系统媒体库（iPhone 音乐）", "Sync System Media Library"), isOn: Binding(
                         get: { store.settings.mediaLibrarySyncEnabled },

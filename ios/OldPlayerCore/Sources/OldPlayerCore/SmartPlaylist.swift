@@ -18,13 +18,16 @@ public struct SmartSpec: Equatable, Codable, Sendable {
     public var sortBy: String
     public var sortDesc: Bool
     public var limit: Int
+    /// A `TrackQuery` the songs must match as well.
+    public var query: String
 
-    public init(matchAll: Bool = true, rules: [SmartRule] = [], sortBy: String = "", sortDesc: Bool = false, limit: Int = 0) {
+    public init(matchAll: Bool = true, rules: [SmartRule] = [], sortBy: String = "", sortDesc: Bool = false, limit: Int = 0, query: String = "") {
         self.matchAll = matchAll
         self.rules = rules
         self.sortBy = sortBy
         self.sortDesc = sortDesc
         self.limit = limit
+        self.query = query
     }
 
     public func toJson() -> String {
@@ -33,7 +36,8 @@ public struct SmartSpec: Equatable, Codable, Sendable {
             "rules": rules.map { ["field": $0.field, "op": $0.op, "value": $0.value] },
             "sortBy": sortBy,
             "sortDesc": sortDesc,
-            "limit": limit
+            "limit": limit,
+            "query": query
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []),
               let str = String(data: data, encoding: .utf8) else {
@@ -60,7 +64,8 @@ public struct SmartSpec: Equatable, Codable, Sendable {
             rules: rules,
             sortBy: (o["sortBy"] as? String) ?? "",
             sortDesc: (o["sortDesc"] as? Bool) ?? false,
-            limit: (o["limit"] as? Int) ?? 0
+            limit: (o["limit"] as? Int) ?? 0,
+            query: (o["query"] as? String) ?? ""
         )
     }
 }
@@ -105,11 +110,11 @@ public enum SmartPlaylistEngine {
     }
 
     public static func evaluate(tracks: [Track], spec: SmartSpec, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)) -> [Track] {
-        let filtered: [Track]
+        let ruled: [Track]
         if spec.rules.isEmpty {
-            filtered = tracks
+            ruled = tracks
         } else {
-            filtered = tracks.filter { t in
+            ruled = tracks.filter { t in
                 if spec.matchAll {
                     return spec.rules.allSatisfy { matches(track: t, rule: $0, nowMs: nowMs) }
                 } else {
@@ -118,8 +123,13 @@ public enum SmartPlaylistEngine {
             }
         }
 
+        let found = TrackQuery.find(spec.query, in: ruled, nowMs: nowMs)
+        let filtered = found.tracks
+
         let sorted: [Track]
         switch spec.sortBy {
+        case "" where found.sorted:
+            sorted = filtered
         case "title":
             sorted = filtered.sorted {
                 let cmp = $0.displayTitle.lowercased() < $1.displayTitle.lowercased()

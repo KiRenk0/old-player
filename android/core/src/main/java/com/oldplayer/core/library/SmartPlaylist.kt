@@ -7,7 +7,7 @@ import kotlin.math.abs
 
 data class SmartRule(val field: String, val op: String, val value: String)
 
-data class SmartSpec(val matchAll: Boolean, val rules: List<SmartRule>, val sortBy: String = "", val sortDesc: Boolean = false, val limit: Int = 0) {
+data class SmartSpec(val matchAll: Boolean, val rules: List<SmartRule>, val sortBy: String = "", val sortDesc: Boolean = false, val limit: Int = 0, val query: String = "") {
     fun toJson(): String = JSONObject().apply {
         put("matchAll", matchAll)
         put("rules", JSONArray().also { arr ->
@@ -16,6 +16,7 @@ data class SmartSpec(val matchAll: Boolean, val rules: List<SmartRule>, val sort
         put("sortBy", sortBy)
         put("sortDesc", sortDesc)
         put("limit", limit)
+        put("query", query)
     }.toString()
 
     companion object {
@@ -26,7 +27,7 @@ data class SmartSpec(val matchAll: Boolean, val rules: List<SmartRule>, val sort
                 val r = arr.optJSONObject(i) ?: return@mapNotNull null
                 SmartRule(r.optString("field"), r.optString("op"), r.optString("value"))
             }
-            SmartSpec(o.optBoolean("matchAll", true), rules, o.optString("sortBy", ""), o.optBoolean("sortDesc", false), o.optInt("limit", 0))
+            SmartSpec(o.optBoolean("matchAll", true), rules, o.optString("sortBy", ""), o.optBoolean("sortDesc", false), o.optInt("limit", 0), o.optString("query", ""))
         } catch (_: JSONException) {
             SmartSpec(true, emptyList())
         }
@@ -58,10 +59,12 @@ object SmartPlaylistEngine {
     fun isNumeric(field: String) = fields.any { it.field == field && it.numeric }
 
     fun evaluate(tracks: List<Track>, spec: SmartSpec, nowMs: Long = System.currentTimeMillis()): List<Track> {
-        val filtered = if (spec.rules.isEmpty()) tracks else tracks.filter { t ->
+        val ruled = if (spec.rules.isEmpty()) tracks else tracks.filter { t ->
             if (spec.matchAll) spec.rules.all { matches(t, it, nowMs) } else spec.rules.any { matches(t, it, nowMs) }
         }
-        val sorted = when (spec.sortBy) {
+        val found = if (spec.query.isBlank()) TrackQuery.Found(ruled, false) else TrackQuery.find(spec.query, ruled, nowMs)
+        val filtered = found.tracks
+        val sorted = if (spec.sortBy.isEmpty() && found.sorted) filtered else when (spec.sortBy) {
             "title" -> if (spec.sortDesc) filtered.sortedByDescending { it.displayTitle.lowercase() } else filtered.sortedBy { it.displayTitle.lowercase() }
             "artist" -> if (spec.sortDesc) filtered.sortedByDescending { it.displayArtist.lowercase() } else filtered.sortedBy { it.displayArtist.lowercase() }
             "year" -> filtered.sortedWith(compareBy<Track> { it.year == 0 }.thenBy { if (spec.sortDesc) -it.year else it.year })

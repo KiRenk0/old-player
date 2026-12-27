@@ -61,6 +61,14 @@ public partial class QueuePane
         menu.IsOpen = true;
     }
 
+    private void OnQueues(object sender, RoutedEventArgs e)
+    {
+        if (_model is null) return;
+        var menu = SongMenu.Queues(Window.GetWindow(this), _model);
+        (menu.PlacementTarget, menu.Placement) = ((UIElement)sender, System.Windows.Controls.Primitives.PlacementMode.Top);
+        menu.IsOpen = true;
+    }
+
     private void OnSave(object sender, RoutedEventArgs e)
     {
         if (_model is null || Prompt.Ask(Window.GetWindow(this), Tr("存为播放列表", "Save as playlist"), "") is not { } name) return;

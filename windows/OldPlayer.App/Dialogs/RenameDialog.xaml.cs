@@ -26,7 +26,12 @@ public partial class RenameDialog
     private void Preview()
     {
         if (Steps is null) return; // still loading the XAML
-        _plan = BatchRename.Plan(_files, Pattern.Text);
+        try { _plan = BatchRename.Plan(_files, Pattern.Text); }
+        catch (FormatException e) // a pattern that is still being typed
+        {
+            (_plan, Steps.ItemsSource, Status.Text, ApplyButton.IsEnabled) = ([], null, e.Message, false);
+            return;
+        }
         Steps.ItemsSource = _plan.Select(s => new { From = Path.GetFileName(s.From), To = Path.GetFileName(s.To), s.Problem });
         var ready = _plan.Count(s => s.Problem is null);
         Status.Text = _plan.Count == 0 ? Tr("文件名已经符合这个格式", "The names already look like this") : Tr($"{ready} 个可以重命名", $"{Lang.Many(ready, "file")} can be renamed") + (ready < _plan.Count ? Tr($"，{_plan.Count - ready} 个会跳过", $", {_plan.Count - ready} will be skipped") : "");
@@ -48,7 +53,7 @@ public partial class RenameDialog
         var moved = done.ToDictionary(s => s.To, s => s.From, StringComparer.OrdinalIgnoreCase); // each undo step points back
         foreach (var (from, to) in moved) _model.Library.Rename(from, to);
         _model.Reload();
-        var fresh = _model.AllTracks.ToDictionary(t => t.Id);
+        var fresh = _model.EveryTrack.ToDictionary(t => t.Id);
         _model.Player.RefreshTracks(fresh);
         _files = [.. _files.Select(t => fresh.GetValueOrDefault(t.Id, t))];
         Preview();

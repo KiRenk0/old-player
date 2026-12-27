@@ -3,9 +3,9 @@ import SQLite3
 
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// SQLite v3 library database matching Windows `LibraryDb.cs` and Android `LibraryDb.kt`.
+/// SQLite v4 library database matching Windows `LibraryDb.cs` and Android `LibraryDb.kt`.
 public final class LibraryDb {
-    public static let schemaVersion: Int32 = 3
+    public static let schemaVersion: Int32 = 4
 
     private var db: OpaquePointer?
     private let lock = NSRecursiveLock()
@@ -102,6 +102,42 @@ public final class LibraryDb {
         return false
     }
 
+    /// Everything but the songs. Tables that are already there keep the shape they have.
+    private func createOtherTables() throws {
+        try exec("""
+        CREATE TABLE IF NOT EXISTS track_tags(
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL,
+            PRIMARY KEY(track_id, name)) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS playlist_folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL,
+            folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL);
+        CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+            folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL);
+        CREATE TABLE IF NOT EXISTS playlist_items(
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            PRIMARY KEY(playlist_id, position));
+        CREATE TABLE IF NOT EXISTS history(
+            id INTEGER PRIMARY KEY,
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            played_at INTEGER NOT NULL,
+            listened_ms INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS history_time ON history(played_at);
+        CREATE TABLE IF NOT EXISTS bookmarks(
+            id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            position_ms INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS queues(
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, track_ids TEXT NOT NULL, current_index INTEGER NOT NULL,
+            position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        """)
+    }
+
+    private func addColumn(_ table: String, _ name: String, _ type: String) throws {
+        if try columnExists(table: table, column: name) { return }
+        try exec("ALTER TABLE \(table) ADD COLUMN \(name) \(type);")
+    }
+
     private func migrate() throws {
         let current = try userVersion()
         let hasTracks = try tableExists("tracks")
@@ -116,26 +152,11 @@ public final class LibraryDb {
                 cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
                 album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
                 play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
-                lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
+                lyric_offset_ms INTEGER NOT NULL DEFAULT 0, first_played_at INTEGER, skip_count INTEGER NOT NULL DEFAULT 0,
+                resume_ms INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(uri, cue_start_ms));
             """)
-            try exec("CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);")
-            try exec("CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL);")
-            try exec("""
-            CREATE TABLE IF NOT EXISTS playlist_items(
-                playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
-                position INTEGER NOT NULL,
-                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                PRIMARY KEY(playlist_id, position));
-            """)
-            try exec("""
-            CREATE TABLE IF NOT EXISTS history(
-                id INTEGER PRIMARY KEY,
-                track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
-                played_at INTEGER NOT NULL,
-                listened_ms INTEGER NOT NULL);
-            """)
-            try exec("CREATE INDEX IF NOT EXISTS history_time ON history(played_at);")
+            try createOtherTables()
             try exec("PRAGMA user_version = \(Self.schemaVersion);")
             return
         }
@@ -148,8 +169,21 @@ public final class LibraryDb {
         if current < 3 {
             try exec("CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL);")
         }
-        if current < Self.schemaVersion {
-            try exec("PRAGMA user_version = \(Self.schemaVersion);")
+        if current < 4 {
+            // All or nothing: a half-made version 4 would not be tried again.
+            try inTransaction {
+                try createOtherTables()
+                try addColumn("tracks", "first_played_at", "INTEGER")
+                try addColumn("tracks", "skip_count", "INTEGER NOT NULL DEFAULT 0")
+                try addColumn("tracks", "resume_ms", "INTEGER NOT NULL DEFAULT 0")
+                for table in ["playlists", "smart_playlists"] {
+                    try addColumn(table, "folder_id", "INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL")
+                }
+                try exec("UPDATE tracks SET first_played_at=(SELECT MIN(played_at) FROM history WHERE track_id=tracks.id);")
+                // Files are read once more at the next scan, for the tags that had no place until now.
+                try exec("UPDATE tracks SET size=0, modified_at=0 WHERE uri LIKE 'file://%';")
+                try exec("PRAGMA user_version = 4;")
+            }
         }
     }
 
@@ -165,6 +199,28 @@ public final class LibraryDb {
             try? exec("ROLLBACK;")
             throw error
         }
+    }
+
+    private func query<T>(_ sql: String, bind: ((OpaquePointer?) -> Void)? = nil, read: (OpaquePointer?) -> T) throws -> [T] {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DbError.prepareFailed(errorMessage()) }
+        defer { sqlite3_finalize(stmt) }
+        bind?(stmt)
+        var out: [T] = []
+        while sqlite3_step(stmt) == SQLITE_ROW { out.append(read(stmt)) }
+        return out
+    }
+
+    private func run(_ sql: String, bind: (OpaquePointer?) -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DbError.prepareFailed(errorMessage()) }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt)
+        if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
     }
 
     private func bindText(_ stmt: OpaquePointer?, _ idx: Int32, _ value: String) {
@@ -223,7 +279,10 @@ public final class LibraryDb {
             playCount: Int(sqlite3_column_int(stmt, 26)),
             lastPlayedAt: colOptionalInt64(stmt, 27),
             rating: Int(sqlite3_column_int(stmt, 28)),
-            lyricOffsetMs: Int(sqlite3_column_int(stmt, 29))
+            lyricOffsetMs: Int(sqlite3_column_int(stmt, 29)),
+            firstPlayedAt: colOptionalInt64(stmt, 30),
+            skipCount: Int(sqlite3_column_int(stmt, 31)),
+            resumeMs: sqlite3_column_int64(stmt, 32)
         )
     }
 
@@ -231,7 +290,7 @@ public final class LibraryDb {
         id, uri, title, artist, album, album_artist, genre, composer, year, track_no, disc_no,
         duration_ms, codec, sample_rate, bit_depth, channels, bit_rate, cue_start_ms, cue_end_ms,
         track_gain, track_peak, album_gain, album_peak, size, modified_at, added_at,
-        play_count, last_played_at, rating, lyric_offset_ms
+        play_count, last_played_at, rating, lyric_offset_ms, first_played_at, skip_count, resume_ms
         """
 
     private func queryTracks(_ sql: String, bind: ((OpaquePointer?) -> Void)? = nil) throws -> [Track] {
@@ -247,7 +306,23 @@ public final class LibraryDb {
         while sqlite3_step(stmt) == SQLITE_ROW {
             results.append(readTrack(stmt))
         }
+        let tags = try tagsOf(Set(results.map { $0.id }))
+        if !tags.isEmpty {
+            for i in results.indices { if let own = tags[results[i].id] { results[i].tags = own } }
+        }
         return results
+    }
+
+    /// A short list does not need everybody's tags.
+    private func tagsOf(_ ids: Set<Int64>) throws -> [Int64: TagSet] {
+        if ids.isEmpty { return [:] }
+        let only = ids.count <= 500 ? "WHERE track_id IN (\(ids.map { String($0) }.joined(separator: ",")))" : ""
+        let rows = try query("SELECT track_id, name, value FROM track_tags \(only);") { stmt in
+            (sqlite3_column_int64(stmt, 0), colText(stmt, 1), colText(stmt, 2))
+        }
+        var map: [Int64: [String: String]] = [:]
+        for (id, name, value) in rows { map[id, default: [:]][name] = value }
+        return map.mapValues { TagSet(stored: $0) }
     }
 
     public func allTracks() throws -> [Track] {
@@ -270,7 +345,7 @@ public final class LibraryDb {
     }
 
     /// Replaces scanned metadata while preserving `id`, `added_at`, `play_count`, `last_played_at`,
-    /// `rating`, `lyric_offset_ms`, and previously measured ReplayGain values when incoming values are nil.
+    /// `rating`, `lyric_offset_ms`, first play, skips, the place to go on from, and previously measured ReplayGain values when incoming values are nil.
     public func upsert(_ tracks: [Track]) throws {
         guard !tracks.isEmpty else { return }
         try inTransaction {
@@ -378,6 +453,20 @@ public final class LibraryDb {
                         throw DbError.stepFailed(errorMessage())
                     }
                 }
+
+                let own = try query("SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?;", bind: { stmt in
+                    self.bindText(stmt, 1, t.uri)
+                    sqlite3_bind_int64(stmt, 2, t.cueStartMs)
+                }, read: { sqlite3_column_int64($0, 0) })
+                guard let id = own.first else { continue }
+                try run("DELETE FROM track_tags WHERE track_id=?;") { sqlite3_bind_int64($0, 1, id) }
+                for item in t.tags.items {
+                    try run("INSERT INTO track_tags(track_id, name, value) VALUES (?, ?, ?);") { stmt in
+                        sqlite3_bind_int64(stmt, 1, id)
+                        bindText(stmt, 2, item.name)
+                        bindText(stmt, 3, item.value)
+                    }
+                }
             }
         }
     }
@@ -422,6 +511,24 @@ public final class LibraryDb {
         sqlite3_bind_int(stmt, 1, Int32(offsetMs))
         sqlite3_bind_int64(stmt, 2, id)
         if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+    }
+
+    public func setResume(id: Int64, positionMs: Int64) throws {
+        try run("UPDATE tracks SET resume_ms=? WHERE id=?;") { stmt in
+            sqlite3_bind_int64(stmt, 1, max(0, positionMs))
+            sqlite3_bind_int64(stmt, 2, id)
+        }
+    }
+
+    /// Counts as a play once half the track, or four minutes, has been heard.
+    public static func countsAsPlay(listenedMs: Int64, durationMs: Int64) -> Bool { listenedMs >= 240_000 || (durationMs > 0 && listenedMs * 2 >= durationMs) }
+    /// Left early on purpose. Less than two seconds is only looking for a song.
+    public static func countsAsSkip(listenedMs: Int64, durationMs: Int64) -> Bool {
+        listenedMs >= 2000 && listenedMs <= 30_000 && !countsAsPlay(listenedMs: listenedMs, durationMs: durationMs)
+    }
+
+    public func recordSkip(id: Int64) throws {
+        try run("UPDATE tracks SET skip_count=skip_count+1 WHERE id=?;") { sqlite3_bind_int64($0, 1, id) }
     }
 
     public func setGain(id: Int64, gain: Double, peak: Double) throws {
@@ -472,7 +579,7 @@ public final class LibraryDb {
             sqlite3_step(stmt1)
 
             var stmt2: OpaquePointer?
-            guard sqlite3_prepare_v2(db, "UPDATE tracks SET play_count=play_count+1, last_played_at=? WHERE id=?;", -1, &stmt2, nil) == SQLITE_OK else {
+            guard sqlite3_prepare_v2(db, "UPDATE tracks SET play_count=play_count+1, last_played_at=?1, first_played_at=COALESCE(first_played_at, ?1) WHERE id=?2;", -1, &stmt2, nil) == SQLITE_OK else {
                 throw DbError.prepareFailed(errorMessage())
             }
             defer { sqlite3_finalize(stmt2) }
@@ -537,13 +644,13 @@ public final class LibraryDb {
         lock.lock()
         defer { lock.unlock() }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT id, name, created_at FROM playlists ORDER BY name COLLATE NOCASE ASC;", -1, &stmt, nil) == SQLITE_OK else {
+        guard sqlite3_prepare_v2(db, "SELECT id, name, created_at, folder_id FROM playlists ORDER BY name COLLATE NOCASE ASC;", -1, &stmt, nil) == SQLITE_OK else {
             throw DbError.prepareFailed(errorMessage())
         }
         defer { sqlite3_finalize(stmt) }
         var out: [Playlist] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
-            out.append(Playlist(id: sqlite3_column_int64(stmt, 0), name: colText(stmt, 1), createdAt: sqlite3_column_int64(stmt, 2)))
+            out.append(Playlist(id: sqlite3_column_int64(stmt, 0), name: colText(stmt, 1), createdAt: sqlite3_column_int64(stmt, 2), folderId: colOptionalInt64(stmt, 3)))
         }
         return out
     }
@@ -659,7 +766,7 @@ public final class LibraryDb {
         lock.lock()
         defer { lock.unlock() }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT id, name, rules_json, created_at FROM smart_playlists ORDER BY name COLLATE NOCASE ASC;", -1, &stmt, nil) == SQLITE_OK else {
+        guard sqlite3_prepare_v2(db, "SELECT id, name, rules_json, created_at, folder_id FROM smart_playlists ORDER BY name COLLATE NOCASE ASC;", -1, &stmt, nil) == SQLITE_OK else {
             throw DbError.prepareFailed(errorMessage())
         }
         defer { sqlite3_finalize(stmt) }
@@ -669,7 +776,8 @@ public final class LibraryDb {
                 id: sqlite3_column_int64(stmt, 0),
                 name: colText(stmt, 1),
                 rulesJson: colText(stmt, 2),
-                createdAt: sqlite3_column_int64(stmt, 3)
+                createdAt: sqlite3_column_int64(stmt, 3),
+                folderId: colOptionalInt64(stmt, 4)
             ))
         }
         return out
@@ -715,6 +823,113 @@ public final class LibraryDb {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_int64(stmt, 1, id)
         if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
+    }
+
+    // MARK: - Playlist folders
+
+    public func playlistFolders() throws -> [PlaylistFolder] {
+        try query("SELECT id, name FROM playlist_folders ORDER BY name COLLATE NOCASE ASC;") { stmt in
+            PlaylistFolder(id: sqlite3_column_int64(stmt, 0), name: colText(stmt, 1))
+        }
+    }
+
+    @discardableResult
+    public func createPlaylistFolder(name: String) throws -> Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        try run("INSERT INTO playlist_folders(name) VALUES (?);") { bindText($0, 1, name) }
+        return sqlite3_last_insert_rowid(db)
+    }
+
+    public func renamePlaylistFolder(id: Int64, name: String) throws {
+        try run("UPDATE playlist_folders SET name=? WHERE id=?;") { stmt in
+            bindText(stmt, 1, name)
+            sqlite3_bind_int64(stmt, 2, id)
+        }
+    }
+
+    /// The playlists in it stay, outside any folder.
+    public func deletePlaylistFolder(id: Int64) throws {
+        try run("DELETE FROM playlist_folders WHERE id=?;") { sqlite3_bind_int64($0, 1, id) }
+    }
+
+    public func movePlaylist(id: Int64, smart: Bool, folder: Int64?) throws {
+        try run("UPDATE \(smart ? "smart_playlists" : "playlists") SET folder_id=? WHERE id=?;") { stmt in
+            bindOptionalInt64(stmt, 1, folder)
+            sqlite3_bind_int64(stmt, 2, id)
+        }
+    }
+
+    // MARK: - Bookmarks
+
+    public func bookmarks(trackId: Int64? = nil) throws -> [Bookmark] {
+        try query("SELECT id, track_id, position_ms, name, created_at FROM bookmarks WHERE ?1 IS NULL OR track_id=?1 ORDER BY track_id, position_ms;", bind: { stmt in
+            self.bindOptionalInt64(stmt, 1, trackId)
+        }, read: { stmt in
+            Bookmark(id: sqlite3_column_int64(stmt, 0), trackId: sqlite3_column_int64(stmt, 1), positionMs: sqlite3_column_int64(stmt, 2),
+                     name: colText(stmt, 3), createdAt: sqlite3_column_int64(stmt, 4))
+        })
+    }
+
+    /// One mark for each place in a song; adding it again renames it.
+    public func addBookmark(trackId: Int64, positionMs: Int64, name: String, createdAt: Int64? = nil) throws {
+        try inTransaction {
+            try run("DELETE FROM bookmarks WHERE track_id=? AND position_ms=?;") { stmt in
+                sqlite3_bind_int64(stmt, 1, trackId)
+                sqlite3_bind_int64(stmt, 2, positionMs)
+            }
+            try run("INSERT INTO bookmarks(track_id, position_ms, name, created_at) SELECT id, ?, ?, ? FROM tracks WHERE id=?;") { stmt in
+                sqlite3_bind_int64(stmt, 1, positionMs)
+                bindText(stmt, 2, name)
+                sqlite3_bind_int64(stmt, 3, createdAt ?? nowMs())
+                sqlite3_bind_int64(stmt, 4, trackId)
+            }
+        }
+    }
+
+    public func deleteBookmark(id: Int64) throws {
+        try run("DELETE FROM bookmarks WHERE id=?;") { sqlite3_bind_int64($0, 1, id) }
+    }
+
+    // MARK: - Queues set aside
+
+    public func savedQueues() throws -> [SavedQueue] {
+        try query("SELECT id, name, track_ids, current_index, position_ms, updated_at FROM queues ORDER BY id;") { stmt in
+            SavedQueue(id: sqlite3_column_int64(stmt, 0), name: colText(stmt, 1), trackIds: colText(stmt, 2).split(separator: ",").compactMap { Int64($0) },
+                       index: Int(sqlite3_column_int(stmt, 3)), positionMs: sqlite3_column_int64(stmt, 4), updatedAt: sqlite3_column_int64(stmt, 5))
+        }
+    }
+
+    @discardableResult
+    public func createQueue(name: String) throws -> Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        try run("INSERT INTO queues(name, track_ids, current_index, position_ms, updated_at) VALUES (?, '', -1, 0, ?);") { stmt in
+            bindText(stmt, 1, name)
+            sqlite3_bind_int64(stmt, 2, nowMs())
+        }
+        return sqlite3_last_insert_rowid(db)
+    }
+
+    public func saveQueue(id: Int64, trackIds: [Int64], index: Int, positionMs: Int64) throws {
+        try run("UPDATE queues SET track_ids=?, current_index=?, position_ms=?, updated_at=? WHERE id=?;") { stmt in
+            bindText(stmt, 1, trackIds.map { String($0) }.joined(separator: ","))
+            sqlite3_bind_int(stmt, 2, Int32(index))
+            sqlite3_bind_int64(stmt, 3, positionMs)
+            sqlite3_bind_int64(stmt, 4, nowMs())
+            sqlite3_bind_int64(stmt, 5, id)
+        }
+    }
+
+    public func renameQueue(id: Int64, name: String) throws {
+        try run("UPDATE queues SET name=? WHERE id=?;") { stmt in
+            bindText(stmt, 1, name)
+            sqlite3_bind_int64(stmt, 2, id)
+        }
+    }
+
+    public func deleteQueue(id: Int64) throws {
+        try run("DELETE FROM queues WHERE id=?;") { sqlite3_bind_int64($0, 1, id) }
     }
 
     // MARK: - History & Metadata Restore (Backup / Sync / Year Report)
@@ -818,7 +1033,8 @@ public final class LibraryDb {
         }
     }
 
-    public func restoreTrackMeta(id: Int64, rating: Int?, playCount: Int?, lastPlayedAt: Int64?, lyricOffsetMs: Int?) throws {
+    public func restoreTrackMeta(id: Int64, rating: Int?, playCount: Int?, lastPlayedAt: Int64?, lyricOffsetMs: Int?,
+                                 firstPlayedAt: Int64? = nil, skipCount: Int? = nil, resumeMs: Int64? = nil) throws {
         lock.lock()
         defer { lock.unlock() }
         let sql = """
@@ -826,7 +1042,10 @@ public final class LibraryDb {
             rating = CASE WHEN ? > 0 THEN ? ELSE rating END,
             play_count = MAX(play_count, ?),
             last_played_at = CASE WHEN ? IS NULL THEN last_played_at WHEN last_played_at IS NULL THEN ? ELSE MAX(last_played_at, ?) END,
-            lyric_offset_ms = CASE WHEN ? <> 0 THEN ? ELSE lyric_offset_ms END
+            lyric_offset_ms = CASE WHEN ? <> 0 THEN ? ELSE lyric_offset_ms END,
+            first_played_at = CASE WHEN ? IS NULL THEN first_played_at WHEN first_played_at IS NULL THEN ? ELSE MIN(first_played_at, ?) END,
+            skip_count = MAX(skip_count, ?),
+            resume_ms = CASE WHEN resume_ms = 0 THEN ? ELSE resume_ms END
         WHERE id = ?;
         """
         var stmt: OpaquePointer?
@@ -845,7 +1064,12 @@ public final class LibraryDb {
         bindOptionalInt64(stmt, 6, lastPlayedAt)
         sqlite3_bind_int(stmt, 7, lo)
         sqlite3_bind_int(stmt, 8, lo)
-        sqlite3_bind_int64(stmt, 9, id)
+        bindOptionalInt64(stmt, 9, firstPlayedAt)
+        bindOptionalInt64(stmt, 10, firstPlayedAt)
+        bindOptionalInt64(stmt, 11, firstPlayedAt)
+        sqlite3_bind_int(stmt, 12, Int32(max(0, skipCount ?? 0)))
+        sqlite3_bind_int64(stmt, 13, max(0, resumeMs ?? 0))
+        sqlite3_bind_int64(stmt, 14, id)
         if sqlite3_step(stmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
     }
 }

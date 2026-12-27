@@ -30,6 +30,11 @@ public partial class IphoneWindow
         {
             new("Cover Flow", Icon("I.Disc"), () => OnFlow(this, new RoutedEventArgs())),
             new(Tr("流派", "Genres"), Icon("I.Tag"), () => Go(Section.Genres)),
+            new(MainViewModel.SectionName(Section.Folders), Icon("I.List"), () => Go(Section.Folders)),
+            new(MainViewModel.SectionName(Section.AlbumArtists), Icon("I.Person"), () => Go(Section.AlbumArtists)),
+            new(MainViewModel.SectionName(Section.Composers), Icon("I.Note"), () => Go(Section.Composers)),
+            new(MainViewModel.SectionName(Section.Years), Icon("I.Clock"), () => Go(Section.Years)),
+            new(MainViewModel.SectionName(Section.Decades), Icon("I.Clock"), () => Go(Section.Decades)),
             new(Tr("最近播放", "Recently played"), Icon("I.Clock"), () => Go(Section.Recent)),
             new(Tr("最近添加", "Recently added"), Icon("I.Plus"), () => Go(Section.Added)),
             new(Tr("我喜欢的", "Favorites"), Icon("I.Star"), () => Go(Section.Favorites)),
@@ -70,14 +75,16 @@ public partial class IphoneWindow
         BigCover.Margin = _wide ? new Thickness(24, 22, 24, 4) : new Thickness(0);
     }
 
+    private bool UnderMore => Model.IsMoreView || Model.Section is Section.Genres or Section.Recent or Section.Added or Section.Favorites or Section.Stats;
+
     private void Head()
     {
         Heading.Text = _more ? Tr("更多", "More") : Model.Title;
-        BackButton.Visibility = _more || (Model.OpenGroup is null && Model.Section is not (Section.Genres or Section.Recent or Section.Added or Section.Favorites or Section.Stats)) ? Visibility.Collapsed : Visibility.Visible;
-        BackButton.Content = Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : Tr("更多", "More");
+        BackButton.Visibility = _more || (Model.OpenGroup is null && !UnderMore) ? Visibility.Collapsed : Visibility.Visible;
+        BackButton.Content = Model.OpenGroup is { Parent: not null } ? Tr("返回", "Back") : Model.OpenGroup != null ? MainViewModel.SectionName(Model.Section) : Tr("更多", "More");
         MoreList.Visibility = _more ? Visibility.Visible : Visibility.Collapsed;
         SearchRow.Visibility = _more || Model.ShowsStats ? Visibility.Collapsed : Visibility.Visible;
-        if (_more || Model.Section is Section.Genres or Section.Recent or Section.Added or Section.Favorites or Section.Stats) MoreTab.IsChecked = true;
+        if (_more || UnderMore) MoreTab.IsChecked = true;
     }
 
     protected override void FocusSearch()
@@ -114,7 +121,7 @@ public partial class IphoneWindow
     private void OnMore(object sender, RoutedEventArgs e) { _more = true; Head(); }
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        if (Model.OpenGroup != null) Model.OpenGroup = null;
+        if (Model.OpenGroup != null) Model.BackCommand.Execute(null);
         else { _more = true; Head(); Slide(-1); }
     }
     private void OnNow(object sender, RoutedEventArgs e) => Model.Page = "now";

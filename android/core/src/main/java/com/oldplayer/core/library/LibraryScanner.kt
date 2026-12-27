@@ -19,7 +19,8 @@ data class ScanResult(val added: Int, val removed: Int, val failed: List<String>
 class LibraryScanner(private val context: Context, private val db: LibraryDb, private val files: SongFiles) {
     private class Found(val uri: String, val name: String, val folder: String, val size: Long, var modified: Long)
 
-    suspend fun scan(folders: List<String>, useIndex: Boolean, progress: (Int, Int) -> Unit): ScanResult = withContext(Dispatchers.IO) {
+    /** New files in the excluded folders of [rules] are not read. Known ones stay, with their ratings. */
+    suspend fun scan(folders: List<String>, useIndex: Boolean, rules: LibraryRules, progress: (Int, Int) -> Unit): ScanResult = withContext(Dispatchers.IO) {
         val audio = LinkedHashMap<String, Found>()
         val cues = ArrayList<Found>()
         val locked = HashMap<String, String>()
@@ -38,7 +39,7 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
         val sheets = mapCues(cues, audio)
         for ((uri, sheet) in sheets) audio[uri]!!.let { it.modified = maxOf(it.modified, sheet.first) }
         val known = db.fingerprints()
-        val todo = audio.values.filter { known[it.uri] != it.size to it.modified }
+        val todo = audio.values.filter { f -> known[f.uri]?.let { it != f.size to f.modified } ?: !rules.excludes(f.uri) }
         val failed = java.util.Collections.synchronizedList(ArrayList<String>())
         val done = AtomicInteger()
         val batch = ArrayList<Track>()

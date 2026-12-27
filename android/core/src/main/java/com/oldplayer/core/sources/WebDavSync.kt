@@ -36,10 +36,8 @@ object WebDavSync {
     fun exportLocal(db: LibraryDb): SyncSnapshot {
         val all = db.allTracks()
         val byId = all.associateBy { it.id }
-        val tracks = all.filter { it.rating > 0 || it.playCount > 0 || it.lastPlayedAt != null || it.lyricOffsetMs != 0 }
-            .map { BackupTrackMeta(BackupTrackRef.from(it), it.rating, it.playCount, it.lastPlayedAt, it.lyricOffsetMs) }
-        val playlists = db.playlists().map { p -> BackupPlaylist(p.name, System.currentTimeMillis(), db.playlistTracks(p.id).map(BackupTrackRef::from)) }
-        val smart = db.smartPlaylists().map { BackupSmartPlaylist(it.name, it.rulesJson, it.createdAt) }
+        val tracks = BackupTrackMeta.allOf(db, all)
+        val (playlists, smart) = Backup.lists(db)
         val history = db.allHistory().mapNotNull { h -> byId[h.trackId]?.let { BackupHistory(BackupTrackRef.from(it), h.playedAt, h.listenedMs) } }
         return SyncSnapshot(FORMAT_NAME, CURRENT_VERSION, System.currentTimeMillis(), tracks, playlists, smart, history)
     }
@@ -60,7 +58,9 @@ object WebDavSync {
             }
             val offset = if (r.lyricOffsetMs != 0 && l.lyricOffsetMs == 0) r.lyricOffsetMs else l.lyricOffsetMs
             val last = listOfNotNull(l.lastPlayedAt, r.lastPlayedAt).maxOrNull()
-            trackMap[k] = l.copy(rating = rating, playCount = maxOf(l.playCount, r.playCount), lastPlayedAt = last, lyricOffsetMs = offset)
+            trackMap[k] = l.copy(rating = rating, playCount = maxOf(l.playCount, r.playCount), lastPlayedAt = last, lyricOffsetMs = offset,
+                firstPlayedAt = listOfNotNull(l.firstPlayedAt, r.firstPlayedAt).minOrNull(), skipCount = maxOf(l.skipCount, r.skipCount), resumeMs = if (l.resumeMs > 0) l.resumeMs else r.resumeMs,
+                bookmarks = (l.bookmarks + r.bookmarks).distinctBy { it.positionMs }.sortedBy { it.positionMs })
         }
 
         val plMap = LinkedHashMap<String, BackupPlaylist>()
@@ -71,7 +71,7 @@ object WebDavSync {
             val seen = l.items.map(::trackKey).toMutableSet()
             val merged = l.items.toMutableList()
             for (item in r.items) if (seen.add(trackKey(item))) merged.add(item)
-            plMap[r.name.lowercase()] = l.copy(items = merged)
+            plMap[r.name.lowercase()] = l.copy(items = merged, folder = l.folder ?: r.folder)
         }
 
         val smartMap = LinkedHashMap<String, BackupSmartPlaylist>()
@@ -91,19 +91,13 @@ object WebDavSync {
     fun serialize(s: SyncSnapshot): String = JSONObject().apply {
         put("format", s.format); put("version", s.version); put("updatedAt", s.updatedAt)
         put("tracks", JSONArray().also { arr ->
-            for (t in s.tracks) arr.put(JSONObject().apply {
-                put("ref", t.ref.toJson()); put("rating", t.rating); put("playCount", t.playCount)
-                t.lastPlayedAt?.let { put("lastPlayedAt", it) }; put("lyricOffsetMs", t.lyricOffsetMs)
-            })
+            for (t in s.tracks) arr.put(t.toJson())
         })
         put("playlists", JSONArray().also { arr ->
-            for (p in s.playlists) arr.put(JSONObject().apply {
-                put("name", p.name); put("createdAt", p.createdAt)
-                put("items", JSONArray().also { i -> p.items.forEach { i.put(it.toJson()) } })
-            })
+            for (p in s.playlists) arr.put(p.toJson())
         })
         put("smartPlaylists", JSONArray().also { arr ->
-            for (sp in s.smartPlaylists) arr.put(JSONObject().apply { put("name", sp.name); put("rulesJson", sp.rulesJson); put("createdAt", sp.createdAt) })
+            for (sp in s.smartPlaylists) arr.put(sp.toJson())
         })
         put("history", JSONArray().also { arr ->
             for (h in s.history) arr.put(JSONObject().apply { put("ref", h.ref.toJson()); put("playedAt", h.playedAt); put("listenedMs", h.listenedMs) })
@@ -115,15 +109,13 @@ object WebDavSync {
         val o = try { JSONObject(json) } catch (e: JSONException) { throw IOException(t("远端同步文件格式无效", "Invalid remote sync file format"), e) }
         if (o.optString("format") != FORMAT_NAME) throw IOException(t("远端同步文件格式无效", "Invalid remote sync file format"))
         val tracks = (o.optJSONArray("tracks") ?: JSONArray()).let { a -> (0 until a.length()).map { i ->
-            val x = a.getJSONObject(i)
-            BackupTrackMeta(BackupTrackRef.parse(x.getJSONObject("ref")), x.optInt("rating"), x.optInt("playCount"), if (x.isNull("lastPlayedAt")) null else x.optLong("lastPlayedAt"), x.optInt("lyricOffsetMs"))
+            BackupTrackMeta.parse(a.getJSONObject(i))
         } }
         val playlists = (o.optJSONArray("playlists") ?: JSONArray()).let { a -> (0 until a.length()).map { i ->
-            val x = a.getJSONObject(i); val items = x.optJSONArray("items") ?: JSONArray()
-            BackupPlaylist(x.getString("name"), x.optLong("createdAt"), (0 until items.length()).map { BackupTrackRef.parse(items.getJSONObject(it)) })
+            BackupPlaylist.parse(a.getJSONObject(i))
         } }
         val smart = (o.optJSONArray("smartPlaylists") ?: JSONArray()).let { a -> (0 until a.length()).map { i ->
-            val x = a.getJSONObject(i); BackupSmartPlaylist(x.getString("name"), x.getString("rulesJson"), x.optLong("createdAt"))
+            BackupSmartPlaylist.parse(a.getJSONObject(i))
         } }
         val history = (o.optJSONArray("history") ?: JSONArray()).let { a -> (0 until a.length()).map { i ->
             val x = a.getJSONObject(i); BackupHistory(BackupTrackRef.parse(x.getJSONObject("ref")), x.optLong("playedAt"), x.optLong("listenedMs"))

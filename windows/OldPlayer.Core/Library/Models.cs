@@ -38,6 +38,12 @@ public sealed record Track
     public long? LastPlayedAt { get; init; }
     public int Rating { get; init; }
     public int LyricOffsetMs { get; init; }
+    public long? FirstPlayedAt { get; init; }
+    /// <summary>Times it was passed over soon after it began.</summary>
+    public int SkipCount { get; init; }
+    /// <summary>Where to go on, for songs that remember their place.</summary>
+    public long ResumeMs { get; init; }
+    public TagSet Tags { get; init; } = TagSet.Empty;
 
     /// <summary>Lists hand this to screen readers.</summary>
     public override string ToString() => $"{DisplayTitle}, {DisplayArtist}, {DurationText}";
@@ -63,9 +69,16 @@ public sealed record Album(string Key, string Title, string Artist, int Year, IR
     public Track Cover => Tracks[0];
 }
 
-public sealed record Playlist(long Id, string Name, int Count);
+public sealed record Playlist(long Id, string Name, int Count, long? FolderId = null);
 
-public sealed record SmartPlaylist(long Id, string Name, string RulesJson, long CreatedAt);
+public sealed record SmartPlaylist(long Id, string Name, string RulesJson, long CreatedAt, long? FolderId = null);
+
+public sealed record PlaylistFolder(long Id, string Name);
+
+public sealed record Bookmark(long Id, long TrackId, long PositionMs, string Name, long CreatedAt);
+
+/// <summary>A queue that was set aside, to be taken up again where it was left.</summary>
+public sealed record SavedQueue(long Id, string Name, IReadOnlyList<long> TrackIds, int Index, long PositionMs, long UpdatedAt);
 
 public sealed record HistoryRow(long TrackId, long PlayedAt, long ListenedMs);
 

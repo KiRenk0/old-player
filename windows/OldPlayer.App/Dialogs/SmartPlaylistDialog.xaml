@@ -15,6 +15,11 @@
             <TextBlock Text="{c:Tr '名称', 'Name'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
             <TextBox x:Name="NameBox" Grid.Column="1" Style="{StaticResource FieldBox}"/>
         </Grid>
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <TextBlock Text="{c:Tr '查询', 'Search'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBox x:Name="QueryBox" Grid.Column="1" Style="{StaticResource FieldBox}" ToolTip="{c:Tr '可以留空。歌曲要同时符合查询和下面的条件，例如：genre HAS rock AND play_count GREATER 5 SORT BY %year%', 'May be empty. Songs must match this and the rules below, for example: genre HAS rock AND play_count GREATER 5 SORT BY %year%'}"/>
+        </Grid>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <ComboBox x:Name="MatchMode" Width="170" Margin="0,0,14,0">
                 <ComboBoxItem Content="{c:Tr '符合全部条件', 'Match all rules'}"/>

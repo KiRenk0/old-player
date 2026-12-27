@@ -91,9 +91,16 @@ private struct SmartPlaylistEditorSheet: View {
     @State private var name = ""
     @State private var matchAll = true
     @State private var rules: [SmartRule] = [SmartRule(field: "rating", op: ">=", value: "4")]
+    @State private var query = ""
     @State private var sortBy = "rating"
     @State private var sortDesc = true
     @State private var limit = 0
+
+    /// What is wrong with the search; nil when it is fine.
+    private var problem: String? {
+        if case .failed(let message) = TrackQuery.parse(query, tagNames: TrackQuery.names(in: store.tracks)) { return message }
+        return nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -101,6 +108,16 @@ private struct SmartPlaylistEditorSheet: View {
                 Section(Tr("基本信息", "Details")) {
                     TextField(Tr("列表名称", "Playlist name"), text: $name)
                     Toggle(Tr("匹配全部规则", "Match all rules"), isOn: $matchAll)
+                }
+
+                Section {
+                    TextField(Tr("查询", "Search"), text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text(Tr("查询", "Search"))
+                } footer: {
+                    Text(problem.map { "⚠ " + $0 } ?? Tr("可以留空。歌曲要同时符合查询和下面的条件，例如：genre HAS rock AND play_count GREATER 5 SORT BY %year%", "May be empty. Songs must match this and the rules below, for example: genre HAS rock AND play_count GREATER 5 SORT BY %year%"))
                 }
 
                 Section(Tr("规则", "Rules")) {
@@ -156,10 +173,11 @@ private struct SmartPlaylistEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(Tr("保存", "Save")) {
-                        let spec = SmartSpec(matchAll: matchAll, rules: rules, sortBy: sortBy, sortDesc: sortDesc, limit: limit)
+                        let spec = SmartSpec(matchAll: matchAll, rules: rules, sortBy: sortBy, sortDesc: sortDesc, limit: limit, query: query.trimmingCharacters(in: .whitespacesAndNewlines))
                         store.saveSmartPlaylist(id: existing?.id, name: name.isEmpty ? Tr("智能列表", "Smart Playlist") : name, spec: spec)
                         dismiss()
                     }
+                    .disabled(problem != nil)
                 }
             }
             .onAppear {
@@ -167,7 +185,8 @@ private struct SmartPlaylistEditorSheet: View {
                     name = existing.name
                     let spec = SmartSpec.parse(existing.rulesJson)
                     matchAll = spec.matchAll
-                    rules = spec.rules.isEmpty ? [SmartRule(field: "rating", op: ">=", value: "4")] : spec.rules
+                    query = spec.query
+                    rules = spec.rules.isEmpty && spec.query.isEmpty ? [SmartRule(field: "rating", op: ">=", value: "4")] : spec.rules
                     sortBy = spec.sortBy
                     sortDesc = spec.sortDesc
                     limit = spec.limit

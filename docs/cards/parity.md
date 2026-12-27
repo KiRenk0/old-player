@@ -12,6 +12,8 @@ verified: e85faa1
 - 真正共用的只有 `shared/`：着色器、预设、`plugin-api.js`、`testdata/`。改这里两端同时生效。
 - `core.json` 是标准答案，覆盖 11 段歌词、1 份 CUE、3 种编码，以及均衡器、限幅、响度和峰值。由 Windows 计算，两端测试都比较。
 
+- `query.json`（查询和标题格式化）和 `views.json`（分组、拆分、隐藏、文件夹树）同样由 Windows 计算，Kotlin 和 Swift 测试比较。
+
 ## 不变式
 
 - 改了歌词、CUE、编码识别、均衡器、限幅或响度算法：两端必须一起改，`core.json` 必须更新。
@@ -31,13 +33,16 @@ verified: e85faa1
 | 缓存上限 | 2048 MB，退出时清理 | 1024 MB，启动时清理 |
 | 插件内存 | 每次调用累计分配 256 MB | 引擎总共 48 MB |
 | SMB | UNC 路径 | smbj |
+| 自定义显示 | 表格的列可增减、可按任意字段排序，有勾选框 | 屏幕窄，改为“第二行内容”；排序用查询里的 `SORT BY`；多选在长按菜单里 |
+| 文件夹视图 | 左侧的树 | 一层一层打开 |
 
 ## 尚未对齐的差异（可以改）
 
+- iOS 的艺术家列表按歌曲艺术家分组，Windows 和 Android 按专辑艺术家。开启“拆分合写的艺术家”后三端相同。
 - WebDAV 旁的歌词：Windows 只认 `.lrc`、`.ttml`，Android 还认 `.spl`、`.srt`。
 
 ## 怎样改算法
 
 1. 改 Windows 端，运行 Windows 测试，`SharedDataTests` 应当失败。
-2. `OP_WRITE_TESTDATA=1` 重跑，检查 `git diff shared/testdata/core.json`。
+2. `OP_WRITE_TESTDATA=1` 重跑，检查 `git diff shared/testdata`。
 3. 改 Android 端，直到 `SharedDataTest` 通过。

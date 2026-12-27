@@ -11,6 +11,9 @@ verified: e85faa1
 - `Music.of(context)` 是内核单例，`Ui.of(context)` 是界面状态单例，都与进程同寿命。组合函数用 `LocalUi.current`。
 - `Skins()` 按 `ui.skin` 选择 `WmpSkin`、`IphoneSkin` 或 `IpodSkin`，外面套 `key(ui.english)`，换语言时整体重建。
 - 共用页面：往 `ui.windows` 里加 `Window.*`，在 `Pages.kt` 的 `Windows()` 里显示。配色用 `LocalDress`。
+- 曲库的附加功能在 `ui.shelf`（`UiLibrary.kt` 的 `Shelf`），公用的界面零件在 `skins/LibraryParts.kt`，颜色由皮肤用 `Tint` 传入。
+- 打开的层级是 `Group.parent`：返回上一层用 `ui.up()`，回到顶层用 `ui.open(null)`。
+- 筛选、分组、第二行内容放在排序菜单里，默认外观不变。
 - 菜单：给 `ui.menu` 赋值，由 `MenuSheet` 显示。
 - 需要 Activity 的操作：`Ui.wish(Wish.*)` → `MainActivity`；写文件授权走 `writeAsks`。
 - `Music.work` 同时只运行一个长任务（扫描、测响度、写标签、改名），忙时返回 `false`。
@@ -26,4 +29,4 @@ verified: e85faa1
 
 ## 检查
 
-`PhoneShots`、`PageShots`、`TurnedShots`、`TabletShots` 生成图片后查看。它们不做断言比较，通过不等于画面正确。
+`PhoneShots`、`PageShots`、`TurnedShots`、`TabletShots`、`LibraryPhoneShots`、`LibraryTabletShots` 生成图片后查看。它们不做断言比较，通过不等于画面正确。

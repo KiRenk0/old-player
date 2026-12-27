@@ -6,6 +6,8 @@ private let navBlack = vGrad((0.0, 0x8A8A8A), (0.04, 0x4C4C4C), (0.5, 0x1F1F1F),
 private let blueBtn = vGrad((0.0, 0x8EA4C1), (0.5, 0x5877A2), (0.51, 0x476999), (1.0, 0x4A6C9B))
 private let blackBtn = vGrad((0.0, 0x707070), (0.5, 0x3A3A3A), (0.51, 0x1C1C1C), (1.0, 0x2A2A2A))
 
+private let phoneTint = LibraryTint(text: Color(hex: 0x181C22), dim: Color(hex: 0x7F858C), accent: Color(hex: 0x058CF5), back: .white, line: Color(hex: 0xDDDFE2), head: Color(hex: 0xE8EEF6))
+
 private enum IphoneFace: CaseIterable {
     case cover, lyrics, viz, queue
 }
@@ -14,9 +16,7 @@ private enum IphoneFace: CaseIterable {
 /// dark glossy tab bar, Cover Flow in landscape or on demand, and chrome-knob sliders.
 struct IphoneSkin: View {
     @EnvironmentObject private var store: PlayerStore
-    @State private var section: LibrarySection = .songs
-    @State private var selectedGroup: AlbumGroup?
-    @State private var selectedPlaylist: Playlist?
+    @State private var place = LibraryPlace()
     @State private var showMore = false
     @State private var showPlayer = false
     @State private var showFlow = false
@@ -129,11 +129,8 @@ struct IphoneSkin: View {
                     .padding(.horizontal, 92)
 
                 HStack {
-                    if selectedGroup != nil || selectedPlaylist != nil {
-                        glassButton(section.title, back: true) {
-                            selectedGroup = nil
-                            selectedPlaylist = nil
-                        }
+                    if !showMore && !place.trail.isEmpty {
+                        glassButton(place.backTitle, back: true) { place.up() }
                     } else if !showMore {
                         glassButton(nil, icon: "rectangle.stack.fill") {
                             syncFlowIndexToCurrent()
@@ -172,7 +169,7 @@ struct IphoneSkin: View {
                             .foregroundColor(Color(hex: 0x8F98A3))
                     }
                 }
-                if !showMore && section != .playlists && section != .artists && section != .albums && section != .genres {
+                if !showMore && place.section.isPlainList {
                     Button {
                         selecting.toggle()
                         if !selecting { selectedIds.removeAll() }
@@ -196,10 +193,6 @@ struct IphoneSkin: View {
                     .background(Color.white)
             } else if showMore {
                 moreList
-            } else if let group = selectedGroup {
-                trackList(group.tracks)
-            } else if let pl = selectedPlaylist {
-                trackList(store.playlistTracks(pl))
             } else {
                 sectionBody
             }
@@ -212,8 +205,7 @@ struct IphoneSkin: View {
                 tabItem(.albums, icon: "opticaldisc.fill", label: Tr("专辑", "Albums"))
                 Button {
                     showMore = true
-                    selectedGroup = nil
-                    selectedPlaylist = nil
+                    place.trail = []
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "ellipsis")
@@ -235,18 +227,14 @@ struct IphoneSkin: View {
 
     private var headerTitle: String {
         if showMore { return Tr("更多", "More") }
-        if let g = selectedGroup { return g.title }
-        if let p = selectedPlaylist { return p.name }
-        return section.title
+        return place.title
     }
 
     private func tabItem(_ target: LibrarySection, icon: String, label: String) -> some View {
-        let active = !showMore && section == target
+        let active = !showMore && place.section == target
         return Button {
             showMore = false
-            selectedGroup = nil
-            selectedPlaylist = nil
-            section = target
+            place.go(target)
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon)
@@ -264,40 +252,29 @@ struct IphoneSkin: View {
 
     @ViewBuilder
     private var sectionBody: some View {
-        switch section {
-        case .playlists:
-            List {
-                if !store.smartPlaylists.isEmpty {
-                    Section(Tr("智能播放列表", "Smart Playlists")) {
-                        ForEach(store.smartPlaylists) { sp in
-                            let matched = store.evaluateSmartPlaylist(sp)
-                            Button {
-                                store.play(tracks: matched, startIndex: 0)
-                                showPlayer = true
-                            } label: {
-                                HStack {
-                                    Image(systemName: "sparkles")
-                                        .foregroundColor(Color(hex: 0x058CF5))
-                                    Text(sp.name)
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundColor(Color(hex: 0x1A1E24))
-                                    Spacer()
-                                    Text("\(matched.count)")
-                                        .font(.system(size: 13))
-                                        .foregroundColor(Color(hex: 0x7F858C))
-                                }
-                            }
-                        }
-                    }
-                }
-                ForEach(store.playlists) { pl in
+        if place.trail.isEmpty && place.section == .playlists {
+            playlistList(in: nil)
+        } else if case .lists(let folder)? = place.trail.last {
+            playlistList(in: folder)
+        } else if let rows = store.shelf.rows(at: place) {
+            groupList(rows)
+        } else {
+            trackList(store.shelf.page(of: place))
+        }
+    }
+
+    private func playlistList(in folder: PlaylistFolder?) -> some View {
+        let smart = store.smartPlaylists.filter { $0.folderId == folder?.id }
+        return List {
+            if folder == nil {
+                ForEach(store.shelf.playlistFolders) { f in
                     Button {
-                        selectedPlaylist = pl
+                        place.open(.lists(f))
                     } label: {
                         HStack {
-                            Image(systemName: "music.note.list")
+                            Image(systemName: "folder.fill")
                                 .foregroundColor(Color(hex: 0x4A6C9B))
-                            Text(pl.name)
+                            Text(f.name)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(Color(hex: 0x1A1E24))
                             Spacer()
@@ -306,26 +283,61 @@ struct IphoneSkin: View {
                                 .foregroundColor(Color(hex: 0xB0B6BE))
                         }
                     }
-                    .swipeActions {
-                        Button(role: .destructive) { store.deletePlaylist(pl) } label: {
-                            Label(Tr("删除", "Delete"), systemImage: "trash")
+                    .contextMenu { StopMenu(stop: .lists(f)) }
+                }
+            }
+            if !smart.isEmpty {
+                Section(Tr("智能播放列表", "Smart Playlists")) {
+                    ForEach(smart) { sp in
+                        let matched = store.evaluateSmartPlaylist(sp)
+                        Button {
+                            store.play(tracks: matched, startIndex: 0)
+                            showPlayer = true
+                        } label: {
+                            HStack {
+                                Image(systemName: "sparkles")
+                                    .foregroundColor(Color(hex: 0x058CF5))
+                                Text(sp.name)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(Color(hex: 0x1A1E24))
+                                Spacer()
+                                Text("\(matched.count)")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(Color(hex: 0x7F858C))
+                            }
                         }
+                        .contextMenu { StopMenu(stop: .smart(sp)) }
                     }
                 }
             }
-            .listStyle(.plain)
-        case .artists:
-            groupList(store.artists)
-        case .albums:
-            groupList(store.albums)
-        case .genres:
-            groupList(store.genres)
-        default:
-            trackList(store.tracksForSection(section))
+            ForEach(store.playlists.filter { $0.folderId == folder?.id }) { pl in
+                Button {
+                    place.open(.playlist(pl))
+                } label: {
+                    HStack {
+                        Image(systemName: "music.note.list")
+                            .foregroundColor(Color(hex: 0x4A6C9B))
+                        Text(pl.name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(Color(hex: 0x1A1E24))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Color(hex: 0xB0B6BE))
+                    }
+                }
+                .contextMenu { StopMenu(stop: .playlist(pl)) }
+                .swipeActions {
+                    Button(role: .destructive) { store.deletePlaylist(pl) } label: {
+                        Label(Tr("删除", "Delete"), systemImage: "trash")
+                    }
+                }
+            }
         }
+        .listStyle(.plain)
     }
 
-    private func groupList(_ groups: [AlbumGroup]) -> some View {
+    private func groupList(_ groups: [LibraryShelf.Row]) -> some View {
         let firstByBucket = Dictionary(
             groups.map { (indexBucket(for: $0.title), $0.id) },
             uniquingKeysWith: { first, _ in first }
@@ -334,10 +346,10 @@ struct IphoneSkin: View {
             ZStack(alignment: .trailing) {
                 List(groups) { g in
                     Button {
-                        selectedGroup = g
+                        place.open(g.stop)
                     } label: {
                         HStack(spacing: 12) {
-                            TrackArtworkView(track: g.coverTrack, cornerRadius: 3)
+                            TrackArtworkView(track: g.cover, cornerRadius: 3)
                                 .frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.title)
@@ -356,6 +368,7 @@ struct IphoneSkin: View {
                         }
                         .padding(.trailing, 14)
                     }
+                    .contextMenu { StopMenu(stop: g.stop) }
                     .id(g.id)
                 }
                 .listStyle(.plain)
@@ -371,12 +384,14 @@ struct IphoneSkin: View {
         }
     }
 
-    private func trackList(_ list: [Track]) -> some View {
+    private func trackList(_ page: LibraryShelf.Page) -> some View {
+        let list = page.tracks
         let firstByBucket = Dictionary(
             list.map { (indexBucket(for: $0.displayTitle), $0.id) },
             uniquingKeysWith: { first, _ in first }
         )
         return VStack(spacing: 0) {
+            PageHead(place: $place, page: page, tint: phoneTint)
             if selecting {
                 BatchSelectionBar(
                     selectedTracks: list.filter { selectedIds.contains($0.id) },
@@ -390,55 +405,20 @@ struct IphoneSkin: View {
             }
             ScrollViewReader { proxy in
                 ZStack(alignment: .trailing) {
-                    List(Array(list.enumerated()), id: \.element.id) { idx, t in
-                        let isCurrent = t.id == store.currentTrack?.id
-                        let isPicked = selectedIds.contains(t.id)
-                        Button {
-                            if selecting {
-                                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
-                            } else {
-                                store.play(tracks: list, startIndex: idx)
-                                showPlayer = true
+                    List {
+                        if page.isGrouped {
+                            ForEach(page.blocks) { block in
+                                Section(block.title ?? "") {
+                                    ForEach(Array(block.tracks.enumerated()), id: \.element.id) { idx, t in trackRow(t, at: block.start + idx, in: list) }
+                                }
                             }
-                        } label: {
-                            HStack(spacing: 10) {
-                                if selecting {
-                                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 16))
-                                        .foregroundColor(Color(hex: 0x058CF5))
-                                } else if isCurrent {
-                                    Image(systemName: "speaker.wave.2.fill")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(Color(hex: 0x058CF5))
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.displayTitle)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundColor(isCurrent ? Color(hex: 0x058CF5) : Color(hex: 0x181C22))
-                                        .lineLimit(1)
-                                    Text("\(t.displayArtist) · \(t.displayAlbum)")
-                                        .font(.system(size: 12))
-                                        .foregroundColor(Color(hex: 0x7F858C))
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                if t.rating > 0 {
-                                    Text(String(repeating: "★", count: t.rating))
-                                        .font(.system(size: 10))
-                                        .foregroundColor(Color(hex: 0xE5A900))
-                                }
-                                Text(t.durationText)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(Color(hex: 0x7F858C))
-                            }
-                            .padding(.trailing, list.count > 16 ? 14 : 0)
+                        } else {
+                            ForEach(Array(list.enumerated()), id: \.element.id) { idx, t in trackRow(t, at: idx, in: list) }
                         }
-                        .id(t.id)
-                        .contextMenu { TrackContextMenuContent(track: t) }
                     }
                     .listStyle(.plain)
 
-                    if list.count > 16 {
+                    if list.count > 16 && !page.isGrouped {
                         IndexStrip(available: Set(firstByBucket.keys), color: Color(hex: 0x4A6C9B)) { letter in
                             if let id = firstByBucket[letter] {
                                 proxy.scrollTo(id, anchor: .top)
@@ -450,14 +430,59 @@ struct IphoneSkin: View {
         }
     }
 
+    private func trackRow(_ t: Track, at idx: Int, in list: [Track]) -> some View {
+        let isCurrent = t.id == store.currentTrack?.id
+        let isPicked = selectedIds.contains(t.id)
+        return Button {
+            if selecting {
+                if isPicked { selectedIds.remove(t.id) } else { selectedIds.insert(t.id) }
+            } else {
+                store.play(tracks: list, startIndex: idx)
+                showPlayer = true
+            }
+        } label: {
+            HStack(spacing: 10) {
+                if selecting {
+                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16))
+                        .foregroundColor(Color(hex: 0x058CF5))
+                } else if isCurrent {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: 0x058CF5))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.displayTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(isCurrent ? Color(hex: 0x058CF5) : Color(hex: 0x181C22))
+                        .lineLimit(1)
+                    Text(store.shelf.line(of: t))
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: 0x7F858C))
+                        .lineLimit(1)
+                }
+                Spacer()
+                if t.rating > 0 {
+                    Text(String(repeating: "★", count: t.rating))
+                        .font(.system(size: 10))
+                        .foregroundColor(Color(hex: 0xE5A900))
+                }
+                Text(t.durationText)
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: 0x7F858C))
+            }
+            .padding(.trailing, list.count > 16 ? 14 : 0)
+        }
+        .id(t.id)
+        .contextMenu { TrackContextMenuContent(track: t) }
+    }
+
     private var moreList: some View {
         List {
-            ForEach([LibrarySection.genres, .recentAdded, .recentPlayed, .favorites], id: \.id) { s in
+            ForEach([LibrarySection.genres] + LibrarySection.further + [.recentAdded, .recentPlayed, .favorites], id: \.id) { s in
                 Button {
-                    section = s
+                    place.go(s)
                     showMore = false
-                    selectedGroup = nil
-                    selectedPlaylist = nil
                 } label: {
                     HStack {
                         Text(s.title)
@@ -476,6 +501,12 @@ struct IphoneSkin: View {
                 showFlow = true
             } label: {
                 Label("Cover Flow", systemImage: "rectangle.stack.fill")
+            }
+            Menu { SongListOptions() } label: {
+                Label(Tr("排序、筛选与分组", "Sort, Filter & Group"), systemImage: "line.3.horizontal.decrease.circle")
+            }
+            Menu { QueuesMenu() } label: {
+                Label(Tr("播放队列", "Queues"), systemImage: "list.number")
             }
             Button {
                 Task { await store.syncMediaLibrary(enableIfNeeded: true) }

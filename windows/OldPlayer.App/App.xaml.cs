@@ -17,7 +17,12 @@ namespace OldPlayer.App;
 
 public partial class App
 {
+#if DEBUG
+    /// <summary>With OLDPLAYER_INSTANCE set, a check runs beside the player in use instead of handing its options to it.</summary>
+    private static readonly string InstanceName = "OldPlayer-single-instance" + Environment.GetEnvironmentVariable("OLDPLAYER_INSTANCE");
+#else
     private const string InstanceName = "OldPlayer-single-instance";
+#endif
     private Mutex? _instance;
     private SystemControls? _controls;
     private GlobalHotkeyManager? _hotkeys;
@@ -125,6 +130,10 @@ public partial class App
                 });
                 break;
             case "desktop": model.Settings.DesktopLyrics = parts[1] == "on"; DesktopLyrics.Update(model); break;
+            case "search": model.Search = parts[1]; break;
+            case "filter": model.FiltersOpen = parts[1] == "on"; break;
+            case "group": model.SongGrouping = parts[1]; break;
+            case "open": model.OpenGroup = (model.Section == ViewModels.Section.Playlists ? model.Playlists : model.Groups).FirstOrDefault(g => g.Title == parts[1]); break;
             case "pose": (Shell as IphoneWindow)?.Pose(parts[1]); (Shell as IpodWindow)?.Pose(parts[1]); break;
             case "dialog":
                 var songs = model.AllTracks.Where(t => !t.IsNetwork && !t.IsCue).Take(6).ToList();
@@ -133,6 +142,7 @@ public partial class App
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
                     "streaming" => new Dialogs.StreamingDialog(model.Settings.Folders),
+                    "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "smart" => new Dialogs.SmartPlaylistDialog(model),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };
                 dialog.Owner = Shell;

@@ -29,10 +29,23 @@ public sealed class LibraryDb : IDisposable
               cue_start_ms INTEGER NOT NULL, cue_end_ms INTEGER, track_gain REAL, track_peak REAL, album_gain REAL,
               album_peak REAL, size INTEGER NOT NULL, modified_at INTEGER NOT NULL, added_at INTEGER NOT NULL,
               play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, rating INTEGER NOT NULL DEFAULT 0,
-              lyric_offset_ms INTEGER NOT NULL DEFAULT 0,
+              lyric_offset_ms INTEGER NOT NULL DEFAULT 0, first_played_at INTEGER, skip_count INTEGER NOT NULL DEFAULT 0,
+              resume_ms INTEGER NOT NULL DEFAULT 0,
               UNIQUE(uri, cue_start_ms));
-            CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS track_tags(
+              track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL,
+              PRIMARY KEY(track_id, name)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS playlist_folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL,
+              folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL);
+            CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+              folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL);
+            CREATE TABLE IF NOT EXISTS bookmarks(
+              id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+              position_ms INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS queues(
+              id INTEGER PRIMARY KEY, name TEXT NOT NULL, track_ids TEXT NOT NULL, current_index INTEGER NOT NULL,
+              position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS playlist_items(
               playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
               position INTEGER NOT NULL,
@@ -73,8 +86,40 @@ public sealed class LibraryDb : IDisposable
                 using var bump = Command("PRAGMA user_version = 3");
                 bump.ExecuteNonQuery();
             }
+            if (version < 4) ToVersion4(fresh: version == 0 && !Any("SELECT 1 FROM tracks"));
         }
     }
+
+    /// <summary>All or nothing: a half-made version 4 would not be tried again.</summary>
+    private void ToVersion4(bool fresh)
+    {
+        using var tx = _db.BeginTransaction();
+        void Do(string sql) { using var c = Command(sql); c.Transaction = tx; c.ExecuteNonQuery(); }
+        void Column(string table, string name, string type)
+        {
+            using (var info = Command($"PRAGMA table_info({table})"))
+            {
+                info.Transaction = tx;
+                using var r = info.ExecuteReader();
+                while (r.Read()) if (r.GetString(1) == name) return;
+            }
+            Do($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+        }
+        Column("tracks", "first_played_at", "INTEGER");
+        Column("tracks", "skip_count", "INTEGER NOT NULL DEFAULT 0");
+        Column("tracks", "resume_ms", "INTEGER NOT NULL DEFAULT 0");
+        foreach (var table in new[] { "playlists", "smart_playlists" }) Column(table, "folder_id", "INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL");
+        if (!fresh)
+        {
+            Do("UPDATE tracks SET first_played_at=(SELECT MIN(played_at) FROM history WHERE track_id=tracks.id)");
+            // Files on this device are read once more at the next scan, for the tags that had no place until now.
+            Do("UPDATE tracks SET size=0, modified_at=0 WHERE uri NOT LIKE 'src://%'");
+        }
+        Do("PRAGMA user_version = 4");
+        tx.Commit();
+    }
+
+    private bool Any(string sql) { using var c = Command(sql); return c.ExecuteScalar() != null; }
 
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -92,6 +137,23 @@ public sealed class LibraryDb : IDisposable
     }
 
     public List<Track> AllTracks() => QueryTracks("SELECT * FROM tracks");
+
+    private Dictionary<long, TagSet> ReadTags(IReadOnlyCollection<long> ids)
+    {
+        // A short list does not need everybody's tags.
+        using var c = Command($"SELECT track_id, name, value FROM track_tags {(ids.Count <= 500 ? $"WHERE track_id IN ({string.Join(',', ids)})" : "")} ORDER BY track_id");
+        using var r = c.ExecuteReader();
+        var map = new Dictionary<long, TagSet>();
+        var (id, rows) = (0L, new List<KeyValuePair<string, string>>());
+        while (r.Read())
+        {
+            if (r.GetInt64(0) != id && rows.Count > 0) { map[id] = TagSet.Stored(rows); rows.Clear(); }
+            id = r.GetInt64(0);
+            rows.Add(new(r.GetString(1), r.GetString(2)));
+        }
+        if (rows.Count > 0) map[id] = TagSet.Stored(rows);
+        return map;
+    }
 
     private List<Track> QueryTracks(string sql, params (string, object?)[] args)
     {
@@ -118,8 +180,10 @@ public sealed class LibraryDb : IDisposable
                     TrackPeak = D("track_peak"), AlbumGain = D("album_gain"), AlbumPeak = D("album_peak"), Size = L("size"),
                     ModifiedAt = L("modified_at"), AddedAt = L("added_at"), PlayCount = I("play_count"),
                     LastPlayedAt = Ln("last_played_at"), Rating = I("rating"), LyricOffsetMs = I("lyric_offset_ms"),
+                    FirstPlayedAt = Ln("first_played_at"), SkipCount = I("skip_count"), ResumeMs = L("resume_ms"),
                 });
-            return list;
+            var tags = ReadTags([.. list.Select(t => t.Id).Distinct()]);
+            return tags.Count == 0 ? list : [.. list.Select(t => tags.TryGetValue(t.Id, out var own) ? t with { Tags = own } : t)];
         }
     }
 
@@ -159,6 +223,7 @@ public sealed class LibraryDb : IDisposable
             c.CommandText = $"""
                 INSERT INTO tracks({TrackColumns},added_at) VALUES({string.Join(',', names.Select(n => "$" + n))},$added_at)
                 ON CONFLICT(uri,cue_start_ms) DO UPDATE SET {string.Join(',', names.Select(n => n.EndsWith("_gain") || n.EndsWith("_peak") ? $"{n}=COALESCE(excluded.{n},{n})" : $"{n}=excluded.{n}"))}
+                RETURNING id
                 """;
             var p = names.Append("added_at").ToDictionary(n => n, n => c.Parameters.Add(new SqliteParameter("$" + n, null)));
             foreach (var t in tracks)
@@ -171,7 +236,14 @@ public sealed class LibraryDb : IDisposable
                 ];
                 for (var i = 0; i < names.Length; i++) p[names[i]].Value = values[i] ?? DBNull.Value;
                 p["added_at"].Value = Now;
-                c.ExecuteNonQuery();
+                var id = (long)c.ExecuteScalar()!;
+                using (var clear = Command("DELETE FROM track_tags WHERE track_id=$i", ("$i", id))) { clear.Transaction = tx; clear.ExecuteNonQuery(); }
+                foreach (var (name, value) in t.Tags.Items)
+                {
+                    using var add = Command("INSERT INTO track_tags VALUES($i,$n,$v)", ("$i", id), ("$n", name), ("$v", value));
+                    add.Transaction = tx;
+                    add.ExecuteNonQuery();
+                }
             }
             tx.Commit();
         }
@@ -210,7 +282,13 @@ public sealed class LibraryDb : IDisposable
     public void SetLyricOffset(long id, int offsetMs) =>
         Execute("UPDATE tracks SET lyric_offset_ms=$o WHERE id=$i", ("$o", offsetMs), ("$i", id));
 
-    public void RestoreTrackMeta(long id, int? rating, int? playCount, long? lastPlayedAt, int? lyricOffsetMs)
+    public void SetResume(long id, long positionMs) =>
+        Execute("UPDATE tracks SET resume_ms=$p WHERE id=$i", ("$p", Math.Max(0, positionMs)), ("$i", id));
+
+    public void RecordSkip(long id) => Execute("UPDATE tracks SET skip_count=skip_count+1 WHERE id=$i", ("$i", id));
+
+    public void RestoreTrackMeta(long id, int? rating, int? playCount, long? lastPlayedAt, int? lyricOffsetMs,
+        long? firstPlayedAt = null, int? skipCount = null, long? resumeMs = null)
     {
         lock (_lock)
         {
@@ -219,10 +297,14 @@ public sealed class LibraryDb : IDisposable
                   rating = CASE WHEN $r > 0 THEN $r ELSE rating END,
                   play_count = MAX(play_count, $pc),
                   last_played_at = CASE WHEN $lp IS NULL THEN last_played_at WHEN last_played_at IS NULL THEN $lp ELSE MAX(last_played_at, $lp) END,
-                  lyric_offset_ms = CASE WHEN $lo <> 0 THEN $lo ELSE lyric_offset_ms END
+                  lyric_offset_ms = CASE WHEN $lo <> 0 THEN $lo ELSE lyric_offset_ms END,
+                  first_played_at = CASE WHEN $fp IS NULL THEN first_played_at WHEN first_played_at IS NULL THEN $fp ELSE MIN(first_played_at, $fp) END,
+                  skip_count = MAX(skip_count, $sc),
+                  resume_ms = CASE WHEN resume_ms = 0 THEN $rm ELSE resume_ms END
                 WHERE id = $i
                 """,
-                ("$r", rating ?? 0), ("$pc", playCount ?? 0), ("$lp", lastPlayedAt), ("$lo", lyricOffsetMs ?? 0), ("$i", id));
+                ("$r", rating ?? 0), ("$pc", playCount ?? 0), ("$lp", lastPlayedAt), ("$lo", lyricOffsetMs ?? 0),
+                ("$fp", firstPlayedAt), ("$sc", skipCount ?? 0), ("$rm", resumeMs ?? 0), ("$i", id));
             c.ExecuteNonQuery();
         }
     }
@@ -233,11 +315,14 @@ public sealed class LibraryDb : IDisposable
     public static bool CountsAsPlay(long listenedMs, long durationMs) =>
         listenedMs >= 4 * 60_000 || (durationMs > 0 && listenedMs * 2 >= durationMs);
 
+    /// <summary>Passed over soon after it began. Less than two seconds is only looking for another song.</summary>
+    public static bool CountsAsSkip(long listenedMs, long durationMs) => listenedMs is >= 2000 and <= 30_000 && !CountsAsPlay(listenedMs, durationMs);
+
     public void RecordPlay(long trackId, long listenedMs)
     {
         Execute("INSERT INTO history(track_id,played_at,listened_ms) SELECT $t,$n,$l WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)",
             ("$t", trackId), ("$n", Now), ("$l", listenedMs));
-        Execute("UPDATE tracks SET play_count=play_count+1, last_played_at=$n WHERE id=$t", ("$n", Now), ("$t", trackId));
+        Execute("UPDATE tracks SET play_count=play_count+1, last_played_at=$n, first_played_at=COALESCE(first_played_at,$n) WHERE id=$t", ("$n", Now), ("$t", trackId));
     }
 
     public List<(Track Track, long PlayedAt)> RecentHistory(int limit)
@@ -346,10 +431,10 @@ public sealed class LibraryDb : IDisposable
     {
         lock (_lock)
         {
-            using var c = Command("SELECT id, name, rules_json, created_at FROM smart_playlists ORDER BY name");
+            using var c = Command("SELECT id, name, rules_json, created_at, folder_id FROM smart_playlists ORDER BY name");
             using var r = c.ExecuteReader();
             var list = new List<SmartPlaylist>();
-            while (r.Read()) list.Add(new SmartPlaylist(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3)));
+            while (r.Read()) list.Add(new SmartPlaylist(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.IsDBNull(4) ? null : r.GetInt64(4)));
             return list;
         }
     }
@@ -376,12 +461,12 @@ public sealed class LibraryDb : IDisposable
         lock (_lock)
         {
             using var c = Command("""
-                SELECT p.id, p.name, COUNT(i.track_id) FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id
+                SELECT p.id, p.name, COUNT(i.track_id), p.folder_id FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id=p.id
                 GROUP BY p.id ORDER BY p.name
                 """);
             using var r = c.ExecuteReader();
             var list = new List<Playlist>();
-            while (r.Read()) list.Add(new Playlist(r.GetInt64(0), r.GetString(1), r.GetInt32(2)));
+            while (r.Read()) list.Add(new Playlist(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.IsDBNull(3) ? null : r.GetInt64(3)));
             return list;
         }
     }
@@ -424,6 +509,83 @@ public sealed class LibraryDb : IDisposable
 
     public void AddToPlaylist(long id, IEnumerable<long> trackIds) =>
         SetPlaylist(id, PlaylistTracks(id).Select(t => t.Id).Concat(trackIds).ToList());
+
+    // ---- playlist folders ----------------------------------------------------------------------
+
+    public List<PlaylistFolder> PlaylistFolders()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT id, name FROM playlist_folders ORDER BY name");
+            using var r = c.ExecuteReader();
+            var list = new List<PlaylistFolder>();
+            while (r.Read()) list.Add(new PlaylistFolder(r.GetInt64(0), r.GetString(1)));
+            return list;
+        }
+    }
+
+    public long CreatePlaylistFolder(string name)
+    {
+        lock (_lock) { using var c = Command("INSERT INTO playlist_folders(name) VALUES($n) RETURNING id", ("$n", name)); return (long)c.ExecuteScalar()!; }
+    }
+
+    public void RenamePlaylistFolder(long id, string name) => Execute("UPDATE playlist_folders SET name=$n WHERE id=$i", ("$n", name), ("$i", id));
+    /// <summary>The playlists in it stay, outside any folder.</summary>
+    public void DeletePlaylistFolder(long id) => Execute("DELETE FROM playlist_folders WHERE id=$i", ("$i", id));
+    public void MovePlaylist(long id, bool smart, long? folder) =>
+        Execute($"UPDATE {(smart ? "smart_playlists" : "playlists")} SET folder_id=$f WHERE id=$i", ("$f", folder), ("$i", id));
+
+    // ---- bookmarks -----------------------------------------------------------------------------
+
+    public List<Bookmark> Bookmarks(long? trackId = null)
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT id, track_id, position_ms, name, created_at FROM bookmarks WHERE $t IS NULL OR track_id=$t ORDER BY track_id, position_ms", ("$t", trackId));
+            using var r = c.ExecuteReader();
+            var list = new List<Bookmark>();
+            while (r.Read()) list.Add(new Bookmark(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetString(3), r.GetInt64(4)));
+            return list;
+        }
+    }
+
+    /// <summary>One mark for each place in a song; adding it again renames it.</summary>
+    public void AddBookmark(long trackId, long positionMs, string name, long? createdAt = null)
+    {
+        Execute("DELETE FROM bookmarks WHERE track_id=$t AND position_ms=$p", ("$t", trackId), ("$p", positionMs));
+        Execute("INSERT INTO bookmarks(track_id,position_ms,name,created_at) SELECT $t,$p,$n,$c WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)",
+            ("$t", trackId), ("$p", positionMs), ("$n", name), ("$c", createdAt ?? Now));
+    }
+
+    public void DeleteBookmark(long id) => Execute("DELETE FROM bookmarks WHERE id=$i", ("$i", id));
+
+    // ---- queues set aside ----------------------------------------------------------------------
+
+    public List<SavedQueue> SavedQueues()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT id, name, track_ids, current_index, position_ms, updated_at FROM queues ORDER BY id");
+            using var r = c.ExecuteReader();
+            var list = new List<SavedQueue>();
+            while (r.Read())
+                list.Add(new SavedQueue(r.GetInt64(0), r.GetString(1), [.. r.GetString(2).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse)],
+                    r.GetInt32(3), r.GetInt64(4), r.GetInt64(5)));
+            return list;
+        }
+    }
+
+    public long CreateQueue(string name)
+    {
+        lock (_lock) { using var c = Command("INSERT INTO queues(name,track_ids,current_index,position_ms,updated_at) VALUES($n,'',-1,0,$t) RETURNING id", ("$n", name), ("$t", Now)); return (long)c.ExecuteScalar()!; }
+    }
+
+    public void SaveQueue(long id, IEnumerable<long> trackIds, int index, long positionMs) =>
+        Execute("UPDATE queues SET track_ids=$l, current_index=$x, position_ms=$p, updated_at=$t WHERE id=$i",
+            ("$l", string.Join(',', trackIds)), ("$x", index), ("$p", positionMs), ("$t", Now), ("$i", id));
+
+    public void RenameQueue(long id, string name) => Execute("UPDATE queues SET name=$n WHERE id=$i", ("$n", name), ("$i", id));
+    public void DeleteQueue(long id) => Execute("DELETE FROM queues WHERE id=$i", ("$i", id));
 
     public void Dispose() => _db.Dispose();
 }

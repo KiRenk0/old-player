@@ -94,6 +94,34 @@ public class EngineTests
     }
 
     [Fact]
+    public async Task Another_queue_is_taken_up_where_it_was_left_and_early_skips_are_counted()
+    {
+        using var db = new LibraryDb(":memory:");
+        db.Upsert([.. new[] { "s.flac", "s.tta", "s.wv" }.Select(n => new Track { Uri = Sample(n), Title = n, DurationMs = 60_000 })]);
+        var songs = db.AllTracks();
+        using var player = new Player(db, (r, f) => new FakeOutput(r, f, []));
+
+        // Nothing plays: the place is kept, and nothing starts.
+        player.SwitchQueue(songs, 1, TimeSpan.FromSeconds(1.5));
+        await Task.Delay(200);
+        Assert.Equal((songs[1].Id, 1.5, PlaybackState.Stopped), (player.Current!.Id, player.Position.TotalSeconds, player.Engine.State));
+
+        var started = new TaskCompletionSource<Track>();
+        player.Started += t => started.TrySetResult(t);
+        player.TogglePlay();
+        Assert.Equal(songs[1].Id, (await started.Task.WaitAsync(TimeSpan.FromSeconds(10))).Id);
+        started = new TaskCompletionSource<Track>();
+        player.SwitchQueue([songs[2], songs[0]], 0, TimeSpan.Zero); // plays on
+        Assert.Equal(songs[2].Id, (await started.Task.WaitAsync(TimeSpan.FromSeconds(10))).Id);
+        Assert.Equal(2, player.Queue.Count);
+
+        player.Next(); // at once: only looking for a song
+        Assert.All(db.AllTracks(), t => Assert.Equal(0, t.SkipCount));
+        Assert.Equal([false, true, true, false], new long[] { 1999, 2000, 30_000, 30_001 }.Select(ms => LibraryDb.CountsAsSkip(ms, 300_000)));
+        Assert.False(LibraryDb.CountsAsSkip(5000, 10_000)); // half of it was heard
+    }
+
+    [Fact]
     public void Two_halves_play_as_one_unbroken_file()
     {
         var expected = Decode("gap.wav");
@@ -275,7 +303,7 @@ public class LibraryTests : IDisposable
     private string Copy(string name)
     {
         var to = Path.Combine(_folder, name);
-        File.Copy(Path.Combine(Samples, name), to);
+        File.Copy(Path.Combine(Samples, Path.GetFileName(name)), to);
         return to;
     }
 
@@ -303,6 +331,26 @@ public class LibraryTests : IDisposable
         File.Delete(mp3);
         Assert.Equal(1, scanner.Scan([_folder], null, default).Removed);
         Assert.Equal(2, db.AllTracks().Count);
+    }
+
+    [Fact]
+    public void Excluded_folders_are_not_read_but_known_songs_stay()
+    {
+        using var db = new LibraryDb(":memory:");
+        var scanner = new LibraryScanner(db);
+        Directory.CreateDirectory(Path.Combine(_folder, "Talk"));
+        var known = Copy(Path.Combine("Talk", "s.mp3"));
+        scanner.Scan([_folder], null, default);
+        db.SetRating(db.AllTracks()[0].Id, 5);
+        Copy("s.flac");
+        Copy(Path.Combine("Talk", "s.ogg"));
+
+        var rules = new LibraryRules { ExcludedFolders = [Path.Combine(_folder, "talk")] };
+        var result = scanner.Scan([_folder], null, default, rules);
+        Assert.Equal((1, 0), (result.Added, result.Removed));
+        Assert.Equal(5, db.AllTracks().Single(t => t.Uri == known).Rating);
+        Assert.Equal("s.flac", Path.GetFileName(Assert.Single(db.AllTracks(), rules.Shows).Uri));
+        Assert.Equal(1, scanner.Scan([_folder], null, default).Added); // no longer excluded
     }
 
     [Fact]
@@ -477,7 +525,7 @@ public class LibraryTests : IDisposable
             check.Open();
             using var cmd = check.CreateCommand();
             cmd.CommandText = "PRAGMA user_version";
-            Assert.Equal(3, Convert.ToInt32(cmd.ExecuteScalar()));
+            Assert.Equal(4, Convert.ToInt32(cmd.ExecuteScalar()));
         }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }

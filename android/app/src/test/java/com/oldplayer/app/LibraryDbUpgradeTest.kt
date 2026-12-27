@@ -1,7 +1,7 @@
 package com.oldplayer.app
 
 import android.database.sqlite.SQLiteDatabase
-import com.oldplayer.core.library.LibraryDb
+import com.oldplayer.core.library.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,7 +61,10 @@ class LibraryDbUpgradeTest {
                 assertEquals(3, after.playCount)
                 assertEquals(5, after.rating)
                 assertEquals(-500, after.lyricOffsetMs)
-                assertEquals(3, db.readableDatabase.version)
+                assertEquals(4, db.readableDatabase.version)
+                assertEquals(400L, after.firstPlayedAt)
+                db.upsert(listOf(after.copy(tags = TagSet.from(listOf("mood" to "calm")), skipCount = 50, resumeMs = 50)))
+                db.allTracks().single().let { assertEquals(listOf("calm", 0, 0L, 3), listOf(it.tags["MOOD"], it.skipCount, it.resumeMs, it.playCount)) }
 
                 val sp = db.createSmartPlaylist("Loved", """{"matchAll":true,"rules":[{"field":"rating","op":">=","value":"4"}]}""")
                 assertEquals(1, db.smartPlaylists().size)
@@ -72,5 +75,32 @@ class LibraryDbUpgradeTest {
             File(file.absolutePath + "-wal").delete()
             File(file.absolutePath + "-shm").delete()
         }
+    }
+
+    @Test fun what_version_4_adds_survives_a_backup() {
+        val context = RuntimeEnvironment.getApplication()
+        LibraryDb(context, null).use { a -> LibraryDb(context, null).use { b ->
+            for (db in listOf(a, b)) db.upsert(listOf(Track(uri = "/m/x.mp3", title = "X"), Track(uri = "/m/y.mp3", title = "Y")))
+            val id = a.allTracks().first { it.title == "Y" }.id
+            a.setResume(id, 5000); a.recordSkip(id)
+            a.addBookmark(id, 1000, "solo"); a.addBookmark(id, 1000, "bridge")
+            val folder = a.createPlaylistFolder("Trips")
+            a.movePlaylist(a.createPlaylist("Car"), false, folder)
+            a.movePlaylist(a.createSmartPlaylist("Loud", "{}"), true, folder)
+
+            Backup.restore(b, Backup.parse(Backup.exportJson(a, BackupSettings())))
+            val got = b.allTracks().first { it.title == "Y" }
+            assertEquals(listOf(5000L, 1, "bridge"), listOf(got.resumeMs, got.skipCount, b.bookmarks(got.id).single().name))
+            val there = b.playlistFolders().single()
+            assertEquals(listOf("Trips", there.id, there.id), listOf(there.name, b.playlists().single().folderId, b.smartPlaylists().single().folderId))
+            b.deletePlaylistFolder(there.id)
+            assertNull(b.playlists().single().folderId)
+
+            val queue = a.createQueue("Later")
+            a.saveQueue(queue, listOf(2, 1, 2), 2, 777)
+            assertEquals(listOf("Later", listOf(2L, 1L, 2L), 2, 777L), a.savedQueues().single().let { listOf(it.name, it.trackIds, it.index, it.positionMs) })
+            a.remove(listOf("/m/y.mp3"))
+            assertTrue(a.bookmarks().isEmpty())
+        } }
     }
 }

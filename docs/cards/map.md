@@ -33,7 +33,7 @@ verified: e85faa1
 | 批量改名 | `WC/Library/TagService.cs` `BatchRename` | `AC/library/TagWriter.kt` `plan` / `rename` |
 | 歌词解析 | `WC/Lyrics/Lyrics.cs` | `AC/lyrics/Lyrics.kt` |
 | 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |
-| LRCLIB | `WA/Services/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |
+| LRCLIB | `WC/Lyrics/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |
 | WebDAV、Subsonic | `WC/Sources/Sources.cs` | `AC/sources/Sources.kt` |
 | SMB | 无（UNC 路径当普通文件夹） | `AC/sources/SmbSource.kt` |
 | 连接信息和密码 | `WC/Sources/Sources.cs` `SourceConfig` | `AC/sources/SourceBook.kt` |
@@ -53,6 +53,11 @@ verified: e85faa1
 | 内核入口 | `WA/ViewModels/MainViewModel.cs` | `AC/Music.kt` |
 | 启动、命令行、换皮肤 | `WA/App.xaml.cs` | `AA/App.kt` |
 | 流媒体下载的识别和导入 | `WC/Library/StreamingDownloads.cs`、`WA/Dialogs/StreamingDialog.*` | `AC/library/StreamingDownloads.kt`、`AA/skins/EditPages.kt` `StreamingPage`（iOS：`StreamingDownloads.swift`、`UI/StreamingDownloadsView.swift`） |
+| 查询、标题格式化 | `WC/Library/TrackQuery.cs`、`TitleFormat.cs` | `AC/library/TrackQuery.kt`、`TitleFormat.kt` |
+| 分组、文件夹树、隐藏和拆分 | `WC/Library/LibraryViews.cs`、`WA/Dialogs/LibraryRulesDialog.cs` | `AC/library/LibraryViews.kt`、`AA/skins/LibraryParts.kt` `RulesPage` |
+| 更多视图、筛选、分组、播放列表文件夹、多队列 | `WA/ViewModels/MainViewModel.Library.cs`、`WA/Views/LibraryPane.Songs.cs`、`FilterPane.cs` | `AA/ui/UiLibrary.kt`、`AA/skins/LibraryParts.kt`（iOS：`Engine/LibraryShelf.swift`、`UI/LibraryParts.swift`） |
+| 自定义列 | `WA/Controls/SongColumns.cs` | 无（第二行内容） |
+| 歌曲信息 | `WC/Library/SongFacts.cs`、`WA/Dialogs/SongInfoDialog.cs` | `AC/library/SongFacts.kt`、`AA/skins/LibraryParts.kt` `InfoPage` |
 | 智能播放列表 | `WC/Library/SmartPlaylist.cs` | `AC/library/SmartPlaylist.kt` |
 | M3U 导入导出 | `WC/Library/M3u.cs` | `AC/library/M3u.kt` |
 | 备份恢复 | `WC/Library/Backup.cs` | `AC/library/Backup.kt` |

@@ -335,6 +335,8 @@ public partial class SettingsDialog
         }
     }
 
+    private void OnLibraryRules(object sender, RoutedEventArgs e) => new LibraryRulesDialog(_model) { Owner = this }.ShowDialog();
+
     private async Task FoldersChanged()
     {
         Settings.Save();
@@ -387,7 +389,7 @@ public partial class SettingsDialog
         if (SourceList.SelectedItem is not Choice { Value: SourceConfig config }) return;
         Settings.Sources.Remove(config);
         Settings.Save();
-        _model.Library.Remove(_model.AllTracks.Where(t => t.Uri.StartsWith($"src://{config.Id}/", StringComparison.Ordinal)).Select(t => t.Uri).ToList());
+        _model.Library.Remove(_model.EveryTrack.Where(t => t.Uri.StartsWith($"src://{config.Id}/", StringComparison.Ordinal)).Select(t => t.Uri).ToList());
         _model.ReloadSources();
         _model.Reload();
         ShowSources();

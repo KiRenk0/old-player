@@ -15,7 +15,8 @@ public sealed class LibraryScanner(LibraryDb db)
         AttributesToSkip = FileAttributes.System | FileAttributes.Hidden,
     };
 
-    public ScanResult Scan(IReadOnlyList<string> folders, IProgress<ScanProgress>? progress, CancellationToken cancel)
+    /// <param name="rules">New files in its excluded folders are not read. Known ones stay, with their ratings.</param>
+    public ScanResult Scan(IReadOnlyList<string> folders, IProgress<ScanProgress>? progress, CancellationToken cancel, LibraryRules? rules = null)
     {
         var known = db.Fingerprints();
         var reachable = folders.Where(Directory.Exists).ToList();
@@ -36,7 +37,7 @@ public sealed class LibraryScanner(LibraryDb db)
             }
 
         var sheets = MapCues(cues, audio);
-        var todo = audio.Where(p => !known.TryGetValue(p, out var k) || k != Fingerprint(p, sheets.GetValueOrDefault(p).Path)).ToList();
+        var todo = audio.Where(p => known.TryGetValue(p, out var k) ? k != Fingerprint(p, sheets.GetValueOrDefault(p).Path) : rules?.Excludes(p) != true).ToList();
 
         var failed = new ConcurrentBag<(string, string)>();
         var batch = new List<Track>();
