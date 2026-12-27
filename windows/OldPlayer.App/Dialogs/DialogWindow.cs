@@ -22,6 +22,7 @@ public class DialogWindow : Window
         {
             var style = new Style(type);
             style.Setters.Add(new Setter(ForegroundProperty, new DynamicResourceExtension("Pane.Text")));
+            if (type == typeof(CheckBox)) style.Setters.Add(new Setter(TemplateProperty, new DynamicResourceExtension("TickBox")));
             Resources[type] = style;
         }
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };

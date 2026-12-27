@@ -131,6 +131,8 @@ public partial class App
                 break;
             case "desktop": model.Settings.DesktopLyrics = parts[1] == "on"; DesktopLyrics.Update(model); break;
             case "search": model.Search = parts[1]; break;
+            case "loop": if (parts[1] == "start") model.MarkLoopStart(); else if (parts[1] == "end") model.MarkLoopEnd(); else model.ClearLoop(); break;
+            case "bookmark": model.AddBookmark(parts[1]); break;
             case "filter": model.FiltersOpen = parts[1] == "on"; break;
             case "group": model.SongGrouping = parts[1]; break;
             case "open": model.OpenGroup = (model.Section == ViewModels.Section.Playlists ? model.Playlists : model.Groups).FirstOrDefault(g => g.Title == parts[1]); break;

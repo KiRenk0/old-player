@@ -223,7 +223,7 @@ class PlaybackEngine(
             if (abs(s.speed - 1) > 1e-4) steps += t("速度 ${s.speed}x", "Speed ${s.speed}x")
             if (Tempo.ratioOf(settings.pitchSemitones) != 1.0) steps += t("音高 ${signed(settings.pitchSemitones)} 半音", "Pitch ${signed(settings.pitchSemitones)} semitones")
             if (sing.state != SingState.Off) steps += t("人声分离", "Voice separation")
-            for (e in effects) if (when (e.kind) { EffectKind.Equalizer -> eqEnabled; EffectKind.Parametric -> peqEnabled && peqBands.isNotEmpty(); else -> e.on }) steps += e.kind.title
+            for (e in effects) if (when (e.kind) { EffectKind.Equalizer -> eqEnabled; EffectKind.Parametric -> peqEnabled && peqBands.isNotEmpty(); EffectKind.Convolution -> e.on && e.file.isNotEmpty(); else -> e.on }) steps += e.kind.title
             val limit = loudest()
             if (limit < 1f) steps += t("音量上限 ${signed(20 * log10(limit.toDouble().coerceAtLeast(1e-5)))} dB", "Volume limit ${signed(20 * log10(limit.toDouble().coerceAtLeast(1e-5)))} dB")
         }

@@ -66,7 +66,7 @@ ios/
 
 - **零重复共享数据**：`ios/project.yml` 直接引用 `../shared/viz-presets.json`、`../shared/eq-presets.json` 和 `../shared/plugin-api.js`（均置于 `sources` 并设 `buildPhase: resources`），并链接 `JavaScriptCore.framework`、`Security.framework`、`Network.framework`。
 - **凭据安全与默认离线**：WebDAV / Subsonic / WebDAV 同步密码、Last.fm `apiSecret` & `sessionKey` 以及插件 `kind: "secret"` 设置均存入 iOS **Keychain**（`KeychainStore`）；在线歌词、在线封面、Last.fm、插件目录、检查更新均默认关闭或仅在用户点击时发起请求。
-- **播放引擎**：`SongStream`（解码线程 → 5 秒环形缓冲，与另外两端同构，含无缝、淡化、人声分离）→ `AVAudioSourceNode` → `timePitch` → 10 段 `eqNode` → 16 段 `parametricEqNode` → `mainMixerNode`（`AudioTap`）。
+- **播放引擎**：`SongStream`（解码线程 → 5 秒环形缓冲，与另外两端同构，含无缝、淡化、人声分离和音效链）→ `AVAudioSourceNode` → `timePitch`（变速、变调）→ `mainMixerNode`（`AudioTap`）。两个均衡器现在是音效链里的节点，系统的 EQ 单元已经去掉。`SoundBook` 管预设、设备、片段循环、续播和书签；受保护的 Apple Music 歌曲由系统播放，不经过这些。
 - **系统媒体库同步与双引擎播放（`MediaLibrarySync`）**：默认关闭，用户开启并授权 `NSAppleMusicUsageDescription` 后，将 iPhone「音乐」/ Finder / 爱思助手同步歌曲与播放列表以 `media://item/<persistentID>` 写入 `library.db`（本地 `LibraryScanner` 仅清理 `file://` 失效记录，避免误删媒体库与网络曲目）。非 DRM 本地曲目通过 `AVAssetReader → AVAssetWriter` 解码至 512 MB LRU `.caf` 缓存走 `AVAudioEngine`（保留 EQ、AutoEq、ReplayGain、Crossfade 与 Metal 可视化）；受版权保护的 FairPlay DRM / Apple Music 云端曲目自动回退至 `MPMusicPlayerController.applicationMusicPlayer` 播放（iCloud 云端曲目默认关闭）。
 - **局域网投送**：`AirPlayRoutePicker`（`AVRoutePickerView`）负责 AirPlay 2 无线音频路由；`CastMediaServer`（`Network.framework` `NWListener` 随机端口与令牌路径）配合 `DlnaCaster` 支持 DLNA/UPnP 投送与 `206 Partial Content` 拖动播放。
 - **Metal 坐标系**：`OldPlayerViz.metal` 保持与 OpenGL 相同的 `vUv`（左下 `(0,0)`、右上 `(1,1)`），仅在采样 `uPrev` 渲染目标纹理时翻转 Y（`1.0 - uv.y`）；暂停时冻结帧与 `AudioAnalyzer`。

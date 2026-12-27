@@ -69,6 +69,20 @@ public class EngineTests
         lock (heard) return ([.. heard], started);
     }
 
+    /// <summary>Whatever the songs are, the device keeps one format, and the markers never break off.</summary>
+    [Fact]
+    public void Everything_can_leave_as_DSD()
+    {
+        var settings = new EngineSettings { Output = OutputKind.WasapiExclusive, PcmToDsd = true };
+        var (heard, started) = Run(settings, Item("s.flac", 0, 1), Item("s.24.96.flac", 0, 1));
+        Assert.Equal(2, started.Count);
+        Assert.True(heard.Length / 2 > 2 * DsdModulator.Rate * 0.95, $"{heard.Length / 2} frames");
+        var markers = heard.Where((_, i) => i % 2 == 0).Select(v => (int)Math.Round(v * 8388608.0) >> 16 & 0xFF).ToArray();
+        for (var i = 1; i < markers.Length; i++) Assert.Equal(0x05 ^ 0xFA, markers[i] ^ markers[i - 1]);
+        Assert.False((settings with { BitPerfect = true }).MakesDsd);
+        Assert.False((settings with { Output = OutputKind.WasapiShared }).MakesDsd);
+    }
+
     private static int FirstSound(float[] a) => Array.FindIndex(a, v => v != 0) / 2 * 2;
 
     /// <summary>Four-second songs fit into the buffer whole, so the engine asks for the next but one before the next is heard.</summary>

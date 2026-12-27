@@ -24,6 +24,9 @@ public sealed record EngineSettings
     /// <summary>Skips EQ, limiter, ReplayGain and software volume. Only meaningful for exclusive outputs.</summary>
     public bool BitPerfect { get; init; }
     public bool Dop { get; init; }
+    /// <summary>Turns everything into DSD64, after the effects, and sends it as DoP. For exclusive outputs that are not bit-perfect.</summary>
+    public bool PcmToDsd { get; init; }
+    public bool MakesDsd => PcmToDsd && !BitPerfect && Output != OutputKind.WasapiShared;
     public double CrossfadeSeconds { get; init; }
     public ReplayGainMode ReplayGain { get; init; } = ReplayGainMode.Off;
     public double ReplayGainPreampDb { get; init; }
@@ -117,6 +120,7 @@ public sealed class PlaybackEngine : IDisposable
     private float _volume = 1, _appliedVolume = 1;
     private volatile bool _nextInvalidated;
     private volatile bool _dspBypass;
+    private DsdModulator? _toDsd;
 
     private readonly Func<OutputRequest, FillBuffer, IOutput> _createOutput;
 
@@ -219,10 +223,11 @@ public sealed class PlaybackEngine : IDisposable
             var (rate, untouched) = (s.Info.IsDsd ? 176400 : s.Info.SampleRate, _dspBypass);
             var steps = new List<string>();
             static string Khz(int r) => $"{r / 1000.0:0.#} kHz";
-            var resampled = !o.IsDop && rate != o.SampleRate;
-            if (s.Info.IsDsd && !o.IsDop) steps.Add(Tr($"DSD 转 PCM {Khz(rate)}", $"DSD to PCM {Khz(rate)}"));
+            var dsdPassed = o.IsDop && _toDsd is null;
+            var resampled = !dsdPassed && rate != o.SampleRate;
+            if (s.Info.IsDsd && !dsdPassed) steps.Add(Tr($"DSD 转 PCM {Khz(rate)}", $"DSD to PCM {Khz(rate)}"));
             if (resampled) steps.Add(Tr($"重采样 {Khz(rate)} → {Khz(o.SampleRate)}", $"Resampled {Khz(rate)} → {Khz(o.SampleRate)}") + (_settings.BestResampling ? " (SoX)" : ""));
-            if (!o.IsDop && s.Info.Channels != o.Channels) steps.Add(Tr($"声道 {s.Info.Channels} → {o.Channels}", $"Channels {s.Info.Channels} → {o.Channels}"));
+            if (!dsdPassed && s.Info.Channels != o.Channels) steps.Add(Tr($"声道 {s.Info.Channels} → {o.Channels}", $"Channels {s.Info.Channels} → {o.Channels}"));
             if (!untouched)
             {
                 var gain = 20 * Math.Log10(GainOf(s.Item));
@@ -232,10 +237,11 @@ public sealed class PlaybackEngine : IDisposable
                 if (Tempo.RatioOf(_settings.PitchSemitones) != 1) steps.Add(Tr($"音高 {_settings.PitchSemitones:+0.##;-0.##} 半音", $"Pitch {_settings.PitchSemitones:+0.##;-0.##} semitones"));
                 if (SingState != SingState.Off) steps.Add(Tr("人声分离", "Voice separation"));
                 foreach (var e in _effects)
-                    if (e.Kind switch { EffectKind.Equalizer => _eqEnabled, EffectKind.Parametric => _peqEnabled && _peqBands.Count > 0, _ => e.On }) steps.Add(EffectBook.NameOf(e.Kind));
+                    if (e.Kind switch { EffectKind.Equalizer => _eqEnabled, EffectKind.Parametric => _peqEnabled && _peqBands.Count > 0, EffectKind.Convolution => e.On && e.File.Length > 0, _ => e.On }) steps.Add(EffectBook.NameOf(e.Kind));
                 var volume = Loudness();
                 if (volume < 0.99999f) steps.Add(volume <= 0 ? Tr("音量：静音", "Volume: muted") : Tr($"音量 {20 * Math.Log10(volume):0.0} dB", $"Volume {20 * Math.Log10(volume):0.0} dB"));
             }
+            if (_toDsd != null) steps.Add(Tr("PCM 转 DSD64（DoP）", "PCM to DSD64 (DoP)"));
             return new SignalPath(s.Info, o.SampleRate, o.Channels, o.Description, resampled, steps.Count == 0, steps);
         }
     }
@@ -266,7 +272,7 @@ public sealed class PlaybackEngine : IDisposable
             // The rest takes effect while the music goes on.
             static EngineSettings Device(EngineSettings s) => new()
             {
-                Output = s.Output, DeviceId = s.DeviceId, LatencyMs = s.LatencyMs, BitPerfect = s.BitPerfect, Dop = s.Dop, BestResampling = s.BestResampling, Dither = s.Dither,
+                Output = s.Output, DeviceId = s.DeviceId, LatencyMs = s.LatencyMs, BitPerfect = s.BitPerfect, Dop = s.Dop, PcmToDsd = s.PcmToDsd, BestResampling = s.BestResampling, Dither = s.Dither,
             };
             var reopen = Device(old) != Device(settings);
             if (!reopen || _audible is not { } current || State == PlaybackState.Stopped) return;
@@ -421,10 +427,11 @@ public sealed class PlaybackEngine : IDisposable
 
     private void EnsureOutput(FFmpegDecoder decoder)
     {
-        var wanted = new OutputRequest(_settings.Output, _settings.DeviceId, _settings.LatencyMs,
+        var wanted = _settings.MakesDsd ? DsdRequest() : new OutputRequest(_settings.Output, _settings.DeviceId, _settings.LatencyMs,
             decoder.OutputRate, decoder.OutputChannels, decoder.Info.BitDepth, decoder.IsDop, _settings.BitPerfect, _settings.Dither);
         if (_output != null && _output.Satisfies(wanted)) return;
         CloseOutput();
+        _toDsd = _settings.MakesDsd ? new DsdModulator(wanted.Channels) : null;
         _output = _createOutput(wanted, FillDevice);
         _output.Broken += OnOutputBroken;
         OutputDescription = _output.Description;
@@ -636,7 +643,9 @@ public sealed class PlaybackEngine : IDisposable
         return null;
     }
 
-    private bool Compatible(Voice v) => _output!.Satisfies(new OutputRequest(_settings.Output, _settings.DeviceId,
+    private OutputRequest DsdRequest() => new(_settings.Output, _settings.DeviceId, _settings.LatencyMs, DsdModulator.Rate, 2, 24, true);
+
+    private bool Compatible(Voice v) => _output!.Satisfies(_settings.MakesDsd ? DsdRequest() : new OutputRequest(_settings.Output, _settings.DeviceId,
         _settings.LatencyMs, v.Decoder.IsDop || _output.FollowsSource ? NativeRate(v.Decoder) : _output.SampleRate,
         _output.FollowsSource ? v.Decoder.Info.Channels : _output.Channels, v.Decoder.Info.BitDepth, v.Decoder.IsDop, _settings.BitPerfect, _settings.Dither));
 
@@ -742,7 +751,7 @@ public sealed class PlaybackEngine : IDisposable
         if (sing && frames > 0) _sing.Mix(audio, voiceFrom, voiceTo);
         if (!_dspBypass) _chain?.Process(audio);
         // Ahead of the volume, so the visuals look the same however quietly you listen.
-        if (frames > 0 && !(_output?.IsDop ?? false)) Tap.Write(audio);
+        if (frames > 0 && !(_output is { IsDop: true } && _toDsd is null)) Tap.Write(audio);
         if (!_dspBypass && frames > 0)
         {
             // Ramp volume across the block so slider moves do not click.
@@ -757,6 +766,7 @@ public sealed class PlaybackEngine : IDisposable
             _limiter?.Process(audio);
             if (_fadeTarget < 1 || _fade < 1) Fade(audio, frames, channels);
         }
+        _toDsd?.Process(buffer);
         if (_fadeTarget == 0 && (_fade == 0 || frames == 0)) { _fade = 0; _silent.Set(); }
         CheckProgress();
     }

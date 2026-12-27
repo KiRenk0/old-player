@@ -104,7 +104,7 @@ public sealed partial class MainViewModel
     {
         if (Player.Engine.Path is not { } p) return [Tr("现在没有播放", "Nothing is playing")];
         var s = p.Source;
-        var source = string.Join(" · ", new[] { s.Codec, $"{s.SampleRate / 1000.0:0.#} kHz", s.BitDepth > 0 ? $"{s.BitDepth} bit" : "", Tr($"{s.Channels} 声道", s.Channels == 1 ? "1 channel" : $"{s.Channels} channels") }.Where(x => x.Length > 0));
+        var source = string.Join(" · ", new[] { s.Codec.ToUpperInvariant(), $"{s.SampleRate / 1000.0:0.#} kHz", s.BitDepth > 0 ? $"{s.BitDepth} bit" : "", Tr($"{s.Channels} 声道", s.Channels == 1 ? "1 channel" : $"{s.Channels} channels") }.Where(x => x.Length > 0));
         return
         [
             Tr("文件：", "File: ") + source, .. p.Steps,

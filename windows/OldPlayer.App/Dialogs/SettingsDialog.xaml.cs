@@ -76,6 +76,7 @@ public partial class SettingsDialog
         Fill(Device, devices, (engine.Output, engine.DeviceId));
         BitPerfect.IsChecked = engine.BitPerfect;
         Dop.IsChecked = engine.Dop;
+        PcmToDsd.IsChecked = engine.PcmToDsd;
         Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice(Tr($"{v} 毫秒", $"{v} ms"), v)), engine.LatencyMs);
         Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album), new(Tr("自动（连续播放专辑时按专辑）", "Automatic (by album within albums)"), ReplayGainMode.Auto)], engine.ReplayGain);
         Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
@@ -102,6 +103,7 @@ public partial class SettingsDialog
     {
         var exclusive = Picked<(OutputKind Kind, string?)>(Device).Kind != OutputKind.WasapiShared;
         BitPerfect.IsEnabled = Dop.IsEnabled = exclusive;
+        PcmToDsd.IsEnabled = exclusive && BitPerfect.IsChecked != true;
     }
 
     private void OnSound(object sender, RoutedEventArgs e)
@@ -111,7 +113,7 @@ public partial class SettingsDialog
         UpdateSound();
         _model.ApplyEngine(Settings.Engine with
         {
-            Output = kind, DeviceId = id, BitPerfect = BitPerfect.IsChecked == true, Dop = Dop.IsChecked == true, LatencyMs = Picked<int>(Latency),
+            Output = kind, DeviceId = id, BitPerfect = BitPerfect.IsChecked == true, Dop = Dop.IsChecked == true, PcmToDsd = PcmToDsd.IsChecked == true, LatencyMs = Picked<int>(Latency),
             ReplayGain = Picked<ReplayGainMode>(GainMode), ReplayGainPreampDb = Picked<double>(GainPreamp), CrossfadeSeconds = Picked<double>(Crossfade),
             PlaybackSpeed = Picked<double>(SpeedBox), PitchSemitones = Picked<double>(PitchBox), FadeMs = Picked<int>(FadeBox),
             SmartCrossfade = SmartCrossfade.IsChecked == true, SkipSilence = SkipSilence.IsChecked == true, VolumeLimit = Picked<double>(VolumeTop),

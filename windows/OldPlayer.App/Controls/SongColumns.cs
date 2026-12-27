@@ -67,6 +67,7 @@ public static class SongColumns
     public static GridViewColumn CheckColumn()
     {
         var box = new FrameworkElementFactory(typeof(CheckBox));
+        box.SetResourceReference(Control.TemplateProperty, "TickBox");
         box.SetValue(UIElement.FocusableProperty, false);
         box.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         box.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty,

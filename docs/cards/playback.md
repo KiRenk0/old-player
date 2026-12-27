@@ -2,13 +2,22 @@
 id: playback
 title: 播放内核
 when: 改播放、队列、跳转、淡化、输出设备
-files: [windows/OldPlayer.Core/Audio/PlaybackEngine.cs, windows/OldPlayer.Core/Player.cs, windows/OldPlayer.Core/Audio/Outputs.cs, android/core/src/main/java/com/oldplayer/core/audio/PlaybackEngine.kt, android/core/src/main/java/com/oldplayer/core/Player.kt, android/core/src/main/java/com/oldplayer/core/audio/AndroidOutput.kt]
+files: [windows/OldPlayer.Core/Audio/PlaybackEngine.cs, windows/OldPlayer.Core/Audio/Effects.cs, windows/OldPlayer.Core/Audio/Tempo.cs, windows/OldPlayer.Core/Player.cs, windows/OldPlayer.Core/Audio/Outputs.cs, android/core/src/main/java/com/oldplayer/core/audio/PlaybackEngine.kt, android/core/src/main/java/com/oldplayer/core/Player.kt, android/core/src/main/java/com/oldplayer/core/audio/AndroidOutput.kt]
 verified: e85faa1
 ---
 
 ## 事实
 
-- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（减去人声 → 均衡器 → 参数均衡器 → `AudioTap` → 音量 → 限幅）。
+- 数据流：解码线程（解码、重采样、ReplayGain、交叉淡化、跳过静音、变速变调）→ 环形缓冲 → 声卡回调（减去人声 → 音效链 → `AudioTap` → 音量 → 限幅 → 淡入淡出 → 可选的 PCM 转 DSD）。
+- **音效链** `EffectChain`：两个均衡器永远各有一个，默认链就是“均衡器、参数均衡器”，输出与没有链的时候逐样本相同。效果的名称、范围和默认值在 `EffectBook`（Kotlin 是 `EffectKind.values`），三端一致，界面由它生成。留在链里的效果在改顺序时保留自己的状态。标准答案 `shared/testdata/effects.json`。
+- `Set` 可能要读脉冲响应文件，所以走 `Player.SetEffects`（命令队列），不在界面线程和回调里调用引擎的 `SetEffects`。
+- **音效预设** `SoundPreset` = 整条链 + 两个均衡器，三端写成同样的 JSON（`shared/testdata/sound-presets.json`），随备份走。设备对应的预设存在设置里，不进备份。只有**换了设备**才套用，同一设备重新打开不会覆盖手工改动。Windows 由 `DeviceOpened` 通知，Android 用 `AudioDeviceCallback`，iOS 用 `routeChangeNotification`。
+- 脉冲响应：Windows 记完整路径；手机把文件复制进应用自己的文件夹，链里只记文件名。
+- **淡入淡出**：暂停、停止、跳转前 `FadeOutLocked` 等到听不见为止，所以只能在命令线程上调用。比特完美时不做。
+- **片段循环**在解码线程里回到 A 点，记在当前歌曲上，换歌就失效。
+- **续播** `PlaceMemory`：离开歌曲时 `KeepPlace` 写 `resume_ms`，头尾各 10 秒不算，听完清零。`BackupSettings` 里的名字是 `Off / Long / All`。
+- **播放跟随光标**：`SetCursor` 标记的歌在下一次取歌时插到当前歌曲后面，只放一次。取歌会提前好几首，靠 `_cursorAfter`（iOS 是 `PlaybackQueue.mark`）保证不重复。
+- **PCM 转 DSD**（只有 Windows，`DsdModulator`）：独占或 ASIO、没开比特完美时，设备固定以 176.4 kHz 打开，全部处理做完后变成 DSD64，再包成 DoP。静音也要经过它，标记断了解码器就会退回 PCM。
 - **唱歌（实时人声分离）**：`SingStage`（iOS 在 `SongStream` 里）用单独的线程沿环形缓冲往前跑 Spleeter 2-stem 网络（`shared/sing/voice.bin`，int8，19.7 MB，离线），结果写进第二个环，帧号与第一个环相同。回调里输出 `mix − (1 − gain) × voice`，gain = 音量²；100% 时逐位不变。
   - 每次看 64 帧频谱、用中间 32 帧（前 20、后 12），所以解码要多提前：Windows 1 秒、手机 3 秒。缓冲都是 5 秒，因为还要回看。
   - 跳转后重新对准，`epoch` 防止用到旧的结果。跟不上时报 `TooSlow` 并自动关闭；比特完美、多声道和 iOS 受保护的 Apple Music 歌曲不能唱（`CanSing`）。
@@ -17,13 +26,13 @@ verified: e85faa1
 - 每首歌一个 `Segment`。位置、`ItemStarted`、可视化都按“听到的帧”算：`_read - LatencyFrames`。
 - 下一首的设备格式不合适：设 `_reopenWith`，缓冲放完后重开设备。只发生在跟随歌曲采样率的输出上。
 - `Seek` = 用新位置重新 `StartLocked`，会重新打开文件。
-- 比特完美（非共享输出）绕过 DSP，不淡化。DoP 还要求打开比特完美。
+- 比特完美（非共享输出）绕过 DSP，不淡化。DSD 直通（DoP）还要求打开比特完美。
 - `Player` 的慢操作都进命令队列，由一个工作线程执行。`Replace` 取消旧的网络读取，只有最新的一次生效。
 - 听过一次 = 听满一半或 4 分钟。
 - `Restore` 恢复上次队列与播放位置（`Position` 在停止时返回 `_resumeFrom`/`resumeFrom`），开始播放后从该处继续；距结尾不足 1 秒时归零。
 - `ClearQueue` 停止播放、清空队列与当前歌曲，并取消睡眠定时器。
 - 睡眠定时器支持定时暂停和“播完这首再停”（设置后调用 `InvalidateNext()`，让 `NextItem` 返回 `null`，结束时自动清除）。
-- 播放速度（0.5x–2.0x）通过 `TimeStretcher`（WSOLA，Hann 窗叠加）在解码线程写入环形缓冲前处理，音高不变，比特完美/DoP 时自动绕过。`Segment.Speed` 记录各段速率以便准确计算进度。
+- 播放速度（0.5x–2.0x）和音高（±12 半音）通过 `Tempo`（WSOLA 拉伸加变采样；iOS 用系统的 `timePitch`）在解码线程写入环形缓冲前处理，音高不变，比特完美/DoP 时自动绕过。`Segment.Speed` 记录各段速率以便准确计算进度。
 - Android `PlaybackService` 继承 `MediaLibraryService`，声明了 `MediaBrowserService` 与 `MediaButtonReceiver`，并在 `onPlaybackResumption` 中等待 `Music.ensureRestored()` 后返回恢复队列；Android Auto 浏览与搜索树由 `AutoBrowser` 统一提供。
 
 ## 不变式
@@ -39,4 +48,4 @@ verified: e85faa1
 
 ## 检查
 
-`EngineTests.cs`、`EngineTest.kt` 用假声卡逐样本比较。改了衔接或淡化，两边都要加用例。
+`EngineTests.cs`、`EngineTest.kt` 用假声卡逐样本比较。改了衔接或淡化，两边都要加用例。音效看 `EffectTests`，淡入淡出、循环、续播和光标看 `ControlTests`，PCM 转 DSD 看 `DsdTests`（三端同名，DSD 只有 Windows）。

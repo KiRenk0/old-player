@@ -241,7 +241,7 @@ public sealed class ControlTests : IDisposable
     [Fact]
     public void The_marked_song_comes_next()
     {
-        var (db, player, songs) = Player(1, 1, 1, 1); // short enough to be asked for several at a time
+        var (db, player, songs) = Player(4, 1, 1, 1); // time to mark one, and still short enough to be asked for several at a time
         using var _ = db;
         using var __ = player;
         var started = new List<string>();

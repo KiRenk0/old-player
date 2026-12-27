@@ -12,8 +12,14 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，已发布 1.11.0；分支上：1.12 唱歌、1.13 查询和曲库、1.14 音效与播放控制）
+## 当前状态（2026-12-27，已发布 1.11.0；分支 `library-query` 上：1.13 查询和曲库、1.14 音效与播放控制）
 
+- **1.14“音效与播放控制”已写完，同在分支 `library-query`**，这是补齐功能的第二阶段，接在 1.13 后面，已包含 1.12.0：
+  - 内核：可排序的音效链（`Effects`）、音效预设（`SoundPreset`，可指定给输出设备）、音高、跳过静音、淡入淡出、专辑内不淡化、片段循环、续播、播放跟随光标、自动响度平衡、信号路径。Windows 另有 SoX 重采样、抖动和 PCM 转 DSD64。说明见 [playback](docs/cards/playback.md)。
+  - 界面：Windows 设置窗口新增“音效”和“播放”两页，主菜单有音高、片段循环、书签（快捷键 `[`、`]`、`\`、`Ctrl+B`）；Android 是 `SoundPages.kt`，iOS 是 `SoundViews.swift`，入口在设置、歌曲菜单和“更多”里。Windows 对话框的勾选框改用皮肤配色，深色皮肤里原来看不见勾。
+  - 测试：Windows 209/209；Android `:core` 89 项（`SmbTest` 跳过）、`:app` 26 项，全部通过；iOS 在 GitHub Actions 上编译成功，`swift test` 72 项通过、1 项跳过（提交 `e2251b7`）。Windows 真实运行过循环、书签和信号路径。
+  - **没有验证**：iOS 和 Android 的新界面没有在真机上看过；换设备自动换预设只用测试模拟过；DoP、抖动没有接真实解码器；没有听感评价。
+  - `VoiceTests` 是实时分离，机器很忙时会因为跟不上而失败，单独重跑即可。
 - **1.13“查询和曲库”已写完，在分支 `library-query`，还没有合并到 `main`**（工作树 `F:/old-player-library`，基于 `9fa7304`，即 1.11.0）。这是补齐 ECHO、Salt Player、foobar 2000 功能的第一阶段，七个阶段的清单见[路线图](docs/roadmap.md)：
   - 三端内核：`TitleFormat`、`TrackQuery`、`LibraryViews`、`LibraryRules`、`TagSet`，数据库 v4，备份和 WebDAV 同步。标准答案在 `shared/testdata/query.json`、`views.json`。写法说明见 [search.md](docs/search.md)。
   - 三端界面：文件夹等五种新视图、筛选、分组、播放列表文件夹和标签页、多队列、歌曲信息、“曲库显示”规则。Windows 另有自定义列和勾选框，手机上改为“第二行内容”。入口都放在现有菜单里。
@@ -47,8 +53,8 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 第二阶段（1.14：音效链与播放控制）正在 `library-query` 分支上进行，这个分支已经合并了 `sing-separation`。新音效在 `Effects.cs` / `Effects.kt` / `Effects.swift`，还要接进三端的引擎和界面。`bookmarks` 表和 `resume_ms` 列已经建好，还没有界面。
-2. 用户检查 1.13（查询和曲库），并在 iPhone 上看一遍新界面。之后与车载界面的改动一起合并到 `main`。
+1. 用户检查 1.13 和 1.14，并在手机上看一遍新界面。同意后开始第三阶段（1.15 歌词）。
+2. 用户同意后，把 `library-query` 与车载界面的改动一起合并到 `main`。
 3. 发布前改 `VERSION` 和 `ios/project.yml` 的版本号。1.12.0 归唱歌分支。
 1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
 2. 在 Windows / Android / iPhone 真机实测 `v1.12.0` 的歌词、唱歌（速度、听感、耗电）和 Selfie Sing 录制。

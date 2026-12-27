@@ -470,6 +470,23 @@
         <Setter Property="Padding" Value="4,3"/>
     </Style>
 
+    <!-- In the colours of the text fields: the box of Windows has a white tick on white in the dark skins. -->
+    <ControlTemplate x:Key="TickBox" TargetType="CheckBox">
+        <Grid Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Border x:Name="Box" Width="13" Height="13" CornerRadius="1.5" Background="{DynamicResource Field.Back}" BorderBrush="{DynamicResource Field.Edge}" BorderThickness="1" VerticalAlignment="Center">
+                <Path x:Name="Tick" Data="M1.5,5.5 L4.2,8.3 L9.5,2.5" Stroke="{DynamicResource Field.Text}" StrokeThickness="1.8" Visibility="Hidden"/>
+            </Border>
+            <ContentPresenter Grid.Column="1" Margin="5,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <!-- Menus -->
     <Style TargetType="ContextMenu">
         <Setter Property="Foreground" Value="{DynamicResource Pane.Text}"/>

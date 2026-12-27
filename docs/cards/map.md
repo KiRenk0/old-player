@@ -16,7 +16,12 @@ verified: e85faa1
 | 队列、随机、重复、听歌记录 | `WC/Player.cs` | `AC/Player.kt` |
 | 解码 | `WC/Audio/FFmpegDecoder.cs` | `AC/audio/Decoder.kt`、`android/core/src/main/cpp/decoder.cpp` |
 | 声卡输出 | `WC/Audio/Outputs.cs` | `AC/audio/AndroidOutput.kt` |
-| 均衡器、参数均衡器、限幅、ReplayGain、变速不变调 | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 均衡器、参数均衡器、限幅、ReplayGain | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
+| 音效链、音效预设 | `WC/Audio/Effects.cs`、`SoundPreset.cs`、`WA/ViewModels/MainViewModel.Sound.cs`、`WA/Dialogs/SettingsDialog.Effects.cs` | `AC/audio/Effects.kt`、`SoundPreset.kt`、`AC/SoundBook.kt`、`AA/skins/SoundPages.kt`（iOS：`Effects.swift`、`SoundPreset.swift`、`Engine/SoundBook.swift`、`UI/SoundViews.swift`） |
+| 变速、变调、跳过静音、脉冲响应 | `WC/Audio/Tempo.cs` | `AC/audio/Tempo.kt`、`AC/SoundBook.kt`（iOS：`SilenceGate.swift`、`AudioEngineController.swift`） |
+| 片段循环、续播、跟随光标 | `WC/Player.cs`、`WA/ViewModels/MainViewModel.Sound.cs` | `AC/Player.kt`、`AC/SoundBook.kt`（iOS：`SongStream.swift`、`PlaybackQueue.swift`、`Engine/SoundBook.swift`） |
+| 书签 | `WA/Dialogs/BookmarksDialog.cs` | `AA/skins/SoundPages.kt` `BookmarksPage` |
+| PCM 转 DSD | `WC/Audio/DsdModulator.cs` | 无 |
 | 投送（DLNA / Chromecast） | `WC/Cast/`、`WA/Dialogs/CastDialog.*` | `AC/cast/`、`AA/skins/EditPages.kt` |
 | WebDAV 跨设备同步 | `WC/Sources/WebDavSync.cs` | `AC/sources/WebDavSync.kt` |
 | 听歌年报 | `WC/Library/YearReport.cs`、`WA/Services/YearReportRenderer.cs` | `AC/library/YearReport.kt`、`AA/ui/YearReportRenderer.kt` |

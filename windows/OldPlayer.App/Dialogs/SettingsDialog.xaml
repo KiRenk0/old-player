@@ -48,6 +48,8 @@
                     <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '只对独占和 ASIO 输出有效，此时用设备自己的音量调节。ASIO 尚未在真实声卡上验证。', 'Only for exclusive and ASIO output; use the volume control of the device itself. ASIO is not yet verified on a real sound card.'}"/>
                     <CheckBox x:Name="Dop" Content="{c:Tr 'DSD 以 DoP 方式直通', 'Pass DSD through as DoP'}" Checked="OnSound" Unchecked="OnSound"/>
                     <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '解码器必须支持 DoP，否则会听到噪声。关闭时 DSD 会转换成 PCM。尚未在真实设备上验证。', 'The DAC must support DoP, otherwise you hear noise. When off, DSD is converted to PCM. Not yet verified on a real device.'}"/>
+                    <CheckBox x:Name="PcmToDsd" Content="{c:Tr '把所有声音转换成 DSD64 输出 (DoP)', 'Convert everything to DSD64 (DoP)'}" Checked="OnSound" Unchecked="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '用于独占和 ASIO 输出，不能和比特完美同时使用。解码器必须支持 DoP 和 176.4 kHz，否则会听到噪声，请先把音量调低。尚未在真实设备上验证。', 'For exclusive and ASIO output, not together with bit-perfect. The DAC must support DoP and 176.4 kHz, otherwise you hear noise, so turn the volume down first. Not yet verified on a real device.'}"/>
                     <TextBlock Text="{c:Tr '缓冲', 'Buffer'}"/>
                     <ComboBox x:Name="Latency" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <TextBlock Text="{c:Tr '响度平衡 (ReplayGain)', 'Loudness levelling (ReplayGain)'}"/>
