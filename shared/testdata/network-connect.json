@@ -1,0 +1,234 @@
+{
+  "radioPlaylists": {
+    "pls": "[playlist]\nNumberOfEntries=2\nFile1=http://radio.example.com:8000/stream1\nTitle1=Night FM\nLength1=-1\nFile2=https://radio.example.com/jazz.aac\nTitle2=Blue Jazz\n",
+    "m3u": "#EXTM3U\n#EXTINF:-1,Lo-Fi Station\nhttp://stream.example.org/lofi.mp3\nhttps://stream.example.org/ambient.opus\n",
+    "expectedPls": [
+      {
+        "name": "Night FM",
+        "url": "http://radio.example.com:8000/stream1"
+      },
+      {
+        "name": "Blue Jazz",
+        "url": "https://radio.example.com/jazz.aac"
+      }
+    ],
+    "expectedM3u": [
+      {
+        "name": "Lo-Fi Station",
+        "url": "http://stream.example.org/lofi.mp3"
+      },
+      {
+        "name": "ambient.opus",
+        "url": "https://stream.example.org/ambient.opus"
+      }
+    ],
+    "icyMeta": "StreamTitle='Aki Mori - Glass Garden';StreamUrl='';",
+    "expectedIcy": {
+      "artist": "Aki Mori",
+      "title": "Glass Garden"
+    }
+  },
+  "podcastFeeds": {
+    "rss": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">\n  <channel>\n    <title>Old Tape Radio</title>\n    <description>Stories about old players</description>\n    <itunes:image href=\"https://pod.example.com/cover.jpg\"/>\n    <item>\n      <title>Episode 1: Cassettes</title>\n      <enclosure url=\"https://pod.example.com/ep1.mp3\" length=\"123456\" type=\"audio/mpeg\"/>\n      <pubDate>Sun, 27 Dec 2026 08:00:00 GMT</pubDate>\n      <itunes:duration>01:02:03</itunes:duration>\n    </item>\n    <item>\n      <title>Episode 2: MiniDisc</title>\n      <enclosure url=\"https://pod.example.com/ep2.m4a\" length=\"98765\" type=\"audio/mp4\"/>\n      <itunes:duration>12:34</itunes:duration>\n    </item>\n    <item>\n      <title>Episode 3: Short</title>\n      <enclosure url=\"https://pod.example.com/ep3.mp3\" length=\"5555\" type=\"audio/mpeg\"/>\n      <itunes:duration>95</itunes:duration>\n    </item>\n  </channel>\n</rss>",
+    "expectedTitle": "Old Tape Radio",
+    "expectedImage": "https://pod.example.com/cover.jpg",
+    "expectedEpisodes": [
+      {
+        "title": "Episode 1: Cassettes",
+        "url": "https://pod.example.com/ep1.mp3",
+        "durationSec": 3723
+      },
+      {
+        "title": "Episode 2: MiniDisc",
+        "url": "https://pod.example.com/ep2.m4a",
+        "durationSec": 754
+      },
+      {
+        "title": "Episode 3: Short",
+        "url": "https://pod.example.com/ep3.mp3",
+        "durationSec": 95
+      }
+    ]
+  },
+  "jellyfinItems": {
+    "json": {
+      "Items": [
+        {
+          "Id": "item-1",
+          "Name": "Starlight",
+          "Artists": [
+            "Northstar"
+          ],
+          "Album": "Night Ferry",
+          "AlbumArtist": "Northstar",
+          "IndexNumber": 3,
+          "ParentIndexNumber": 1,
+          "ProductionYear": 2024,
+          "RunTimeTicks": 2430000000,
+          "Container": "flac"
+        }
+      ]
+    },
+    "expected": [
+      {
+        "id": "item-1",
+        "title": "Starlight",
+        "artist": "Northstar",
+        "album": "Night Ferry",
+        "trackNo": 3,
+        "discNo": 1,
+        "year": 2024,
+        "durationMs": 243000,
+        "codec": "FLAC"
+      }
+    ]
+  },
+  "ftpList": {
+    "unix": "drwxr-xr-x 2 user group 4096 Dec 27 08:00 Albums\n-rw-r--r-- 1 user group 1048576 Dec 27 08:05 track 01.flac\n",
+    "mlsd": "type=dir;modify=20261227080000; Albums\ntype=file;size=2048;modify=20261227081000; song.mp3\n",
+    "expectedUnix": [
+      {
+        "name": "Albums",
+        "isFolder": true,
+        "size": 0
+      },
+      {
+        "name": "track 01.flac",
+        "isFolder": false,
+        "size": 1048576
+      }
+    ],
+    "expectedMlsd": [
+      {
+        "name": "Albums",
+        "isFolder": true,
+        "size": 0
+      },
+      {
+        "name": "song.mp3",
+        "isFolder": false,
+        "size": 2048
+      }
+    ]
+  },
+  "upnpDidl": {
+    "didl": "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">\n  <container id=\"10\" parentID=\"0\" restricted=\"1\"><dc:title>Albums</dc:title></container>\n  <item id=\"20\" parentID=\"10\" restricted=\"1\">\n    <dc:title>Blue Hour</dc:title>\n    <dc:creator>The Lanterns</dc:creator>\n    <upnp:album>Late Train</upnp:album>\n    <res protocolInfo=\"http-get:*:audio/flac:*\" duration=\"0:04:03\">http://192.168.1.50:8200/20.flac</res>\n  </item>\n</DIDL-Lite>",
+    "expectedContainers": [
+      {
+        "id": "10",
+        "title": "Albums"
+      }
+    ],
+    "expectedItems": [
+      {
+        "id": "20",
+        "title": "Blue Hour",
+        "artist": "The Lanterns",
+        "album": "Late Train",
+        "url": "http://192.168.1.50:8200/20.flac",
+        "durationMs": 243000
+      }
+    ]
+  },
+  "lanPair": {
+    "pairCode": "482910",
+    "wrongCode": "000000",
+    "shareOffForbidden": [
+      "/api/library",
+      "/api/stream/1"
+    ],
+    "controlAllowed": [
+      "/api/status",
+      "/api/control"
+    ]
+  },
+  "listenBrainz": {
+    "title": "Night Ferry",
+    "artist": "Northstar",
+    "album": "Harbour",
+    "durationMs": 185000,
+    "listenedAtSec": 1766822400,
+    "expectedSingle": {
+      "listen_type": "single",
+      "payload": [
+        {
+          "listened_at": 1766822400,
+          "track_metadata": {
+            "artist_name": "Northstar",
+            "track_name": "Night Ferry",
+            "release_name": "Harbour",
+            "additional_info": {
+              "duration_ms": 185000
+            }
+          }
+        }
+      ]
+    },
+    "expectedPlayingNow": {
+      "listen_type": "playing_now",
+      "payload": [
+        {
+          "track_metadata": {
+            "artist_name": "Northstar",
+            "track_name": "Night Ferry",
+            "release_name": "Harbour",
+            "additional_info": {
+              "duration_ms": 185000
+            }
+          }
+        }
+      ]
+    }
+  },
+  "discordIpc": {
+    "opcode": 1,
+    "payload": {
+      "cmd": "SET_ACTIVITY",
+      "nonce": "1"
+    },
+    "expectedFrame": [
+      1,
+      0,
+      0,
+      0,
+      34,
+      0,
+      0,
+      0,
+      123,
+      34,
+      99,
+      109,
+      100,
+      34,
+      58,
+      34,
+      83,
+      69,
+      84,
+      95,
+      65,
+      67,
+      84,
+      73,
+      86,
+      73,
+      84,
+      89,
+      34,
+      44,
+      34,
+      110,
+      111,
+      110,
+      99,
+      101,
+      34,
+      58,
+      34,
+      49,
+      34,
+      125
+    ]
+  }
+}

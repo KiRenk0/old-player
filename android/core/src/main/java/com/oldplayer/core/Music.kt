@@ -210,6 +210,13 @@ class Music private constructor(val context: Context) {
         return com.oldplayer.core.sources.LastFmClient().fetchStats(cfg.apiKey, cfg.username, period, 10)
     }
 
+    fun saveListenBrainzToken(token: String) {
+        settings.listenBrainzToken = if (token.isNotEmpty()) Secrets.hide(token.trim()) else ""
+    }
+
+    fun listenBrainzToken(): String =
+        if (settings.listenBrainzToken.isNotEmpty()) Secrets.show(settings.listenBrainzToken) else ""
+
     fun message(text: String) { _messages.tryEmit(text) }
 
     fun openPage(address: String) {

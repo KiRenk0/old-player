@@ -10,7 +10,7 @@ using OldPlayer.Core.Library;
 
 namespace OldPlayer.Core.Sources;
 
-public enum SourceKind { WebDav, Subsonic, Smb }
+public enum SourceKind { WebDav, Subsonic, Smb, Jellyfin, Emby, Ftp, Sftp }
 
 /// <summary>Saved connection. The password is encrypted for the current Windows user and never stored in clear.</summary>
 public sealed record SourceConfig(string Id, SourceKind Kind, string Name, string Address, string User, string ProtectedPassword)
@@ -65,6 +65,9 @@ public static class SourceFactory
     {
         SourceKind.WebDav => new WebDavSource(config, cacheFolder),
         SourceKind.Subsonic => new SubsonicSource(config, cacheFolder),
+        SourceKind.Jellyfin or SourceKind.Emby => new JellyfinSource(config, cacheFolder),
+        SourceKind.Ftp => new FtpSource(config),
+        SourceKind.Sftp => new SftpSource(config),
         _ => throw new ArgumentException(Tr("SMB 共享在 Windows 上按 \\\\服务器\\共享 作为普通文件夹添加", "On Windows, add SMB shares as normal folders: \\\\server\\share")),
     };
 }

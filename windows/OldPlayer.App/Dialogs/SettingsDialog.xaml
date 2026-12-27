@@ -35,7 +35,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '音效', 'Effects'}"/><ListBoxItem Content="{c:Tr '播放', 'Playback'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/><ListBoxItem Content="Last.fm"/><ListBoxItem Content="{c:Tr '外观与界面', 'Appearance'}"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '音效', 'Effects'}"/><ListBoxItem Content="{c:Tr '播放', 'Playback'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/><ListBoxItem Content="Last.fm"/><ListBoxItem Content="{c:Tr '外观与界面', 'Appearance'}"/><ListBoxItem Content="{c:Tr '互联与服务', 'Connect'}"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
@@ -191,7 +191,7 @@
                 <Grid DockPanel.Dock="Top">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                    <TextBlock Text="{c:Tr '类型', 'Kind'}" VerticalAlignment="Center"/><ComboBox x:Name="SourceKindBox" Grid.Column="1" Margin="0,3" SelectedIndex="0"><ComboBoxItem Content="WebDAV"/><ComboBoxItem Content="Subsonic / Navidrome"/></ComboBox>
+                    <TextBlock Text="{c:Tr '类型', 'Kind'}" VerticalAlignment="Center"/><ComboBox x:Name="SourceKindBox" Grid.Column="1" Margin="0,3" SelectedIndex="0"><ComboBoxItem Content="WebDAV"/><ComboBoxItem Content="Subsonic / Navidrome"/><ComboBoxItem Content="Jellyfin"/><ComboBoxItem Content="Emby"/><ComboBoxItem Content="FTP"/><ComboBoxItem Content="SFTP"/></ComboBox>
                     <TextBlock Grid.Row="1" Text="{c:Tr '名称', 'Name'}" VerticalAlignment="Center"/><TextBox x:Name="SourceName" Grid.Row="1" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
                     <TextBlock Grid.Row="2" Text="{c:Tr '地址', 'Address'}" VerticalAlignment="Center"/><TextBox x:Name="SourceAddress" Grid.Row="2" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
                     <TextBlock Grid.Row="3" Text="{c:Tr '用户名', 'User'}" VerticalAlignment="Center"/><TextBox x:Name="SourceUser" Grid.Row="3" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
@@ -344,6 +344,38 @@
                     </StackPanel>
                     <CheckBox x:Name="TaskbarPlayerCheck" Content="{c:Tr '任务栏播放器（在任务栏显示迷你控制条）', 'Taskbar player (compact controls on taskbar)'}" Margin="0,2,0,4" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged"/>
                     <CheckBox x:Name="TaskbarPlayerRightCheck" Content="{c:Tr '任务栏播放器靠右显示（时钟旁）', 'Place taskbar player on the right (beside clock)'}" Margin="20,0,0,0" Checked="OnAppearanceChanged" Unchecked="OnAppearanceChanged"/>
+                </StackPanel>
+            </ScrollViewer>
+
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{c:Tr '互联与服务', 'Connect'}" Style="{StaticResource Head}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '所有联网与局域网服务均默认关闭。', 'All internet and LAN services are off by default.'}"/>
+                    <WrapPanel Margin="0,0,0,14">
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '网络电台与播客…', 'Radio &amp; Podcasts…'}" Click="OnOpenRadioDialog" Margin="0,0,8,6"/>
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '浏览 UPnP 媒体库…', 'Browse UPnP…'}" Click="OnOpenUpnpDialog" Margin="0,0,8,6"/>
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '局域网遥控与共享…', 'LAN Remote &amp; Share…'}" Click="OnOpenLanDialog" Margin="0,0,0,6"/>
+                    </WrapPanel>
+                    <CheckBox x:Name="UpnpRendererCheck" Content="{c:Tr '将本机作为 UPnP / DLNA 投送接收端', 'Host UPnP / DLNA MediaRenderer on LAN'}" Checked="OnConnectToggle" Unchecked="OnConnectToggle" Margin="0,0,0,4"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '仅在局域网响应 AVTransport 播放控制请求，不连接外网。', 'Answers AVTransport control requests on your local network only.'}"/>
+                    <CheckBox x:Name="DiscordCheck" Content="{c:Tr '启用 Discord 正在播放状态（仅本机 IPC）', 'Enable Discord Rich Presence (local IPC pipe)'}" Checked="OnConnectToggle" Unchecked="OnConnectToggle" Margin="0,4,0,4"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，仅通过本机 named pipe 向运行中的 Discord 客户端发送曲名与艺术家。', 'When enabled, sends song title and artist to a running local Discord client via named pipe.'}"/>
+                    <Border BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,1,0,0" Margin="0,10,0,10"/>
+                    <TextBlock Text="ListenBrainz" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <CheckBox x:Name="LbEnabledCheck" Content="{c:Tr '启用 ListenBrainz 听歌记录（默认关闭）', 'Enable ListenBrainz scrobbling (off by default)'}"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，播放的曲名、艺术家、专辑与时长会发送到 api.listenbrainz.org。User Token 使用 Windows 账户加密保存。', 'When enabled, title, artist, album and duration are sent to api.listenbrainz.org. Your user token is encrypted with your Windows account.'}"/>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Text="{c:Tr '用户名', 'Username'}" VerticalAlignment="Center"/><TextBox x:Name="LbUserBox" Grid.Column="1" Margin="0,3" Style="{StaticResource FieldBox}"/>
+                        <TextBlock Grid.Row="1" Text="User Token" VerticalAlignment="Center"/><PasswordBox x:Name="LbTokenBox" Grid.Row="1" Grid.Column="1" Margin="0,3" Padding="4,3"/>
+                    </Grid>
+                    <WrapPanel Margin="90,0,0,6">
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '保存', 'Save'}" Click="OnSaveListenBrainz" Margin="0,0,6,0"/>
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '补发队列', 'Flush queue'}" Click="OnFlushListenBrainz" Margin="0,0,6,0"/>
+                        <Button Style="{StaticResource GlossButton}" Content="{c:Tr '清除凭据', 'Clear credentials'}" Click="OnClearListenBrainz"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="LbStatusText" Style="{StaticResource Hint}"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

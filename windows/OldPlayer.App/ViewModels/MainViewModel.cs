@@ -100,6 +100,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         (_showReading, _showTranslation, _chineseReading) = (settings.ShowReading, settings.ShowTranslation, settings.ChineseReading ?? Lang.English);
         Player.Engine.SetSing(false, _vocalLevel);
         Player.Engine.SingStateChanged += s => _ui.BeginInvoke(() => OnSingState(s));
+        InitConnect();
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         ReadGrouping();
@@ -1306,6 +1307,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _clock.Stop();
         SaveState();
         Player.Dispose(); // may still report the last song to the plugins
+        DisposeConnect();
         Plugins.Dispose();
         HttpRangeStream.Trim(CacheFolder, Settings.CacheLimitMb << 20);
         Library.Dispose();

@@ -12,9 +12,16 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，分支 `library-query`，已并入 `main` 的 1.13.0）
+## 当前状态（2026-12-27，分支 `library-query`，已发布 `v1.14.0` 含第五阶段，第六阶段未提交）
 
-- **第五阶段（1.17 界面功能）已完成本地实现与验证（分支 `library-query`，未提交）**：
+- **`v1.14.0` 已发布（纯第五阶段 `d59d8e3`，不含 iOS，未并入 `main`）**：https://github.com/KiRenk0/old-player/releases/tag/v1.14.0 。含 `OldPlayer-1.14.0-win-x64.zip`（含全部 5 个 FFmpeg 文件、无 `data/`）、`OldPlayer-1.14.0-win-x64-setup.exe`、`OldPlayer-1.14.0.apk`（三架构原生库齐全）及 3 个示例插件包。
+- **第六阶段（1.18 联网与互联，全部默认关闭）已完成本地实现与验证（分支 `library-query`，未提交）**：
+  - 共用标准答案 `shared/testdata/network-connect.json`（PLS/M3U 电台、ICY `StreamTitle`、RSS/Atom 播客、Jellyfin Items、FTP Unix/MLSD、UPnP DIDL-Lite、LAN 配对/共享权限、ListenBrainz 载荷、Discord IPC 帧）。
+  - **Windows**：新增 `RadioPodcast.cs`、`ExtraSources.cs`（Jellyfin/Emby/FTP 纯 BCL/SFTP SSH-2.0 校验）、`UpnpServer.cs`（`UpnpMediaServerBrowser` + `UpnpRendererHost`）、`LanRemote.cs`（`LanAuth`/`LanRemoteServer`/`LanLinkClient`）、`ListenBrainz.cs`（DPAPI 加密 + 离线队列）、`DiscordPresence.cs`（本机 named pipe IPC）；UI 新增 `MainViewModel.Connect.cs`、`RadioPodcastDialog.cs`、`UpnpBrowseDialog.cs`、`LanRemoteDialog.cs`、`SettingsDialog.Connect.cs`（设置页 index 12“互联与服务”）、菜单与命令面板入口，扩展命令行控制（`--do=`、`--volume=`、`--speed=`、`--url=`、`--status-file=`、`--dialog=radio|upnp|lan|connect`）。构建 **0 警告 0 错误**，单元测试 **283/283 通过**（含 `NetworkConnectTests` 6 项），5 张对话框截图（`dlg-radio-zh.png`、`dlg-upnp-zh.png`、`dlg-lan-zh.png`、`dlg-connect-zh.png`、`dlg-connect-en.png`）目检通过（并补齐电台输入框标签）。
+  - **Android**：新增 `RadioPodcast.kt`、`ExtraSources.kt`（Jellyfin/Emby/SFTP 握手校验/解析器；直连 FTP 提示改用其他源）、`UpnpServer.kt`、`LanRemote.kt`、`ListenBrainz.kt`（含 `flushQueue`），`Music.kt` 接入 `AndroidKeyStore` 加密存储 ListenBrainz Token，`SourceBook.kt` 接入新类型；UI 新增 `UiStage6.kt`、`Stage6Pages.kt`、`Stage6Shots.kt`，接入 `Ui.kt`、`Pages.kt`、`SettingsPages.kt`。`:core` **120 项无失败（1 项 `SmbTest` 跳过，含 `NetworkConnectTest` 4 项）**、`:app` **35 项无失败（含 `Stage6Shots`）**，`:app:assembleDebug` 成功；5 张截图（`radio-zh.png`、`upnp-zh.png`、`lan-zh.png`、`listenbrainz-zh.png`、`listenbrainz-en.png`）目检通过。
+  - **iOS**：新增 `RadioPodcast.swift`、`ExtraSources.swift`、`UpnpServer.swift`、`LanRemote.swift`、`ListenBrainz.swift`、`NetworkConnectTests.swift`、`UiStage6.swift`（ListenBrainz Token 存 `KeychainStore`）、`Stage6Views.swift`，接入 `AppSettings.swift`、`PlayerStore.swift`（含 `playStreamUrl`）、`SettingsSheet.swift`。**未在本地编译**，待 macOS CI 验证。
+  - **待真机/硬件/真实服务验证**：iOS 阶段五与阶段六的 macOS CI 编译与测试；真实 UPnP/DLNA/Chromecast 媒体服务器与接收端、局域网双机遥控/共享、ListenBrainz 真实账号、Discord 客户端 IPC、真实 Jellyfin/Emby/FTP/SFTP 服务器与电台/播客流。
+- **第五阶段（1.17 界面功能）已提交并推送（`d59d8e3`）**：
   - 共用标准答案 `shared/testdata/ui-features.json`（波形峰值、VU/Peak、封面取色、WMP 布局、歌曲菜单、耳机多击/长按、命令搜索），三端内核平行实现（`Meters`、`CoverAccent`、`UiPrefs`）并扩展可选 `BackupSettings` 字段。
   - **Windows**：新增 `MainViewModel.UiFeatures.cs`、`WaveformSeekBar.cs`、`MeterViews.cs`（跟随 `Bar.Back`/`Chrome.Dim`）、`WmpLayoutDialog.cs`、`CommandPaletteDialog.cs`（`Ctrl+Shift+P`）、`TaskbarPlayer.cs`（与任务栏歌词自动错开）、`SettingsDialog.Appearance.cs` 与 `SkinOverlays.cs`（默认全关时不改视觉树）；补全 `ApplyAppearance` 深色模式全部浅色皮肤资源键。`OldPlayer.App` 编译 0 警告 0 错误，全套测试 **277/277 通过**（含 `UiFeaturesTests` 8 项），8 张实拍截图目检通过。
   - **Android**：新增 `UiStage5.kt`（真实 `Decoder` 波形峰值）、`Meters.kt`、`Stage5Pages.kt`（外观/WMP 布局/歌曲菜单管理/耳机按键/沉浸播放）及 `PlaybackService.kt` 耳机多击/长按处理（`AudioManager.adjustStreamVolume`）；`:core` **116 项无失败（1 项 `SmbTest` 跳过，含 `UiFeaturesTest` 8 项）**、`:app` **34 项无失败（含 `Stage5Shots` 2 项）**，重编 `app-debug.apk` 成功；9 张手机/平板中英文截图目检，修正 `WmpLayoutPage` 中“上移/下移”横向溢出并复验。
@@ -82,10 +89,10 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 等用户检查第五阶段（界面功能）后，决定是否提交推送至 `library-query`（并触发 GitHub Actions macOS CI 验证 iOS 第五阶段），同意后开始第六阶段（网络与互联）。
-2. 把 `library-query` 合并到 `main` 和发布都要用户明确指示。发布时版本号用 1.14.0 或更高（`VERSION`，以及 `ios/project.yml` 里主程序和扩展的两处）。
+1. 等用户审阅第六阶段（联网与互联）后，决定是否提交推送至 `origin/library-query`（并触发 GitHub Actions macOS CI 编译验证 iOS 阶段五、阶段六）。
+2. 把 `library-query` 合并到 `main` 和发布下一版本都要用户明确指示（当前已发布 `v1.14.0`）。
 3. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
-4. 在 Windows / Android / iPhone 真机实测 `v1.13.0` 的歌词、读音、智能过渡、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
+4. 在 Windows / Android / iPhone 真机实测 `v1.13.0` 的歌词、读音、智能过渡、唱歌（速度、听感、耗电）、Selfie Sing 录制，以及第六阶段的真实 UPnP/DLNA/LAN/ListenBrainz/Discord/Jellyfin/FTP/SFTP 与电台播客流。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

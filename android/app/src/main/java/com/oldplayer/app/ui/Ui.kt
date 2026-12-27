@@ -111,6 +111,10 @@ sealed interface Window {
     data object WmpLayoutEdit : Window
     data object SongMenuEdit : Window
     data object HeadsetButtons : Window
+    data object RadioPodcast : Window
+    data object UpnpBrowse : Window
+    data object LanRemote : Window
+    data object ListenBrainz : Window
     /** Keeps what was done while the phone is turned or another page lies above. */
     class LyricEdit(val song: Track, start: LyricDocument) : Window {
         val editor = LyricEditor(start)
@@ -173,6 +177,7 @@ class Ui private constructor(val context: Context) {
 
     val shelf = Shelf(this)
     val stage5 = UiStage5(this)
+    val stage6 = UiStage6(this)
 
     var skin by mutableStateOf(Skin.entries.firstOrNull { it.id == settings.skin } ?: Skin.Iphone); private set
     var customTheme by mutableStateOf<com.oldplayer.core.plugins.SkinTheme?>(null); private set

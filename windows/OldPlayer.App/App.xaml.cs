@@ -122,6 +122,14 @@ public partial class App
             case "section" when Enum.TryParse<Section>(parts[1], true, out var section): model.Section = section; break;
             case "seek" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var at): model.Player.Seek(TimeSpan.FromSeconds(at)); break;
             case "play" when long.TryParse(parts[1], out var id): model.PlayTrackById(id); break;
+            case "volume" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var vol): model.Volume = Math.Clamp(vol / 100.0, 0, 1); break;
+            case "speed" when double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var spd): model.SetSpeed(Math.Clamp(spd, 0.5, 2.0)); break;
+            case "url" when parts[1].StartsWith("http://", StringComparison.OrdinalIgnoreCase) || parts[1].StartsWith("https://", StringComparison.OrdinalIgnoreCase):
+                model.PlayStreamUrl(parts[1]); break;
+            case "status-file":
+                try { File.WriteAllText(parts[1], System.Text.Json.JsonSerializer.Serialize(model.BuildStatusSnapshot())); }
+                catch (IOException) { }
+                break;
 #if DEBUG
             case "output": // kind[,part of the device name][,exact]
                 var want = parts[1].Split(',');
@@ -165,6 +173,10 @@ public partial class App
                     "compare" => new Dialogs.CompareDialog(model, songs[0], songs[1]), "lookup" => new Dialogs.LookupDialog(model, songs), "cd" => new Dialogs.CdDialog(model),
                     "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "lyrics" => new Dialogs.LyricEditorDialog(model, model.Current!), "card" => new Dialogs.LyricCardDialog(model, model.Current!), "smart" => new Dialogs.SmartPlaylistDialog(model),
                     "appearance" => new Dialogs.SettingsDialog { StartPage = 11 },
+                    "connect" => new Dialogs.SettingsDialog { StartPage = 12 },
+                    "radio" => new Dialogs.RadioPodcastDialog(model),
+                    "upnp" => new Dialogs.UpnpBrowseDialog(model),
+                    "lan" => new Dialogs.LanRemoteDialog(model),
                     "layout" => new Dialogs.WmpLayoutDialog(model),
                     "palette" => new Dialogs.CommandPaletteDialog(model, Shell),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
@@ -174,11 +186,25 @@ public partial class App
                 break;
 #endif
             case "do":
-                (parts[1] switch
+                switch (parts[1].ToLowerInvariant())
                 {
-                    "play" => model.PlayPauseCommand, "next" => model.NextCommand, "previous" => model.PreviousCommand,
-                    "stop" => model.StopCommand, "back" => model.BackCommand, _ => null,
-                })?.Execute(null);
+                    case "play": if (!model.IsPlaying) model.PlayPauseCommand.Execute(null); break;
+                    case "pause": if (model.IsPlaying) model.PlayPauseCommand.Execute(null); break;
+                    case "resume": if (!model.IsPlaying) model.PlayPauseCommand.Execute(null); break;
+                    case "toggle": model.PlayPauseCommand.Execute(null); break;
+                    case "next": model.NextCommand.Execute(null); break;
+                    case "previous": model.PreviousCommand.Execute(null); break;
+                    case "stop": model.StopCommand.Execute(null); break;
+                    case "back": model.BackCommand.Execute(null); break;
+                    case "vol-up": model.Volume = Math.Min(1, model.Volume + 0.05); break;
+                    case "vol-down": model.Volume = Math.Max(0, model.Volume - 0.05); break;
+                    case "mute": model.ToggleMuteCommand.Execute(null); break;
+                    case "shuffle": model.Shuffle = !model.Shuffle; break;
+                    case "repeat": model.CycleRepeatCommand.Execute(null); break;
+                    case "sing": model.ToggleSingCommand.Execute(null); break;
+                    case "immersive": model.ToggleImmersiveModeCommand.Execute(null); break;
+                    case "quit": Quit(); break;
+                }
                 break;
         }
     }

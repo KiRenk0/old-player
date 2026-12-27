@@ -115,6 +115,10 @@ fun SettingsPage() {
         Block(t("曲库工具与备份", "Library tools & backup"), t("在线封面开启后，专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。", "When online covers are on, album and artist names are sent to musicbrainz.org and coverartarchive.org.")) {
             GoRow(t("听歌年报", "Year in Music")) { ui.windows.add(Window.YearReport) }
             GoRow(t("投送到设备 (DLNA / Chromecast)", "Cast to device (DLNA / Chromecast)")) { ui.windows.add(Window.Cast) }
+            GoRow(t("网络电台与播客…", "Radio & Podcasts…")) { ui.windows.add(Window.RadioPodcast) }
+            GoRow(t("UPnP / DLNA 媒体库与接收端…", "UPnP / DLNA Media & Renderer…")) { ui.windows.add(Window.UpnpBrowse) }
+            GoRow(t("局域网遥控与曲库共享…", "LAN Remote & Library Share…")) { ui.windows.add(Window.LanRemote) }
+            GoRow("ListenBrainz…", if (s.listenBrainzEnabled) t("开", "On") else t("关", "Off")) { ui.windows.add(Window.ListenBrainz) }
             GoRow(t("画中画迷你模式", "Picture-in-picture")) { ui.wish(Wish.EnterPip) }
             GoRow(t("WebDAV 跨设备同步…", "WebDAV sync…")) { ui.windows.add(Window.WebDavSync) }
             GoRow(t("Last.fm 听歌统计与记录…", "Last.fm scrobbling & stats…"), if (s.lastFmEnabled) t("开", "On") else t("关", "Off")) { ui.windows.add(Window.LastFm) }
@@ -248,7 +252,7 @@ fun AddSourcePage() {
             else -> null
         }) {
             PickRow(t("类型", "Kind"), kind, SourceKind.entries.map { it to it.title }) { kind = it; status = "" }
-            FieldRow(t("地址", "Address"), address, when (kind) { SourceKind.WebDav -> "https://server/dav/music"; SourceKind.Subsonic -> "https://server:4533"; SourceKind.Smb -> "smb://server/music" }, keys = KeyboardType.Uri) { address = it }
+            FieldRow(t("地址", "Address"), address, when (kind) { SourceKind.WebDav -> "https://server/dav/music"; SourceKind.Subsonic -> "https://server:4533"; SourceKind.Smb -> "smb://server/music"; SourceKind.Jellyfin, SourceKind.Emby -> "http://server:8096"; SourceKind.Ftp -> "ftp://server/music"; SourceKind.Sftp -> "sftp://server/music" }, keys = KeyboardType.Uri) { address = it }
             FieldRow(t("用户名", "User"), user, t("可以留空", "optional")) { user = it }
             FieldRow(t("密码", "Password"), password, secret = true) { password = it }
             FieldRow(t("名称", "Name"), name, t("可以留空", "optional")) { name = it }

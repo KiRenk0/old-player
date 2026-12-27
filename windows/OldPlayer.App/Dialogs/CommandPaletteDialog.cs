@@ -160,6 +160,10 @@ public sealed class CommandPaletteDialog : DialogWindow
         Add("dup", "查找重复歌曲…", "Find Duplicate Songs…", "工具", "Tools", () => new DuplicatesDialog(_model) { Owner = _owner }.ShowDialog());
         Add("year", "听歌年报…", "Year in Music…", "工具", "Tools", () => new YearReportDialog(_model) { Owner = _owner }.ShowDialog());
         Add("cast", "投送到设备…", "Cast to Device…", "工具", "Tools", () => new CastDialog(_model) { Owner = _owner }.ShowDialog(), "dlna chromecast");
+        Add("radio", "网络电台与播客…", "Radio & Podcasts…", "互联", "Connect", () => new RadioPodcastDialog(_model) { Owner = _owner }.ShowDialog(), "stream rss icy");
+        Add("upnp", "浏览 UPnP 媒体库…", "Browse UPnP Servers…", "互联", "Connect", () => new UpnpBrowseDialog(_model) { Owner = _owner }.ShowDialog(), "dlna nas");
+        Add("lan", "局域网遥控与共享…", "LAN Remote & Share…", "互联", "Connect", () => new LanRemoteDialog(_model) { Owner = _owner }.ShowDialog(), "remote web pair");
+        Add("set-connect", "设置：互联与服务", "Settings: Connect", "设置", "Settings", () => new SettingsDialog { Owner = _owner, StartPage = 12 }.ShowDialog(), "listenbrainz discord upnp");
         Add("check", "检查全部文件…", "Check All Files…", "工具", "Tools", () => new CheckDialog(_model, _model.AllTracks) { Owner = _owner }.ShowDialog());
         Add("rules", "曲库显示规则…", "Library Rules…", "工具", "Tools", () => new LibraryRulesDialog(_model) { Owner = _owner }.ShowDialog());
 

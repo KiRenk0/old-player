@@ -446,6 +446,18 @@ struct SettingsSheet: View {
                     NavigationLink { CastSheetView() } label: {
                         Label(Tr("投送 (AirPlay 2 / DLNA)", "Cast (AirPlay 2 / DLNA)"), systemImage: "airplayaudio")
                     }
+                    NavigationLink { RadioPodcastView() } label: {
+                        Label(Tr("网络电台与播客", "Radio & Podcasts"), systemImage: "dot.radiowaves.left.and.right")
+                    }
+                    NavigationLink { UpnpMediaView() } label: {
+                        Label("UPnP / DLNA", systemImage: "externaldrive.connected.to.line.below")
+                    }
+                    NavigationLink { LanRemoteView() } label: {
+                        Label(Tr("局域网遥控与共享", "LAN Remote & Share"), systemImage: "wifi")
+                    }
+                    NavigationLink { ListenBrainzView() } label: {
+                        Label("ListenBrainz", systemImage: "ear.badge.waveform")
+                    }
                     NavigationLink { BackupAndToolsView() } label: {
                         Label(Tr("备份 / M3U / 查重 / AutoEq / 日志", "Backup / M3U / Duplicates / AutoEq / Logs"), systemImage: "wrench.and.screwdriver")
                     }

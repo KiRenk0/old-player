@@ -251,6 +251,9 @@ public class SkinWindow : Window
         menu.Items.Add(Item(Tr("查找重复歌曲…", "Find duplicate songs…"), () => new DuplicatesDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("听歌年报…", "Year in Music…"), () => new YearReportDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("投送到设备…", "Cast to device…"), () => new CastDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("网络电台与播客…", "Radio & Podcasts…"), () => new RadioPodcastDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("浏览 UPnP 媒体库…", "Browse UPnP servers…"), () => new UpnpBrowseDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("局域网遥控与共享…", "LAN Remote & Share…"), () => new LanRemoteDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Model.SingEnabled ? Tr("关闭唱歌", "Turn Sing off") : Tr("唱歌（调低原唱人声）", "Sing (turn the vocals down)"), () => Model.ToggleSingCommand.Execute(null), keys: "Ctrl+K"));
         menu.Items.Add(Item("Selfie Sing…", () => SelfieSingWindow.Open(Model, this), keys: "Ctrl+Shift+K"));
         menu.Items.Add(Item(Tr("迷你模式", "Mini mode"), App.ToggleMiniMode, keys: "Ctrl+M"));

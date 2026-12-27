@@ -164,6 +164,28 @@ final class AppSettings: ObservableObject {
     @Published var songMenuJson: String {
         didSet { defaults.set(songMenuJson, forKey: "op.songMenuJson") }
     }
+    // Stage 6 Networking & Connect: strictly off by default.
+    @Published var radioStationsJson: String {
+        didSet { defaults.set(radioStationsJson, forKey: "op.radioStationsJson") }
+    }
+    @Published var podcastFeedsJson: String {
+        didSet { defaults.set(podcastFeedsJson, forKey: "op.podcastFeedsJson") }
+    }
+    @Published var upnpRendererEnabled: Bool {
+        didSet { defaults.set(upnpRendererEnabled, forKey: "op.upnpRendererEnabled") }
+    }
+    @Published var lanRemoteEnabled: Bool {
+        didSet { defaults.set(lanRemoteEnabled, forKey: "op.lanRemoteEnabled") }
+    }
+    @Published var lanShareLibrary: Bool {
+        didSet { defaults.set(lanShareLibrary, forKey: "op.lanShareLibrary") }
+    }
+    @Published var listenBrainzEnabled: Bool {
+        didSet { defaults.set(listenBrainzEnabled, forKey: "op.listenBrainzEnabled") }
+    }
+    @Published var listenBrainzUser: String {
+        didSet { defaults.set(listenBrainzUser, forKey: "op.listenBrainzUser") }
+    }
     @Published var showReading: Bool {
         didSet { defaults.set(showReading, forKey: "op.showReading") }
     }
@@ -407,6 +429,13 @@ final class AppSettings: ObservableObject {
         self.wmpLayoutJson = defaults.string(forKey: "op.wmpLayoutJson") ?? ""
         self.lookPrefsJson = defaults.string(forKey: "op.lookPrefsJson") ?? ""
         self.songMenuJson = defaults.string(forKey: "op.songMenuJson") ?? ""
+        self.radioStationsJson = defaults.string(forKey: "op.radioStationsJson") ?? ""
+        self.podcastFeedsJson = defaults.string(forKey: "op.podcastFeedsJson") ?? ""
+        self.upnpRendererEnabled = defaults.bool(forKey: "op.upnpRendererEnabled")
+        self.lanRemoteEnabled = defaults.bool(forKey: "op.lanRemoteEnabled")
+        self.lanShareLibrary = defaults.bool(forKey: "op.lanShareLibrary")
+        self.listenBrainzEnabled = defaults.bool(forKey: "op.listenBrainzEnabled")
+        self.listenBrainzUser = defaults.string(forKey: "op.listenBrainzUser") ?? ""
         self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? (defaults.object(forKey: "op.lyricRoman") as? Bool ?? true)
         self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? (defaults.object(forKey: "op.lyricTranslation") as? Bool ?? true)
         self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english

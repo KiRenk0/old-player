@@ -52,6 +52,12 @@ verified: e85faa1
 | 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |
 | LRCLIB | `WC/Lyrics/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |
 | WebDAV、Subsonic | `WC/Sources/Sources.cs` | `AC/sources/Sources.kt` |
+| Jellyfin、Emby、FTP、SFTP | `WC/Sources/ExtraSources.cs` | `AC/sources/ExtraSources.kt`（Android 暂未启用直连 FTP，SFTP 校验 SSH-2.0 握手；iOS 解析器 `ExtraSources.swift`） |
+| 网络电台与播客（PLS/M3U/ICY/RSS/Atom） | `WC/Sources/RadioPodcast.cs`、`WA/Dialogs/RadioPodcastDialog.cs` | `AC/sources/RadioPodcast.kt`、`AA/ui/UiStage6.kt`、`AA/skins/Stage6Pages.kt`（iOS：`RadioPodcast.swift`、`Engine/UiStage6.swift`、`UI/Stage6Views.swift`） |
+| UPnP MediaServer 浏览 / MediaRenderer 接收端 | `WC/Cast/UpnpServer.cs`、`WA/Dialogs/UpnpBrowseDialog.cs` | `AC/cast/UpnpServer.kt`、`AA/skins/Stage6Pages.kt`（iOS：`UpnpServer.swift`、`UI/Stage6Views.swift`） |
+| 局域网网页遥控与可选曲库共享 | `WC/Sources/LanRemote.cs`、`WA/Dialogs/LanRemoteDialog.cs` | `AC/sources/LanRemote.kt`、`AA/skins/Stage6Pages.kt`（iOS：`LanRemote.swift`、`UI/Stage6Views.swift`） |
+| ListenBrainz 听歌记录 | `WC/Sources/ListenBrainz.cs`、`WA/Dialogs/SettingsDialog.Connect.cs` | `AC/sources/ListenBrainz.kt`、`AC/Music.kt`、`AA/skins/Stage6Pages.kt`（iOS：`ListenBrainz.swift`、`Engine/UiStage6.swift`、`UI/Stage6Views.swift`） |
+| Discord 正在播放状态（本机 IPC） | `WC/Sources/DiscordPresence.cs`、`WA/Dialogs/SettingsDialog.Connect.cs` | 无（仅桌面端） |
 | SMB | 无（UNC 路径当普通文件夹） | `AC/sources/SmbSource.kt` |
 | 连接信息和密码 | `WC/Sources/Sources.cs` `SourceConfig` | `AC/sources/SourceBook.kt` |
 | HTTP 分块和缓存 | `WC/Sources/HttpRangeStream.cs` | `AC/sources/RangeStream.kt` |

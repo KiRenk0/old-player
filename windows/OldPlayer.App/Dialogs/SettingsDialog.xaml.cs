@@ -38,6 +38,7 @@ public partial class SettingsDialog
         LoadEffects();
         LoadRest();
         LoadAppearance();
+        LoadConnect();
         ShowPlugins();
         _loading = false;
         _model.Plugins.Changed += OnPluginsChanged;
@@ -368,8 +369,34 @@ public partial class SettingsDialog
     private async void OnAddSource(object sender, RoutedEventArgs e)
     {
         var address = SourceAddress.Text.Trim();
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) { SourceStatus.Text = Tr("地址要以 http:// 或 https:// 开头", "The address must start with http:// or https://"); return; }
-        var config = new SourceConfig(Guid.NewGuid().ToString("N")[..8], SourceKindBox.SelectedIndex == 0 ? SourceKind.WebDav : SourceKind.Subsonic,
+        _ = Uri.TryCreate(address, UriKind.Absolute, out var uri);
+        var kind = SourceKindBox.SelectedIndex switch
+        {
+            0 => SourceKind.WebDav,
+            1 => SourceKind.Subsonic,
+            2 => SourceKind.Jellyfin,
+            3 => SourceKind.Emby,
+            4 => SourceKind.Ftp,
+            5 => SourceKind.Sftp,
+            _ => SourceKind.WebDav,
+        };
+        var okScheme = kind switch
+        {
+            SourceKind.Ftp => uri?.Scheme == "ftp",
+            SourceKind.Sftp => uri?.Scheme is "sftp" or "ssh",
+            _ => uri?.Scheme is "http" or "https",
+        };
+        if (uri is null || !okScheme)
+        {
+            SourceStatus.Text = kind switch
+            {
+                SourceKind.Ftp => Tr("地址要以 ftp:// 开头", "The address must start with ftp://"),
+                SourceKind.Sftp => Tr("地址要以 sftp:// 开头", "The address must start with sftp://"),
+                _ => Tr("地址要以 http:// 或 https:// 开头", "The address must start with http:// or https://"),
+            };
+            return;
+        }
+        var config = new SourceConfig(Guid.NewGuid().ToString("N")[..8], kind,
             SourceName.Text.Trim() is { Length: > 0 } name ? name : uri.Host, address, SourceUser.Text.Trim(),
             SourcePassword.Password.Length > 0 ? SourceConfig.Protect(SourcePassword.Password) : "");
         AddSource.IsEnabled = false;

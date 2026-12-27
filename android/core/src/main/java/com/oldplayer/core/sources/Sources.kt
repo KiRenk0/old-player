@@ -26,7 +26,7 @@ import java.time.format.DateTimeParseException
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.xml.parsers.DocumentBuilderFactory
 
-enum class SourceKind(val title: String) { WebDav("WebDAV"), Subsonic("Subsonic / Navidrome"), Smb("SMB") }
+enum class SourceKind(val title: String) { WebDav("WebDAV"), Subsonic("Subsonic / Navidrome"), Smb("SMB"), Jellyfin("Jellyfin"), Emby("Emby"), Ftp("FTP"), Sftp("SFTP") }
 
 /** A saved connection. [secret] is the password as encrypted by [Secrets]. */
 data class SourceConfig(val id: String, val kind: SourceKind, val name: String, val address: String, val user: String, val secret: String) {

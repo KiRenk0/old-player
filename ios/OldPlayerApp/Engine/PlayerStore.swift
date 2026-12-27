@@ -90,6 +90,7 @@ final class PlayerStore: ObservableObject {
     private(set) lazy var sound = SoundBook(store: self)
     private(set) lazy var desk = LyricDesk(store: self)
     private(set) lazy var stage5 = UiStage5(settings: settings)
+    private(set) lazy var stage6 = UiStage6(settings: settings)
 
     /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
@@ -222,6 +223,11 @@ final class PlayerStore: ObservableObject {
             }
             .store(in: &cancellables)
         stage5.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
+        stage6.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
                 publisher?.send()
             }
@@ -410,6 +416,19 @@ final class PlayerStore: ObservableObject {
     // MARK: - Playback Controls
 
     /// Begins at `startMs`, or without it where the song was left if it remembers that.
+    func playStreamUrl(_ url: String, title: String = "", artist: String = "", album: String = "") {
+        let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let t = Track(
+            uri: clean,
+            title: title.isEmpty ? clean : title,
+            artist: artist.isEmpty ? Tr("网络流", "Stream") : artist,
+            album: album,
+            codec: "STREAM"
+        )
+        play(tracks: [t], startIndex: 0)
+    }
+
     func play(tracks list: [Track], startIndex: Int = 0, startMs: Int64? = nil) {
         guard !list.isEmpty else { return }
         queue.setQueue(list, startIndex: startIndex)

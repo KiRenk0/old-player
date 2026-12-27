@@ -140,7 +140,7 @@
 
 **以后**
 
-- [ ] 1.18 网络电台、播客、更多网络曲库、UPnP、遥控和共享
+- [x] 1.18 网络电台、播客、更多网络曲库、UPnP、遥控和共享（已完成本地实现，详见文末「阶段六」）
 - [ ] 1.19 VST3（W）、AUv3（i）、自有 USB 驱动（A）、压缩包内播放等
 
 ## 插件接口以后要加的
@@ -184,6 +184,18 @@
 - [ ] 用耳朵评判智能过渡（各种曲风、手机上的耗电），并在真机上核对读音
 - [ ] 在真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书或 Xcode CarPlay 模拟器）与真实百度 CarLife / Android Auto 车机上实测
 - [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、系统媒体库同步播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
+
+## 阶段六（1.18 联网与互联，全部默认关闭）
+
+- [x] W A I 网络电台（PLS/M3U 导入、ICY `StreamTitle` 解析）与播客订阅（RSS 2.0 / Atom），列表本地保存、点击播放后才连接
+- [x] W A I 扩展媒体源：Jellyfin / Emby（`Items` 解析与直连播放，iOS 为解析器）、FTP（Windows 纯 BCL 被动模式；Android/iOS 为解析器）、SFTP（SSH-2.0 握手校验）
+- [x] W A I UPnP / DLNA 媒体服务器（DIDL-Lite 解析；Windows 含 SSDP 发现与浏览对话框）及 MediaRenderer 接收端开关（Windows 含 `UpnpRendererHost`）
+- [x] W A I 局域网网页遥控与可选曲库共享（`LanAuth` 6 位配对码、令牌验证、默认不共享曲库；Windows 含 `LanRemoteServer` 与 `LanLinkClient`）
+- [x] W A I 内置 ListenBrainz 听歌记录（默认关闭，离线队列补发，Token 分别用 DPAPI / AndroidKeyStore / Keychain 加密保存）
+- [x] W Discord 正在播放状态（仅本机 named pipe IPC，默认关闭）
+- [x] W 扩展命令行控制（`--do=`、`--volume=`、`--speed=`、`--url=`、`--status-file=`）
+- [ ] macOS CI 编译与运行 iOS 阶段五 / 阶段六（`UiFeaturesTests`、`NetworkConnectTests` 与 `.ipa` 构建）
+- [ ] 真实设备与真实服务实测：UPnP/DLNA/Chromecast 媒体服务器与接收端、局域网双机遥控/共享、ListenBrainz 真实账号、Discord 客户端 IPC、真实 Jellyfin/Emby/FTP/SFTP 服务器与电台/播客流
 
 ## 不打算做
 

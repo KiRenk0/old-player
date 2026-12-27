@@ -118,6 +118,18 @@ public sealed class Settings
     public bool TaskbarPlayer { get; set; }
     public bool TaskbarPlayerRight { get; set; }
 
+    // Stage 6 Networking & Connect: strictly off by default.
+    public string RadioStationsJson { get; set; } = "";
+    public string PodcastFeedsJson { get; set; } = "";
+    public bool UpnpRendererEnabled { get; set; }
+    public bool LanRemoteEnabled { get; set; }
+    public bool LanShareLibrary { get; set; }
+    public int LanRemotePort { get; set; } = 19840;
+    public bool ListenBrainzEnabled { get; set; }
+    public string ListenBrainzUser { get; set; } = "";
+    public string ListenBrainzProtectedToken { get; set; } = "";
+    public bool DiscordPresenceEnabled { get; set; }
+
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;
     public long QueuePositionMs { get; set; }

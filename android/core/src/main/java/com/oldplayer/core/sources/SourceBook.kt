@@ -68,6 +68,9 @@ class SourceBook(context: Context, private val settings: Settings) {
         SourceKind.WebDav -> WebDavSource(c, password, cache)
         SourceKind.Subsonic -> SubsonicSource(c, password, cache)
         SourceKind.Smb -> SmbSource(c, password)
+        SourceKind.Jellyfin, SourceKind.Emby -> JellyfinSource(c, password, cache)
+        SourceKind.Sftp -> SftpSource(c)
+        SourceKind.Ftp -> throw DecoderException(t("Android 版暂未启用直连 FTP，请使用 WebDAV / Jellyfin / SMB", "Direct FTP is not enabled on Android yet; use WebDAV / Jellyfin / SMB"))
     }
 
     /** Tries the connection and keeps it if it works. Blocks; throws with a readable message. */

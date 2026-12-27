@@ -9,6 +9,10 @@ verified: e85faa1
 ## 事实
 
 - 接口：Windows `IMediaSource`，Android `MediaSource`。Windows 没有 SMB 源。
+- 阶段六扩展源：`Jellyfin` / `Emby`（`Items` 查询 + 原生流）、`FTP`（Windows 纯 BCL 被动模式 LIST/MLSD/RETR；Android 提示改用 WebDAV/Jellyfin/SMB）、`SFTP`（校验 SSH-2.0 握手，不内置原生 SSH 库）。
+- 网络电台与播客：`RadioPlaylistParser`（PLS/M3U + ICY `StreamTitle`）、`PodcastParser`（RSS 2.0 / Atom）。
+- 局域网互联：`UpnpMediaServerBrowser`（DIDL-Lite 目录与时长解析；Windows 含 SSDP/SOAP 与 `UpnpRendererHost`）、`LanAuth` / `LanRemoteServer` / `LanLinkClient`（默认关闭，6 位配对码 + 令牌验证，未开启“共享曲库”时不暴露 `/api/library`、`/api/stream/`、`/api/cover/`）。
+- 外部状态：`ListenBrainzClient`（默认关闭，离线队列补发，Token 分别以 Windows DPAPI / Android AndroidKeyStore / iOS Keychain 加密保存）、Windows `DiscordPresence`（默认关闭，仅本机 named pipe IPC）。
 - `HttpRangeStream` / `RangeStream`：每块 256 KB，尝试 3 次，播放时提前请求 4 块。
 - 磁盘缓存：`<哈希>.dat`（稀疏文件）+ `<哈希>.map`（第一行版本，后面是块号）。版本 = 长度 + ETag 或 Last-Modified。
 - 扫描读标签时只用内存，不写磁盘。Android 的 SMB 也不用磁盘缓存。
@@ -27,4 +31,4 @@ verified: e85faa1
 
 ## 检查
 
-`NetworkTests.cs`（`TestServer.cs` 是内置的假服务器，能模拟断线和不支持 Range）、`SourcesTest.kt`。SMB 需要设置 `OLDPLAYER_SMB`。
+`NetworkTests.cs`（`TestServer.cs` 是内置的假服务器，能模拟断线和不支持 Range）、`SourcesTest.kt`、`NetworkConnectTests.cs` / `NetworkConnectTest.kt` / `NetworkConnectTests.swift`（共用 `shared/testdata/network-connect.json`）。SMB 需要设置 `OLDPLAYER_SMB`。

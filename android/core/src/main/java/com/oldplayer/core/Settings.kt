@@ -203,4 +203,15 @@ class Settings(context: Context) {
             backgroundBlur = v.backgroundBlur.toFloat(); customFont = v.customFont; darkMode = v.darkMode
             immersiveMode = v.immersiveMode; lowSpecMode = v.lowSpecMode
         }
+
+    // Stage 6 networking & connect: all off by default.
+    var radioStationsJson by text("[]")
+    var podcastFeedsJson by text("[]")
+    var upnpRendererEnabled by flag(false)
+    var lanRemoteEnabled by flag(false)
+    var lanShareLibrary by flag(false)
+    var lanRemotePort by number(0)
+    var listenBrainzEnabled by flag(false)
+    var listenBrainzUser by text("")
+    var listenBrainzToken by text("")
 }
