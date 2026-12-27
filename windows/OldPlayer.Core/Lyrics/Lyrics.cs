@@ -12,7 +12,8 @@ public sealed record CountdownState(bool Active, int NextLineIndex, int Remainin
 
 /// <param name="Right">Sung by the second voice of a duet, which stands on the right.</param>
 /// <param name="Background">What the backing singers sing meanwhile.</param>
-public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null)
+/// <param name="Roman">The words in Latin letters, such as pinyin or romaji.</param>
+public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null, string? Roman = null)
 {
     public bool HasWords => Words.Count > 1;
 
@@ -242,6 +243,7 @@ public static partial class LyricParser
     [GeneratedRegex(@"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})")] private static partial Regex SrtTime();
     [GeneratedRegex(@"^\s*v([12]):\s*", RegexOptions.IgnoreCase)] private static partial Regex Singer();
     [GeneratedRegex(@"^\s*\[bg:\s*(.*)\]\s*$", RegexOptions.IgnoreCase)] private static partial Regex Backing();
+    [GeneratedRegex(@"^\s*\[roman:\s*yes\s*\]", RegexOptions.IgnoreCase | RegexOptions.Multiline)] private static partial Regex RomanMark();
     [GeneratedRegex("<[^>]+>")] private static partial Regex Markup();
 
     public static LyricDocument Parse(string text)
@@ -262,7 +264,7 @@ public static partial class LyricParser
         public int? End;
         public string Text = "";
         public List<LyricWord> Words = [];
-        public string? Translation;
+        public string? Translation, Roman;
         public bool Right;
         public Draft? Background;
     }
@@ -335,7 +337,7 @@ public static partial class LyricParser
                 previous.Add(d);
             }
         }
-        return Finish(drafts, -offset);
+        return Finish(drafts, -offset, RomanMark().IsMatch(text));
     }
 
     /// <summary>[bg:&lt;00:12.00&gt;ooh &lt;00:12.50&gt;yeah&lt;00:13.00&gt;]</summary>
@@ -365,7 +367,25 @@ public static partial class LyricParser
         return d.Text.Length > 0;
     }
 
-    private static LyricDocument Finish(List<Draft> drafts, int shift)
+    /// <summary>
+    /// Of several lines under one in another script, the only one in Latin letters is how it is spoken. A single one is taken for a
+    /// translation. In a file marked by <see cref="LyricWriter"/> it is always the last one in Latin letters.
+    /// </summary>
+    private static void FindRoman(Draft d, bool marked)
+    {
+        if (d.Roman != null || d.Translation is null || !Foreign(d.Text)) return;
+        var lines = d.Translation.Split('\n').ToList();
+        var latin = lines.FindLastIndex(l => Latin(l) && !Foreign(l));
+        if (latin < 0 || !marked && (lines.Count == 1 || lines.Where((l, i) => i != latin).Any(l => !Foreign(l)))) return;
+        d.Roman = lines[latin];
+        lines.RemoveAt(latin);
+        d.Translation = lines.Count > 0 ? string.Join('\n', lines) : null;
+    }
+
+    private static bool Latin(string s) => s.Any(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '\u00C0' and <= '\u024F' or >= '\u1E00' and <= '\u1EFF');
+    internal static bool Foreign(string s) => s.Any(c => c is >= '\u0370' and <= '\u1DFF' or >= '\u3005' and <= '\u3007' or >= '\u3040' and <= '\u30FA' or >= '\u30FC' and <= '\uD7FF' or >= '\uF900' and <= '\uFAFF' or >= '\uFF66' and <= '\uFF9D');
+
+    private static LyricDocument Finish(List<Draft> drafts, int shift, bool roman = false)
     {
         // A second line with the same time is a translation of the first.
         var merged = new List<Draft>();
@@ -385,6 +405,7 @@ public static partial class LyricParser
             var d = merged[i];
             var limit = i + 1 < merged.Count ? merged[i + 1].Start : d.Start + LastLineMs;
             var end = d.End ?? limit;
+            FindRoman(d, roman);
             if (d.Text.Length == 0) continue; // blank timed lines only mark where the previous one ends
             lines.Add(Line(d, end, shift));
         }
@@ -397,7 +418,7 @@ public static partial class LyricParser
             ? d.Words.Select(w => new LyricWord(Math.Max(0, w.StartMs + shift), Math.Max(0, (w.EndMs < 0 ? end : w.EndMs) + shift), w.Text)).ToList()
             : [];
         return new LyricLine(Math.Max(0, d.Start + shift), Math.Max(0, end + shift), d.Text, words, d.Translation, d.Right,
-            d.Background is { } b ? Line(b, b.End ?? Math.Max(b.Start, end), shift) : null);
+            d.Background is { } b ? Line(b, b.End ?? Math.Max(b.Start, end), shift) : null, d.Roman);
     }
 
     private static int Time(Match m)
@@ -485,7 +506,8 @@ public static partial class LyricParser
             if (node is not XElement span) continue;
             var role = Attribute(span, "role");
             if (role == "x-translation") { d.Translation = span.Value.Trim(); continue; }
-            if (role is "x-roman" or "x-bg") continue;
+            if (role == "x-roman") { d.Roman = span.Value.Trim() is { Length: > 0 } roman ? roman : null; continue; }
+            if (role == "x-bg") continue;
             if (Clock(Attribute(span, "begin")) is { } b && Clock(Attribute(span, "end")) is { } e)
                 d.Words.Add(new LyricWord(b, e, span.Value));
         }

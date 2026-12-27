@@ -55,10 +55,12 @@ public static class WebDavSync
                 (var a, null) => a,
                 (var a, var b) => Math.Max(a.Value, b.Value),
             };
+            var newer = (r.OwnLyricsAt ?? 0) > (l.OwnLyricsAt ?? 0) ? r : l;
             trackMap[key] = l with { Rating = rating, PlayCount = Math.Max(l.PlayCount, r.PlayCount), LastPlayedAt = last, LyricOffsetMs = offset,
                 FirstPlayedAt = l.FirstPlayedAt is { } a1 && r.FirstPlayedAt is { } b1 ? Math.Min(a1, b1) : l.FirstPlayedAt ?? r.FirstPlayedAt, SkipCount = Math.Max(l.SkipCount, r.SkipCount),
                 ResumeMs = l.ResumeMs > 0 ? l.ResumeMs : r.ResumeMs,
-                Bookmarks = (l.Bookmarks ?? []).Concat(r.Bookmarks ?? []).DistinctBy(b => b.PositionMs).OrderBy(b => b.PositionMs).ToList() is { Count: > 0 } marks ? marks : null };
+                Bookmarks = (l.Bookmarks ?? []).Concat(r.Bookmarks ?? []).DistinctBy(b => b.PositionMs).OrderBy(b => b.PositionMs).ToList() is { Count: > 0 } marks ? marks : null,
+                OwnLyrics = newer.OwnLyrics, OwnLyricsAt = newer.OwnLyricsAt };
         }
 
         var plMap = new Dictionary<string, BackupPlaylist>(StringComparer.OrdinalIgnoreCase);

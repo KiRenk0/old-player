@@ -12,9 +12,12 @@ public readonly record struct LetterPose(double Rise, double Scale, double Glow)
 /// <summary>Lays words out in rows. The views measure and draw them; the rest is the same everywhere.</summary>
 public static class LyricFlow
 {
+    public static PlacedWord[] Place(IReadOnlyList<double> full, IReadOnlyList<double> bare, double width, bool right) => Place(full, bare, width, right ? 1.0 : 0.0);
+
     /// <param name="full">Widths with the spaces after the words.</param>
     /// <param name="bare">Widths without.</param>
-    public static PlacedWord[] Place(IReadOnlyList<double> full, IReadOnlyList<double> bare, double width, bool right)
+    /// <param name="align">Where the rows stand: 0 at the left, 0.5 in the middle, 1 at the right.</param>
+    public static PlacedWord[] Place(IReadOnlyList<double> full, IReadOnlyList<double> bare, double width, double align)
     {
         var placed = new PlacedWord[full.Count];
         double x = 0;
@@ -23,9 +26,9 @@ public static class LyricFlow
         {
             if (i == full.Count || i > begin && x + bare[i] > width)
             {
-                if (right && i > begin)
+                if (align > 0 && i > begin)
                 {
-                    var shift = width - placed[i - 1].X - placed[i - 1].Width;
+                    var shift = (width - placed[i - 1].X - placed[i - 1].Width) * align;
                     for (var k = begin; k < i; k++) placed[k] = placed[k] with { X = placed[k].X + shift };
                 }
                 if (i == full.Count) break;

@@ -58,9 +58,11 @@ object WebDavSync {
             }
             val offset = if (r.lyricOffsetMs != 0 && l.lyricOffsetMs == 0) r.lyricOffsetMs else l.lyricOffsetMs
             val last = listOfNotNull(l.lastPlayedAt, r.lastPlayedAt).maxOrNull()
+            val newer = if ((r.ownLyricsAt ?: 0L) > (l.ownLyricsAt ?: 0L)) r else l
             trackMap[k] = l.copy(rating = rating, playCount = maxOf(l.playCount, r.playCount), lastPlayedAt = last, lyricOffsetMs = offset,
                 firstPlayedAt = listOfNotNull(l.firstPlayedAt, r.firstPlayedAt).minOrNull(), skipCount = maxOf(l.skipCount, r.skipCount), resumeMs = if (l.resumeMs > 0) l.resumeMs else r.resumeMs,
-                bookmarks = (l.bookmarks + r.bookmarks).distinctBy { it.positionMs }.sortedBy { it.positionMs })
+                bookmarks = (l.bookmarks + r.bookmarks).distinctBy { it.positionMs }.sortedBy { it.positionMs },
+                ownLyrics = newer.ownLyrics, ownLyricsAt = newer.ownLyricsAt)
         }
 
         val plMap = LinkedHashMap<String, BackupPlaylist>()

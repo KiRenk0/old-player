@@ -61,7 +61,7 @@ class LibraryDbUpgradeTest {
                 assertEquals(3, after.playCount)
                 assertEquals(5, after.rating)
                 assertEquals(-500, after.lyricOffsetMs)
-                assertEquals(4, db.readableDatabase.version)
+                assertEquals(5, db.readableDatabase.version)
                 assertEquals(400L, after.firstPlayedAt)
                 db.upsert(listOf(after.copy(tags = TagSet.from(listOf("mood" to "calm")), skipCount = 50, resumeMs = 50)))
                 db.allTracks().single().let { assertEquals(listOf("calm", 0, 0L, 3), listOf(it.tags["MOOD"], it.skipCount, it.resumeMs, it.playCount)) }
@@ -84,6 +84,7 @@ class LibraryDbUpgradeTest {
             val id = a.allTracks().first { it.title == "Y" }.id
             a.setResume(id, 5000); a.recordSkip(id)
             a.addBookmark(id, 1000, "solo"); a.addBookmark(id, 1000, "bridge")
+            a.setOwnLyrics(id, "[00:01.00]mine", 200); a.setOwnLyrics(id, "older", 100); a.setOwnLyrics(999, "nobody's")
             val folder = a.createPlaylistFolder("Trips")
             a.movePlaylist(a.createPlaylist("Car"), false, folder)
             a.movePlaylist(a.createSmartPlaylist("Loud", "{}"), true, folder)
@@ -91,6 +92,7 @@ class LibraryDbUpgradeTest {
             Backup.restore(b, Backup.parse(Backup.exportJson(a, BackupSettings())))
             val got = b.allTracks().first { it.title == "Y" }
             assertEquals(listOf(5000L, 1, "bridge"), listOf(got.resumeMs, got.skipCount, b.bookmarks(got.id).single().name))
+            assertEquals(mapOf(got.id to ("[00:01.00]mine" to 200L)), b.allOwnLyrics())
             val there = b.playlistFolders().single()
             assertEquals(listOf("Trips", there.id, there.id), listOf(there.name, b.playlists().single().folderId, b.smartPlaylists().single().folderId))
             b.deletePlaylistFolder(there.id)
@@ -100,7 +102,9 @@ class LibraryDbUpgradeTest {
             a.saveQueue(queue, listOf(2, 1, 2), 2, 777)
             assertEquals(listOf("Later", listOf(2L, 1L, 2L), 2, 777L), a.savedQueues().single().let { listOf(it.name, it.trackIds, it.index, it.positionMs) })
             a.remove(listOf("/m/y.mp3"))
-            assertTrue(a.bookmarks().isEmpty())
+            assertTrue(a.bookmarks().isEmpty() && a.allOwnLyrics().isEmpty())
+            b.deleteOwnLyrics(got.id)
+            assertNull(b.ownLyrics(got.id))
         } }
     }
 }

@@ -103,8 +103,10 @@ public enum WebDavSync {
             let resume: Int64 = (l.resumeMs ?? 0) > 0 ? (l.resumeMs ?? 0) : (r.resumeMs ?? 0)
             var places: Set<Int64> = []
             let marks = ((l.bookmarks ?? []) + (r.bookmarks ?? [])).filter { places.insert($0.positionMs).inserted }.sorted { $0.positionMs < $1.positionMs }
+            let newer = (r.ownLyricsAt ?? 0) > (l.ownLyricsAt ?? 0) ? r : l
             trackMap[k] = BackupTrackMeta(ref: l.ref, rating: rating, playCount: max(l.playCount, r.playCount), lastPlayedAt: last, lyricOffsetMs: offset,
-                                          firstPlayedAt: first, skipCount: max(l.skipCount ?? 0, r.skipCount ?? 0), resumeMs: resume, bookmarks: marks.isEmpty ? nil : marks)
+                                          firstPlayedAt: first, skipCount: max(l.skipCount ?? 0, r.skipCount ?? 0), resumeMs: resume, bookmarks: marks.isEmpty ? nil : marks,
+                                          ownLyrics: newer.ownLyrics, ownLyricsAt: newer.ownLyricsAt)
         }
 
         var plMap: [String: BackupPlaylist] = [:]

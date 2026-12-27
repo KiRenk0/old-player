@@ -149,6 +149,9 @@ final class QueryTests: XCTestCase {
         try a.recordSkip(id: id)
         try a.addBookmark(trackId: id, positionMs: 1000, name: "solo")
         try a.addBookmark(trackId: id, positionMs: 1000, name: "bridge")
+        try a.setOwnLyrics(trackId: id, text: "[00:01.00]mine", savedAt: 200)
+        try a.setOwnLyrics(trackId: id, text: "older", savedAt: 100)
+        try a.setOwnLyrics(trackId: 999, text: "nobody's")
         let folder = try a.createPlaylistFolder(name: "Trips")
         try a.movePlaylist(id: a.createPlaylist(name: "Car"), smart: false, folder: folder)
         try a.movePlaylist(id: a.createSmartPlaylist(name: "Loud", rulesJson: "{}"), smart: true, folder: folder)
@@ -158,6 +161,8 @@ final class QueryTests: XCTestCase {
         XCTAssertEqual(got.resumeMs, 5000)
         XCTAssertEqual(got.skipCount, 1)
         XCTAssertEqual(try b.bookmarks(trackId: got.id).map { $0.name }, ["bridge"])
+        XCTAssertEqual(try b.ownLyrics(trackId: got.id), "[00:01.00]mine")
+        XCTAssertEqual(try b.allOwnLyrics().count, 1)
         let there = try XCTUnwrap(b.playlistFolders().first)
         XCTAssertEqual(there.name, "Trips")
         XCTAssertEqual(try b.allPlaylists().map { $0.folderId }, [there.id])
@@ -172,5 +177,8 @@ final class QueryTests: XCTestCase {
         XCTAssertEqual([saved.index, Int(saved.positionMs)], [2, 777])
         try a.remove(uris: [songs[3].uri])
         XCTAssertTrue(try a.bookmarks().isEmpty)
+        XCTAssertTrue(try a.allOwnLyrics().isEmpty)
+        try b.deleteOwnLyrics(trackId: got.id)
+        XCTAssertNil(try b.ownLyrics(trackId: got.id))
     }
 }

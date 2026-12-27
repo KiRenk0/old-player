@@ -200,6 +200,9 @@ public class QueryTests
         a.RecordSkip(id);
         a.AddBookmark(id, 1000, "solo");
         a.AddBookmark(id, 1000, "bridge");
+        a.SetOwnLyrics(id, "[00:01.00]mine", 200);
+        a.SetOwnLyrics(id, "older", 100);
+        a.SetOwnLyrics(999, "nobody's");
         var folder = a.CreatePlaylistFolder("Trips");
         a.MovePlaylist(a.CreatePlaylist("Car"), false, folder);
         a.MovePlaylist(a.CreateSmartPlaylist("Loud", "{}"), true, folder);
@@ -207,6 +210,8 @@ public class QueryTests
         Backup.Restore(b, Backup.Parse(Backup.ExportJson(a, new BackupSettings())));
         var got = b.AllTracks().First(t => t.Title == "Yesterday");
         Assert.Equal((5000L, 1, "bridge"), (got.ResumeMs, got.SkipCount, Assert.Single(b.Bookmarks(got.Id)).Name));
+        Assert.Equal("[00:01.00]mine", b.OwnLyrics(got.Id));
+        Assert.Single(b.AllOwnLyrics());
         var there = Assert.Single(b.PlaylistFolders());
         Assert.Equal(("Trips", there.Id, there.Id), (there.Name, Assert.Single(b.Playlists()).FolderId!.Value, Assert.Single(b.SmartPlaylists()).FolderId!.Value));
         b.DeletePlaylistFolder(there.Id);
@@ -219,5 +224,25 @@ public class QueryTests
         Assert.Equal([3L, 1L, 3L], saved.TrackIds);
         a.Remove([Songs[3].Uri]);
         Assert.Empty(a.Bookmarks());
+        Assert.Empty(a.AllOwnLyrics());
+        b.DeleteOwnLyrics(got.Id);
+        Assert.Null(b.OwnLyrics(got.Id));
+    }
+
+    /// <summary>Of two edits the later one goes to all devices.</summary>
+    [Fact]
+    public void Edited_lyrics_are_synced()
+    {
+        using var a = new LibraryDb(":memory:");
+        using var b = new LibraryDb(":memory:");
+        foreach (var db in new[] { a, b }) db.Upsert(Songs);
+        var id = a.AllTracks()[0].Id;
+        a.SetOwnLyrics(id, "first", 100);
+        b.SetOwnLyrics(id, "second", 200);
+        foreach (var (x, y) in new[] { (a, b), (b, a) })
+        {
+            var one = Assert.Single(OldPlayer.Core.Sources.WebDavSync.Merge(OldPlayer.Core.Sources.WebDavSync.ExportLocal(x), OldPlayer.Core.Sources.WebDavSync.ExportLocal(y)).Tracks);
+            Assert.Equal(("second", 200L), (one.OwnLyrics, one.OwnLyricsAt));
+        }
     }
 }

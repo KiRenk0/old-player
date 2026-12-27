@@ -97,23 +97,29 @@ public struct BackupTrackMeta: Codable, Equatable, Sendable {
     public var skipCount: Int?
     public var resumeMs: Int64?
     public var bookmarks: [BackupBookmark]?
+    public var ownLyrics: String?
+    public var ownLyricsAt: Int64?
 
     public init(ref: BackupTrackRef, rating: Int, playCount: Int, lastPlayedAt: Int64?, lyricOffsetMs: Int,
-                firstPlayedAt: Int64? = nil, skipCount: Int? = nil, resumeMs: Int64? = nil, bookmarks: [BackupBookmark]? = nil) {
+                firstPlayedAt: Int64? = nil, skipCount: Int? = nil, resumeMs: Int64? = nil, bookmarks: [BackupBookmark]? = nil,
+                ownLyrics: String? = nil, ownLyricsAt: Int64? = nil) {
         self.ref = ref; self.rating = rating; self.playCount = playCount
         self.lastPlayedAt = lastPlayedAt; self.lyricOffsetMs = lyricOffsetMs
         self.firstPlayedAt = firstPlayedAt; self.skipCount = skipCount
         self.resumeMs = resumeMs; self.bookmarks = bookmarks
+        self.ownLyrics = ownLyrics; self.ownLyricsAt = ownLyricsAt
     }
 
     /// Leaves out songs there is nothing to remember about.
     static func allOf(db: LibraryDb, tracks: [Track]) throws -> [BackupTrackMeta] {
         let marks = Dictionary(grouping: try db.bookmarks(), by: { $0.trackId })
+        let lyrics = try db.allOwnLyrics()
         return tracks.compactMap { t -> BackupTrackMeta? in
             let own = (marks[t.id] ?? []).map { BackupBookmark(positionMs: $0.positionMs, name: $0.name, createdAt: $0.createdAt) }
-            if t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == nil && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0 && own.isEmpty { return nil }
+            if t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == nil && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0 && own.isEmpty && lyrics[t.id] == nil { return nil }
             return BackupTrackMeta(ref: .from(t), rating: t.rating, playCount: t.playCount, lastPlayedAt: t.lastPlayedAt, lyricOffsetMs: t.lyricOffsetMs,
-                                   firstPlayedAt: t.firstPlayedAt, skipCount: t.skipCount, resumeMs: t.resumeMs, bookmarks: own.isEmpty ? nil : own)
+                                   firstPlayedAt: t.firstPlayedAt, skipCount: t.skipCount, resumeMs: t.resumeMs, bookmarks: own.isEmpty ? nil : own,
+                                   ownLyrics: lyrics[t.id]?.text, ownLyricsAt: lyrics[t.id]?.savedAt)
         }
     }
 }
@@ -307,6 +313,7 @@ public enum Backup {
             try db.restoreTrackMeta(id: t.id, rating: m.rating, playCount: m.playCount, lastPlayedAt: m.lastPlayedAt, lyricOffsetMs: m.lyricOffsetMs,
                                     firstPlayedAt: m.firstPlayedAt, skipCount: m.skipCount, resumeMs: m.resumeMs)
             for b in m.bookmarks ?? [] { try db.addBookmark(trackId: t.id, positionMs: b.positionMs, name: b.name, createdAt: b.createdAt) }
+            if let text = m.ownLyrics, !text.isEmpty { try db.setOwnLyrics(trackId: t.id, text: text, savedAt: m.ownLyricsAt ?? 0) }
             matched += 1
         }
 

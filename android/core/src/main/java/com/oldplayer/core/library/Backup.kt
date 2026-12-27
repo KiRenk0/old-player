@@ -34,7 +34,8 @@ data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: S
 }
 
 data class BackupTrackMeta(val ref: BackupTrackRef, val rating: Int, val playCount: Int, val lastPlayedAt: Long?, val lyricOffsetMs: Int,
-    val firstPlayedAt: Long? = null, val skipCount: Int = 0, val resumeMs: Long = 0, val bookmarks: List<BackupBookmark> = emptyList()) {
+    val firstPlayedAt: Long? = null, val skipCount: Int = 0, val resumeMs: Long = 0, val bookmarks: List<BackupBookmark> = emptyList(),
+    val ownLyrics: String? = null, val ownLyricsAt: Long? = null) {
     fun toJson() = JSONObject().apply {
         put("ref", ref.toJson()); put("rating", rating); put("playCount", playCount)
         lastPlayedAt?.let { put("lastPlayedAt", it) }
@@ -42,6 +43,7 @@ data class BackupTrackMeta(val ref: BackupTrackRef, val rating: Int, val playCou
         firstPlayedAt?.let { put("firstPlayedAt", it) }
         put("skipCount", skipCount); put("resumeMs", resumeMs)
         if (bookmarks.isNotEmpty()) put("bookmarks", JSONArray().also { a -> for (b in bookmarks) a.put(JSONObject().apply { put("positionMs", b.positionMs); put("name", b.name); put("createdAt", b.createdAt) }) })
+        ownLyrics?.let { put("ownLyrics", it); put("ownLyricsAt", ownLyricsAt ?: 0L) }
     }
 
     companion object {
@@ -49,16 +51,18 @@ data class BackupTrackMeta(val ref: BackupTrackRef, val rating: Int, val playCou
             val marks = o.optJSONArray("bookmarks") ?: JSONArray()
             return BackupTrackMeta(BackupTrackRef.parse(o.getJSONObject("ref")), o.optInt("rating"), o.optInt("playCount"), if (o.isNull("lastPlayedAt")) null else o.optLong("lastPlayedAt"), o.optInt("lyricOffsetMs"),
                 if (o.isNull("firstPlayedAt")) null else o.optLong("firstPlayedAt"), o.optInt("skipCount"), o.optLong("resumeMs"),
-                (0 until marks.length()).map { marks.getJSONObject(it).let { b -> BackupBookmark(b.optLong("positionMs"), b.optString("name"), b.optLong("createdAt")) } })
+                (0 until marks.length()).map { marks.getJSONObject(it).let { b -> BackupBookmark(b.optLong("positionMs"), b.optString("name"), b.optLong("createdAt")) } },
+                if (o.isNull("ownLyrics")) null else o.optString("ownLyrics").ifEmpty { null }, if (o.isNull("ownLyricsAt")) null else o.optLong("ownLyricsAt"))
         }
 
         /** Leaves out songs there is nothing to remember about. */
         fun allOf(db: LibraryDb, tracks: List<Track>): List<BackupTrackMeta> {
             val marks = db.bookmarks().groupBy { it.trackId }
+            val lyrics = db.allOwnLyrics()
             return tracks.mapNotNull { t ->
                 val own = marks[t.id].orEmpty().map { BackupBookmark(it.positionMs, it.name, it.createdAt) }
-                if (t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == null && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0L && own.isEmpty()) null
-                else BackupTrackMeta(BackupTrackRef.from(t), t.rating, t.playCount, t.lastPlayedAt, t.lyricOffsetMs, t.firstPlayedAt, t.skipCount, t.resumeMs, own)
+                if (t.rating == 0 && t.playCount == 0 && t.lastPlayedAt == null && t.lyricOffsetMs == 0 && t.skipCount == 0 && t.resumeMs == 0L && own.isEmpty() && t.id !in lyrics) null
+                else BackupTrackMeta(BackupTrackRef.from(t), t.rating, t.playCount, t.lastPlayedAt, t.lyricOffsetMs, t.firstPlayedAt, t.skipCount, t.resumeMs, own, lyrics[t.id]?.first, lyrics[t.id]?.second)
             }
         }
     }
@@ -242,6 +246,7 @@ object Backup {
             val t = resolve(m.ref) ?: continue
             db.restoreTrackMeta(t.id, m.rating, m.playCount, m.lastPlayedAt, m.lyricOffsetMs, m.firstPlayedAt, m.skipCount, m.resumeMs)
             for (b in m.bookmarks) db.addBookmark(t.id, b.positionMs, b.name, b.createdAt)
+            m.ownLyrics?.let { db.setOwnLyrics(t.id, it, m.ownLyricsAt ?: 0L) }
             matched++
         }
 

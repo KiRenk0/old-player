@@ -14,10 +14,10 @@ data class KaraokeToken(val startMs: Int, val endMs: Int, val text: String, val 
 
 data class CountdownState(val active: Boolean, val nextLineIndex: Int, val remainingMs: Int, val progress: Double)
 
-/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. */
+/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. [roman]: the words in Latin letters, such as pinyin or romaji. */
 data class LyricLine(
     val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?,
-    val right: Boolean = false, val background: LyricLine? = null,
+    val right: Boolean = false, val background: LyricLine? = null, val roman: String? = null,
 ) {
     val hasWords get() = words.size > 1
 
@@ -198,10 +198,11 @@ object LyricParser {
     private val SINGER = Regex("""^\s*v([12]):\s*""", RegexOption.IGNORE_CASE)
     private val BACKING = Regex("""^\s*\[bg:\s*(.*)]\s*$""", RegexOption.IGNORE_CASE)
     private val MARKUP = Regex("<[^>]+>")
+    private val ROMAN = Regex("""^\s*\[roman:\s*yes\s*]""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 
     private class Draft(
         var start: Int, var end: Int? = null, var text: String = "", val words: MutableList<LyricWord> = ArrayList(), var translation: String? = null,
-        var right: Boolean = false, var background: Draft? = null,
+        var right: Boolean = false, var background: Draft? = null, var roman: String? = null,
     )
 
     fun parse(source: String): LyricDocument {
@@ -273,7 +274,7 @@ object LyricParser {
             }
             drafts.addAll(previous)
         }
-        return finish(drafts, -offset)
+        return finish(drafts, -offset, ROMAN.containsMatchIn(text))
     }
 
     /** [bg:<00:12.00>ooh <00:12.50>yeah<00:13.00>] */
@@ -299,7 +300,23 @@ object LyricParser {
         return d.text.isNotEmpty()
     }
 
-    private fun finish(drafts: List<Draft>, shift: Int): LyricDocument {
+    /**
+     * Of several lines under one in another script, the only one in Latin letters is how it is spoken. A single one is taken for a
+     * translation. In a file marked by [LyricWriter] it is always the last one in Latin letters.
+     */
+    private fun findRoman(d: Draft, marked: Boolean) {
+        val lines = d.translation?.split('\n')?.toMutableList() ?: return
+        if (d.roman != null || !foreign(d.text)) return
+        val at = lines.indexOfLast { latin(it) && !foreign(it) }
+        if (at < 0 || !marked && (lines.size == 1 || lines.withIndex().any { it.index != at && !foreign(it.value) })) return
+        d.roman = lines.removeAt(at)
+        d.translation = lines.joinToString("\n").ifEmpty { null }
+    }
+
+    private fun latin(s: String) = s.any { it in 'A'..'Z' || it in 'a'..'z' || it in '\u00C0'..'\u024F' || it in '\u1E00'..'\u1EFF' }
+    internal fun foreign(s: String) = s.any { it in '\u0370'..'\u1DFF' || it in '\u3005'..'\u3007' || it in '\u3040'..'\u30FA' || it in '\u30FC'..'\uD7FF' || it in '\uF900'..'\uFAFF' || it in '\uFF66'..'\uFF9D' }
+
+    private fun finish(drafts: List<Draft>, shift: Int, roman: Boolean = false): LyricDocument {
         // A second line with the same time is a translation of the first. The sort is stable, so file order survives.
         val merged = ArrayList<Draft>()
         for (d in drafts.sortedBy { it.start }) {
@@ -312,6 +329,7 @@ object LyricParser {
         }
         val lines = merged.mapIndexedNotNull { i, d ->
             val end = d.end ?: merged.getOrNull(i + 1)?.start ?: (d.start + LAST_LINE_MS)
+            findRoman(d, roman)
             if (d.text.isEmpty()) return@mapIndexedNotNull null // blank timed lines only mark where the previous one ends
             line(d, end, shift)
         }
@@ -322,7 +340,7 @@ object LyricParser {
         val words = if (d.words.size > 1 || d.end != null)
             d.words.map { LyricWord(max(0, it.startMs + shift), max(0, (if (it.endMs < 0) end else it.endMs) + shift), it.text) } else emptyList()
         return LyricLine(max(0, d.start + shift), max(0, end + shift), d.text, words, d.translation, d.right,
-            d.background?.let { line(it, it.end ?: max(it.start, end), shift) })
+            d.background?.let { line(it, it.end ?: max(it.start, end), shift) }, d.roman)
     }
 
     private fun parseSrt(text: String): LyricDocument {
@@ -390,7 +408,8 @@ object LyricParser {
                 val begin = clock(attribute(node, "begin"))
                 val end = clock(attribute(node, "end"))
                 if (role == "x-translation") d.translation = value.trim()
-                else if (role != "x-roman" && role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
+                else if (role == "x-roman") d.roman = value.trim().ifEmpty { null }
+                else if (role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
             }
             node = node.nextSibling
         }

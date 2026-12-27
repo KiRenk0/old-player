@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** The same tables as windows/OldPlayer.Core/Library/LibraryDb.cs. Call from worker threads. */
-class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 4) {
+class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelper(context, name, null, 5) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
@@ -24,7 +24,10 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             // Files on this device are read once more at the next scan, for the tags that had no place until now.
             db.execSQL("UPDATE tracks SET size=0, modified_at=0 WHERE uri NOT LIKE 'src://%'")
         }
+        if (from < 5) ownLyrics(db)
     }
+
+    private fun ownLyrics(db: SQLiteDatabase) = db.execSQL("CREATE TABLE own_lyrics(track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, text TEXT NOT NULL, saved_at INTEGER NOT NULL)")
 
     private fun version4Tables(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE track_tags(
@@ -51,6 +54,7 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             resume_ms INTEGER NOT NULL DEFAULT 0,
             UNIQUE(uri, cue_start_ms))""")
         version4Tables(db)
+        ownLyrics(db)
         db.execSQL("CREATE TABLE playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL)")
         db.execSQL("""CREATE TABLE smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL,
             folder_id INTEGER REFERENCES playlist_folders(id) ON DELETE SET NULL)""")
@@ -269,6 +273,18 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
         db.execSQL("INSERT INTO bookmarks(track_id,position_ms,name,created_at) SELECT id,?,?,? FROM tracks WHERE id=?", arrayOf<Any>(positionMs, name, createdAt, trackId))
     }
     fun deleteBookmark(id: Long) = writableDatabase.execSQL("DELETE FROM bookmarks WHERE id=?", arrayOf<Any>(id))
+
+    // ---- lyrics the listener edited ------------------------------------------------------------
+
+    fun ownLyrics(trackId: Long): String? = readableDatabase.rawQuery("SELECT text FROM own_lyrics WHERE track_id=?", arrayOf("$trackId")).use { if (it.moveToFirst()) it.getString(0) else null }
+    fun allOwnLyrics(): Map<Long, Pair<String, Long>> = readableDatabase.rawQuery("SELECT track_id, text, saved_at FROM own_lyrics", null).use { c -> c.rows { it.getLong(0) to (it.getString(1) to it.getLong(2)) } }.toMap()
+
+    /** Lyrics that were saved later stay. */
+    fun setOwnLyrics(trackId: Long, text: String, savedAt: Long = now) = transaction { db ->
+        db.execSQL("DELETE FROM own_lyrics WHERE track_id=? AND saved_at<=?", arrayOf<Any>(trackId, savedAt))
+        db.execSQL("INSERT OR IGNORE INTO own_lyrics(track_id,text,saved_at) SELECT id,?,? FROM tracks WHERE id=?", arrayOf<Any>(text, savedAt, trackId))
+    }
+    fun deleteOwnLyrics(trackId: Long) = writableDatabase.execSQL("DELETE FROM own_lyrics WHERE track_id=?", arrayOf<Any>(trackId))
 
     // ---- queues set aside ----------------------------------------------------------------------
 

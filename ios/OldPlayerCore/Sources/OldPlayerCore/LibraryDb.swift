@@ -5,7 +5,7 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 
 /// SQLite v4 library database matching Windows `LibraryDb.cs` and Android `LibraryDb.kt`.
 public final class LibraryDb {
-    public static let schemaVersion: Int32 = 4
+    public static let schemaVersion: Int32 = 5
 
     private var db: OpaquePointer?
     private let lock = NSRecursiveLock()
@@ -127,6 +127,7 @@ public final class LibraryDb {
         CREATE TABLE IF NOT EXISTS bookmarks(
             id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
             position_ms INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS own_lyrics(track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, text TEXT NOT NULL, saved_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS queues(
             id INTEGER PRIMARY KEY, name TEXT NOT NULL, track_ids TEXT NOT NULL, current_index INTEGER NOT NULL,
             position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -184,6 +185,10 @@ public final class LibraryDb {
                 try exec("UPDATE tracks SET size=0, modified_at=0 WHERE uri LIKE 'file://%';")
                 try exec("PRAGMA user_version = 4;")
             }
+        }
+        if current < 5 {
+            try createOtherTables() // the lyrics the listener edited
+            try exec("PRAGMA user_version = 5;")
         }
     }
 
@@ -889,6 +894,37 @@ public final class LibraryDb {
 
     public func deleteBookmark(id: Int64) throws {
         try run("DELETE FROM bookmarks WHERE id=?;") { sqlite3_bind_int64($0, 1, id) }
+    }
+
+    // MARK: - Lyrics the listener edited
+
+    public func ownLyrics(trackId: Int64) throws -> String? {
+        try query("SELECT text FROM own_lyrics WHERE track_id=?;", bind: { sqlite3_bind_int64($0, 1, trackId) }, read: { colText($0, 0) }).first
+    }
+
+    public func allOwnLyrics() throws -> [Int64: (text: String, savedAt: Int64)] {
+        let rows = try query("SELECT track_id, text, saved_at FROM own_lyrics;", bind: { _ in }, read: { (sqlite3_column_int64($0, 0), colText($0, 1), sqlite3_column_int64($0, 2)) })
+        return Dictionary(rows.map { ($0.0, (text: $0.1, savedAt: $0.2)) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Lyrics that were saved later stay.
+    public func setOwnLyrics(trackId: Int64, text: String, savedAt: Int64? = nil) throws {
+        let at = savedAt ?? nowMs()
+        try inTransaction {
+            try run("DELETE FROM own_lyrics WHERE track_id=? AND saved_at<=?;") { stmt in
+                sqlite3_bind_int64(stmt, 1, trackId)
+                sqlite3_bind_int64(stmt, 2, at)
+            }
+            try run("INSERT OR IGNORE INTO own_lyrics(track_id, text, saved_at) SELECT id, ?, ? FROM tracks WHERE id=?;") { stmt in
+                bindText(stmt, 1, text)
+                sqlite3_bind_int64(stmt, 2, at)
+                sqlite3_bind_int64(stmt, 3, trackId)
+            }
+        }
+    }
+
+    public func deleteOwnLyrics(trackId: Int64) throws {
+        try run("DELETE FROM own_lyrics WHERE track_id=?;") { sqlite3_bind_int64($0, 1, trackId) }
     }
 
     // MARK: - Queues set aside

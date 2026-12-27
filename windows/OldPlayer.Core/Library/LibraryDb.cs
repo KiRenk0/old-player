@@ -43,6 +43,7 @@ public sealed class LibraryDb : IDisposable
             CREATE TABLE IF NOT EXISTS bookmarks(
               id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
               position_ms INTEGER NOT NULL, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS own_lyrics(track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE, text TEXT NOT NULL, saved_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS queues(
               id INTEGER PRIMARY KEY, name TEXT NOT NULL, track_ids TEXT NOT NULL, current_index INTEGER NOT NULL,
               position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -87,6 +88,11 @@ public sealed class LibraryDb : IDisposable
                 bump.ExecuteNonQuery();
             }
             if (version < 4) ToVersion4(fresh: version == 0 && !Any("SELECT 1 FROM tracks"));
+            if (version < 5) // the lyrics the listener edited; their table is made above
+            {
+                using var bump = Command("PRAGMA user_version = 5");
+                bump.ExecuteNonQuery();
+            }
         }
     }
 
@@ -561,6 +567,30 @@ public sealed class LibraryDb : IDisposable
     }
 
     public void DeleteBookmark(long id) => Execute("DELETE FROM bookmarks WHERE id=$i", ("$i", id));
+
+    // ---- lyrics the listener edited ------------------------------------------------------------
+
+    public string? OwnLyrics(long trackId) { lock (_lock) { using var c = Command("SELECT text FROM own_lyrics WHERE track_id=$t", ("$t", trackId)); return c.ExecuteScalar() as string; } }
+
+    public Dictionary<long, (string Text, long SavedAt)> AllOwnLyrics()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT track_id, text, saved_at FROM own_lyrics");
+            using var r = c.ExecuteReader();
+            var all = new Dictionary<long, (string, long)>();
+            while (r.Read()) all[r.GetInt64(0)] = (r.GetString(1), r.GetInt64(2));
+            return all;
+        }
+    }
+
+    /// <summary>Lyrics that were saved later stay.</summary>
+    public void SetOwnLyrics(long trackId, string text, long? savedAt = null) => Execute("""
+        INSERT INTO own_lyrics(track_id,text,saved_at) SELECT $t,$x,$a WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)
+        ON CONFLICT(track_id) DO UPDATE SET text=excluded.text, saved_at=excluded.saved_at WHERE excluded.saved_at>=saved_at
+        """, ("$t", trackId), ("$x", text), ("$a", savedAt ?? Now));
+
+    public void DeleteOwnLyrics(long trackId) => Execute("DELETE FROM own_lyrics WHERE track_id=$t", ("$t", trackId));
 
     // ---- queues set aside ----------------------------------------------------------------------
 

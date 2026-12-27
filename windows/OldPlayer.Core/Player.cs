@@ -619,12 +619,13 @@ public sealed class Player : IDisposable
         catch (Exception e) when (e is IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>A lyric file beside the song wins over lyrics inside its tags.</summary>
+    /// <summary>What the listener edited comes first, then a lyric file beside the song, then lyrics inside its tags.</summary>
     public async Task<LyricDocument> LyricsAsync(Track t, CancellationToken cancel = default)
     {
         try
         {
             string? text;
+            if (t.Id > 0 && Library.OwnLyrics(t.Id) is { } own) return LyricParser.Parse(own);
             if (SourceOf(t) is { } s) text = await s.LyricsAsync(SourceUri.Parse(t.Uri).Path, cancel);
             else if (t.IsNetwork) return LyricDocument.Empty;
             else text = await Task.Run(() => LocalLyrics(t), cancel);

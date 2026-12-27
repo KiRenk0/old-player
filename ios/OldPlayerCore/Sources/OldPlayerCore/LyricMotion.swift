@@ -22,14 +22,16 @@ public struct LetterPose: Equatable, Sendable {
 
 /// Lays words out in rows. The views measure and draw them; the rest is the same everywhere.
 public enum LyricFlow {
-    /// `full`: widths with the spaces after the words; `bare`: without.
-    public static func place(full: [Double], bare: [Double], width: Double, right: Bool) -> [PlacedWord] {
+    public static func place(full: [Double], bare: [Double], width: Double, right: Bool) -> [PlacedWord] { place(full: full, bare: bare, width: width, align: right ? 1 : 0) }
+
+    /// `full`: widths with the spaces after the words; `bare`: without. `align`: 0 at the left, 0.5 in the middle, 1 at the right.
+    public static func place(full: [Double], bare: [Double], width: Double, align: Double) -> [PlacedWord] {
         var placed: [PlacedWord] = []
         var x = 0.0, row = 0, begin = 0
         for i in 0...full.count {
             if i == full.count || i > begin && x + bare[i] > width {
-                if right, i > begin {
-                    let shift = width - placed[i - 1].x - placed[i - 1].width
+                if align > 0, i > begin {
+                    let shift = (width - placed[i - 1].x - placed[i - 1].width) * align
                     for k in begin..<i { placed[k].x += shift }
                 }
                 if i == full.count { break }

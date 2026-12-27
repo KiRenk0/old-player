@@ -53,8 +53,11 @@ public struct LyricLine: Equatable, Sendable {
     private let backing: [LyricLine] // none or one; a struct cannot hold itself
     /// What the backing singers sing meanwhile.
     public var background: LyricLine? { backing.first }
+    /// The words in Latin letters, such as pinyin or romaji.
+    public let roman: String?
 
-    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil) {
+    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil, roman: String? = nil) {
+        self.roman = roman
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
@@ -288,6 +291,7 @@ public enum LyricParser {
     private static let srtRegex = try! NSRegularExpression(pattern: #"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})"#)
     private static let singerRegex = try! NSRegularExpression(pattern: #"^\s*v([12]):\s*"#, options: [.caseInsensitive])
     private static let backingRegex = try! NSRegularExpression(pattern: #"^\s*\[bg:\s*(.*)\]\s*$"#, options: [.caseInsensitive])
+    private static let romanRegex = try! NSRegularExpression(pattern: #"^\s*\[roman:\s*yes\s*\]"#, options: [.caseInsensitive, .anchorsMatchLines])
     private static let markupRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
 
     private final class Draft {
@@ -298,6 +302,7 @@ public enum LyricParser {
         var translation: String?
         var right = false
         var background: Draft?
+        var roman: String?
 
         init(start: Int, end: Int? = nil, text: String = "", words: [LyricWord] = [], translation: String? = nil) {
             self.start = start
@@ -424,7 +429,7 @@ public enum LyricParser {
             drafts.append(contentsOf: newPrev)
         }
 
-        return finish(drafts, shift: -offset)
+        return finish(drafts, shift: -offset, roman: romanRegex.firstMatch(in: text, range: fullRange(text)) != nil)
     }
 
     /// [bg:<00:12.00>ooh <00:12.50>yeah<00:13.00>]
@@ -459,7 +464,31 @@ public enum LyricParser {
         return !d.text.isEmpty
     }
 
-    private static func finish(_ drafts: [Draft], shift: Int) -> LyricDocument {
+    /// Of several lines under one in another script, the only one in Latin letters is how it is spoken. A single one is taken for a
+    /// translation. In a file marked by `LyricWriter` it is always the last one in Latin letters.
+    private static func findRoman(_ d: Draft, marked: Bool) {
+        guard d.roman == nil, let translation = d.translation, foreign(d.text) else { return }
+        var lines = translation.components(separatedBy: "\n")
+        guard let at = lines.lastIndex(where: { latin($0) && !foreign($0) }) else { return }
+        if !marked, lines.count == 1 || lines.enumerated().contains(where: { $0.offset != at && !foreign($0.element) }) { return }
+        d.roman = lines.remove(at: at)
+        d.translation = lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    private static func latin(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x41...0x5A).contains($0.value) || (0x61...0x7A).contains($0.value) || (0xC0...0x24F).contains($0.value) || (0x1E00...0x1EFF).contains($0.value) }
+    }
+
+    static func foreign(_ s: String) -> Bool {
+        s.unicodeScalars.contains { c in
+            switch c.value {
+            case 0x370...0x1DFF, 0x3005...0x3007, 0x3040...0x30FA, 0x30FC...0xD7FF, 0xF900...0xFAFF, 0xFF66...0xFF9D: return true
+            default: return false
+            }
+        }
+    }
+
+    private static func finish(_ drafts: [Draft], shift: Int, roman: Bool = false) -> LyricDocument {
         // Stable sort so file order survives for identical timestamps (second line becomes translation).
         let indexed = drafts.enumerated().sorted { a, b in
             if a.element.start != b.element.start {
@@ -482,6 +511,7 @@ public enum LyricParser {
         var lines: [LyricLine] = []
         for (i, d) in merged.enumerated() {
             let end = d.end ?? (i + 1 < merged.count ? merged[i + 1].start : d.start + lastLineMs)
+            findRoman(d, marked: roman)
             if d.text.isEmpty { continue }
             lines.append(line(d, end: end, shift: shift))
         }
@@ -499,7 +529,8 @@ public enum LyricParser {
             words: words,
             translation: d.translation,
             right: d.right,
-            background: d.background.map { line($0, end: $0.end ?? max($0.start, end), shift: shift) }
+            background: d.background.map { line($0, end: $0.end ?? max($0.start, end), shift: shift) },
+            roman: d.roman
         )
     }
 
@@ -629,7 +660,10 @@ public enum LyricParser {
                 let role = span.attributes["role"]
                 if role == "x-translation" {
                     d.translation = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                } else if role != "x-roman", role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {
+                } else if role == "x-roman" {
+                    let roman = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    d.roman = roman.isEmpty ? nil : roman
+                } else if role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {
                     d.words.append(LyricWord(startMs: b, endMs: e, text: span.text))
                 }
             }

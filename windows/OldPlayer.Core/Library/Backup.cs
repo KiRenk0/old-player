@@ -23,20 +23,22 @@ public sealed record BackupTrackRef(string Uri, long CueStartMs, string FileName
 }
 
 public sealed record BackupTrackMeta(BackupTrackRef Ref, int Rating, int PlayCount, long? LastPlayedAt, int LyricOffsetMs,
-    long? FirstPlayedAt = null, int SkipCount = 0, long ResumeMs = 0, List<BackupBookmark>? Bookmarks = null)
+    long? FirstPlayedAt = null, int SkipCount = 0, long ResumeMs = 0, List<BackupBookmark>? Bookmarks = null,
+    string? OwnLyrics = null, long? OwnLyricsAt = null)
 {
     /// <summary>Null for a song there is nothing to remember about.</summary>
-    public static BackupTrackMeta? From(Track t, IEnumerable<Bookmark> marks)
+    public static BackupTrackMeta? From(Track t, IEnumerable<Bookmark> marks, (string Text, long SavedAt)? lyrics)
     {
         var kept = marks.Select(b => new BackupBookmark(b.PositionMs, b.Name, b.CreatedAt)).ToList();
-        if (t.Rating == 0 && t.PlayCount == 0 && t.LastPlayedAt is null && t.LyricOffsetMs == 0 && t.SkipCount == 0 && t.ResumeMs == 0 && kept.Count == 0) return null;
-        return new BackupTrackMeta(BackupTrackRef.From(t), t.Rating, t.PlayCount, t.LastPlayedAt, t.LyricOffsetMs, t.FirstPlayedAt, t.SkipCount, t.ResumeMs, kept.Count > 0 ? kept : null);
+        if (t.Rating == 0 && t.PlayCount == 0 && t.LastPlayedAt is null && t.LyricOffsetMs == 0 && t.SkipCount == 0 && t.ResumeMs == 0 && kept.Count == 0 && lyrics is null) return null;
+        return new BackupTrackMeta(BackupTrackRef.From(t), t.Rating, t.PlayCount, t.LastPlayedAt, t.LyricOffsetMs, t.FirstPlayedAt, t.SkipCount, t.ResumeMs, kept.Count > 0 ? kept : null, lyrics?.Text, lyrics?.SavedAt);
     }
 
     public static List<BackupTrackMeta> AllOf(LibraryDb db, IEnumerable<Track> tracks)
     {
         var marks = db.Bookmarks().ToLookup(b => b.TrackId);
-        return [.. tracks.Select(t => From(t, marks[t.Id])).OfType<BackupTrackMeta>()];
+        var lyrics = db.AllOwnLyrics();
+        return [.. tracks.Select(t => From(t, marks[t.Id], lyrics.TryGetValue(t.Id, out var own) ? own : null)).OfType<BackupTrackMeta>()];
     }
 }
 public sealed record BackupBookmark(long PositionMs, string Name, long CreatedAt);
@@ -130,6 +132,7 @@ public static class Backup
             if (Resolve(m.Ref) is not { } t) continue;
             db.RestoreTrackMeta(t.Id, m.Rating, m.PlayCount, m.LastPlayedAt, m.LyricOffsetMs, m.FirstPlayedAt, m.SkipCount, m.ResumeMs);
             foreach (var b in m.Bookmarks ?? []) db.AddBookmark(t.Id, b.PositionMs, b.Name, b.CreatedAt);
+            if (m.OwnLyrics is { Length: > 0 } lyrics) db.SetOwnLyrics(t.Id, lyrics, m.OwnLyricsAt ?? 0);
             tracksMatched++;
         }
 

@@ -13,16 +13,18 @@ data class LetterPose(val rise: Double, val scale: Double, val glow: Double)
 
 /** Lays words out in rows. The views measure and draw them; the rest is the same everywhere. */
 object LyricFlow {
-    /** [full]: widths with the spaces after the words; [bare]: without. */
-    fun place(full: DoubleArray, bare: DoubleArray, width: Double, right: Boolean): List<PlacedWord> {
+    fun place(full: DoubleArray, bare: DoubleArray, width: Double, right: Boolean) = place(full, bare, width, if (right) 1.0 else 0.0)
+
+    /** [full]: widths with the spaces after the words; [bare]: without. [align]: 0 at the left, 0.5 in the middle, 1 at the right. */
+    fun place(full: DoubleArray, bare: DoubleArray, width: Double, align: Double): List<PlacedWord> {
         val placed = ArrayList<PlacedWord>(full.size)
         var x = 0.0
         var row = 0
         var begin = 0
         for (i in 0..full.size) {
             if (i == full.size || i > begin && x + bare[i] > width) {
-                if (right && i > begin) {
-                    val shift = width - placed[i - 1].x - placed[i - 1].width
+                if (align > 0 && i > begin) {
+                    val shift = (width - placed[i - 1].x - placed[i - 1].width) * align
                     for (k in begin until i) placed[k] = placed[k].copy(x = placed[k].x + shift)
                 }
                 if (i == full.size) break
