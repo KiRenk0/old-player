@@ -49,6 +49,17 @@ public class SingAndKaraokeTests
     }
 
     [Fact]
+    public void Lyric_switches_accept_old_names_but_prefer_current_values()
+    {
+        var old = Backup.Parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"lyricTranslation":false},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""").Settings;
+        Assert.False(old.ShowReading);
+        Assert.False(old.ShowTranslation);
+        var both = Backup.Parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"showReading":true,"showTranslation":false,"lyricTranslation":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""").Settings;
+        Assert.True(both.ShowReading);
+        Assert.False(both.ShowTranslation);
+    }
+
+    [Fact]
     public void A_backup_that_still_names_a_lyric_style_can_be_read()
     {
         var parsed = Backup.Parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricStyle":"retro","shuffle":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""");

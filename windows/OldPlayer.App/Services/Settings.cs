@@ -87,13 +87,14 @@ public sealed class Settings
     public string LastFmProtectedSessionKey { get; set; } = "";
     public int LyricOffsetMs { get; set; }
     public float SingVocalLevel { get; set; } = 0.15f;
-    /// <summary>Its Translation and Roman are not kept here but in the two switches below.</summary>
+    // Earlier builds stored both switches inside LyricLook.
     public LyricLook LyricLook { get; set; } = new();
     public bool TaskbarLyrics { get; set; }
     /// <summary>Beside the clock rather than at the left end.</summary>
     public bool TaskbarLyricsRight { get; set; }
-    public bool ShowReading { get; set; } = true;
-    public bool ShowTranslation { get; set; } = true;
+    private bool? _showReading, _showTranslation;
+    public bool ShowReading { get => _showReading ?? LyricLook.Roman; set => _showReading = value; }
+    public bool ShowTranslation { get => _showTranslation ?? LyricLook.Translation; set => _showTranslation = value; }
     /// <summary>Pinyin under Chinese lyrics. Unless chosen, only for people who use the player in English.</summary>
     public bool? ChineseReading { get; set; }
     public bool DesktopLyrics { get; set; }

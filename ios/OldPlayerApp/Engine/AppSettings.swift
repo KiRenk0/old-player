@@ -386,8 +386,8 @@ final class AppSettings: ObservableObject {
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
-        self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? true
-        self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? true
+        self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? (defaults.object(forKey: "op.lyricRoman") as? Bool ?? true)
+        self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? (defaults.object(forKey: "op.lyricTranslation") as? Bool ?? true)
         self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english
         self.autoCarMode = defaults.object(forKey: Keys.autoCarMode) as? Bool ?? true
         let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15

@@ -176,6 +176,11 @@ object Backup {
         if (version > CURRENT_VERSION) throw IOException(t("备份文件版本过新，请先更新 Old Player", "This backup file is from a newer version of Old Player"))
 
         val s = o.optJSONObject("settings") ?: JSONObject()
+        fun switch(name: String, old: String): Boolean? = when {
+            !s.isNull(name) -> s.getBoolean(name)
+            !s.isNull(old) -> s.getBoolean(old)
+            else -> null
+        }
         val settings = BackupSettings(
             skin = if (s.has("skin") && !s.isNull("skin")) s.getString("skin") else null,
             viz = if (s.has("viz") && !s.isNull("viz")) s.getString("viz") else null,
@@ -192,8 +197,8 @@ object Backup {
             lyricOffsetMs = if (s.has("lyricOffsetMs") && !s.isNull("lyricOffsetMs")) s.getInt("lyricOffsetMs") else null,
             shuffle = if (s.has("shuffle") && !s.isNull("shuffle")) s.getBoolean("shuffle") else null,
             repeat = if (s.has("repeat") && !s.isNull("repeat")) s.getString("repeat") else null,
-            showReading = if (s.isNull("showReading")) null else s.getBoolean("showReading"),
-            showTranslation = if (s.isNull("showTranslation")) null else s.getBoolean("showTranslation"),
+            showReading = switch("showReading", "lyricRoman"),
+            showTranslation = switch("showTranslation", "lyricTranslation"),
             smartMix = if (s.isNull("smartMix")) null else s.getBoolean("smartMix"),
             wheelClicks = if (s.has("wheelClicks") && !s.isNull("wheelClicks")) s.getBoolean("wheelClicks") else null,
             vizLowRes = if (s.has("vizLowRes") && !s.isNull("vizLowRes")) s.getBoolean("vizLowRes") else null,

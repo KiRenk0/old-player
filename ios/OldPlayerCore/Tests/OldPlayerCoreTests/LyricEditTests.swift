@@ -10,6 +10,15 @@ final class LyricEditTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
     }
 
+    func testLyricSwitchesAcceptOldNamesButPreferCurrentValues() throws {
+        let old = try Backup.parse(#"{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"lyricTranslation":false},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}"#).settings
+        XCTAssertEqual(old.showReading, false)
+        XCTAssertEqual(old.showTranslation, false)
+        let both = try Backup.parse(#"{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"showReading":true,"showTranslation":false,"lyricTranslation":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}"#).settings
+        XCTAssertEqual(both.showReading, true)
+        XCTAssertEqual(both.showTranslation, false)
+    }
+
     func testTextsAreReadAndWrittenAsOnWindows() throws {
         for c in try XCTUnwrap(data()["texts"] as? [[String: Any]]) {
             let d = LyricParser.parse(try XCTUnwrap(c["text"] as? String))

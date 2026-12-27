@@ -36,6 +36,15 @@ class SingAndKaraokeTest {
         assertEquals(2500, cdGap.remainingMs)
     }
 
+    @Test fun lyricSwitchesAcceptOldNamesButPreferCurrentValues() {
+        val old = Backup.parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"lyricTranslation":false},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""").settings
+        assertEquals(false, old.showReading)
+        assertEquals(false, old.showTranslation)
+        val both = Backup.parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricRoman":false,"showReading":true,"showTranslation":false,"lyricTranslation":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""").settings
+        assertEquals(true, both.showReading)
+        assertEquals(false, both.showTranslation)
+    }
+
     @Test
     fun aBackupThatStillNamesALyricStyleCanBeRead() {
         val parsed = Backup.parse("""{"format":"oldplayer-backup","version":1,"exportedAt":1,"settings":{"lyricStyle":"retro","shuffle":true},"tracks":[],"playlists":[],"smartPlaylists":[],"history":[]}""")

@@ -36,6 +36,9 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var lyricSpacing: Double?
     public var lyricBlur: Bool?
     public var lyricGlow: Bool?
+    // Import only. Clear these after decoding so a new backup uses just the current keys.
+    fileprivate var lyricRoman: Bool?
+    fileprivate var lyricTranslation: Bool?
 
     enum CodingKeys: String, CodingKey {
         case skin, viz, language, eqEnabled, eqPreamp, eqGains, replayGain, replayGainPreampDb
@@ -43,7 +46,7 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         case repeatMode = "repeat"
         case wheelClicks, vizLowRes, wheelHapticIntensity, showReading, showTranslation, smartMix
         case pitchSemitones, fadeMs, smartCrossfade, skipSilence, volumeLimit, rememberPlaces, followCursor, effects, soundPresets
-        case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow
+        case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow, lyricRoman, lyricTranslation
     }
 
     public init(
@@ -280,7 +283,7 @@ public enum Backup {
 
     public static func parse(_ json: String) throws -> BackupData {
         guard let data = json.data(using: .utf8) else { throw BackupError.invalidFormat }
-        let decoded: BackupData
+        var decoded: BackupData
         do {
             decoded = try JSONDecoder().decode(BackupData.self, from: data)
         } catch {
@@ -288,6 +291,10 @@ public enum Backup {
         }
         guard decoded.format == formatName else { throw BackupError.wrongApp }
         guard decoded.version <= currentVersion else { throw BackupError.versionTooNew }
+        decoded.settings.showReading = decoded.settings.showReading ?? decoded.settings.lyricRoman
+        decoded.settings.showTranslation = decoded.settings.showTranslation ?? decoded.settings.lyricTranslation
+        decoded.settings.lyricRoman = nil
+        decoded.settings.lyricTranslation = nil
         return decoded
     }
 

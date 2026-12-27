@@ -147,8 +147,8 @@ class Settings(context: Context) {
     private var lyricBlur by flag(true)
     private var lyricGlow by flag(true)
     /** The lines under each line: how it is spoken, and what it means. */
-    var showReading by flag(true)
-    var showTranslation by flag(true)
+    var showReading by flag(store.getBoolean("lyricRoman", true))
+    var showTranslation by flag(store.getBoolean("lyricTranslation", true))
     /** Pinyin under Chinese lyrics: "on", "off", or empty for only when the player speaks English. */
     var chineseReading by text("")
     var lyricLook: LyricLook

@@ -183,4 +183,3 @@ private fun Clock(take: TakeRecorder) {
 private fun Pill(text: String, onClick: () -> Unit) = Press(null, onClick, Modifier.height(44.dp).clip(RoundedCornerShape(22.dp))) { down ->
     Box(Modifier.fillMaxHeight().background((if (down) 36 else 22).light).padding(horizontal = 15.dp), Alignment.Center) { Words(text, Color.White, 13.sp) }
 }
-
