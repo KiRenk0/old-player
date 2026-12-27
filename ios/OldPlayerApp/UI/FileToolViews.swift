@@ -190,6 +190,12 @@ struct TagStepsView: View {
     @State private var error = ""
     @State private var changes = [TagChange]()
     @State private var scripts = UserDefaults.standard.dictionary(forKey: "tagScripts") as? [String: String] ?? [:]
+
+    /// A text field may still ask for its step for a moment after that step was removed.
+    private func step(_ i: Int) -> Binding<TagStep> {
+        Binding(get: { steps.indices.contains(i) ? steps[i] : TagStep(.trim, field: "*") }, set: { if steps.indices.contains(i) { steps[i] = $0 } })
+    }
+
     var body: some View {
         Form {
             ToolStatus(desk: desk)
@@ -204,7 +210,7 @@ struct TagStepsView: View {
                 if scripts[name] != nil { Button(Tr("删除脚本", "Delete Script"), role: .destructive) { scripts[name] = nil } }
             }
             ForEach(steps.indices, id: \.self) { i in
-                TagStepEditor(step: $steps[i], index: i, remove: { steps.remove(at: i) }, up: { if i > 0 { steps.swapAt(i - 1, i) } })
+                TagStepEditor(step: step(i), index: i, remove: { steps.remove(at: i) }, up: { if i > 0 { steps.swapAt(i - 1, i) } })
             }
             Button(Tr("添加步骤", "Add Step")) { steps.append(TagStep(.trim, field: "*")) }
             Button(Tr("预览改动", "Preview Changes")) {
@@ -249,33 +255,68 @@ private struct TagStepEditor: View {
         case .trim: return Tr("整理空格", "Tidy spaces")
         }
     }
+    /// What a step starts with. Only the picker asks for it: a script that is loaded, or a step that moves up, keeps its contents.
+    private static func fresh(_ a: TagAction) -> TagStep {
+        switch a {
+        case .set: return TagStep(a, field: "TITLE", text: "%title%")
+        case .guess: return TagStep(a, text: "%artist% - %title%")
+        case .number: return TagStep(a, field: "TRACKNUMBER", text: "1", with: "album")
+        case .caseText: return TagStep(a, field: "TITLE", with: "title")
+        case .keep: return TagStep(a, text: "TITLE; ARTIST; ALBUM; ALBUMARTIST; TRACKNUMBER; DISCNUMBER; DATE; GENRE")
+        case .trim, .replace: return TagStep(a, field: "*")
+        case .remove: return TagStep(a, field: "COMMENT")
+        }
+    }
+    private var action: Binding<TagAction> {
+        Binding(get: { step.action }, set: { new in if new != step.action { step = Self.fresh(new) } })
+    }
+    private var hasField: Bool { step.action != .guess && step.action != .keep }
+    private var hasText: Bool {
+        switch step.action {
+        case .set, .replace, .guess, .number, .keep: return true
+        case .remove, .caseText, .trim: return false
+        }
+    }
+
+    // In pieces, because the compiler gives up on all of it at once.
     var body: some View {
         Section(Tr("步骤 \(index + 1)", "Step \(index + 1)")) {
-            Picker(Tr("操作", "Action"), selection: $step.action) {
-                ForEach(TagAction.allCases, id: \.self) { Text(title($0)).tag($0) }
-            }.onChange(of: step.action) { _, a in
-                step = TagStep(a, field: a == .number ? "TRACKNUMBER" : "TITLE", text: a == .guess ? "%artist% - %title%" : a == .number ? "1" : "", with: a == .caseText ? "title" : "")
+            Picker(Tr("操作", "Action"), selection: action) {
+                ForEach(TagAction.allCases, id: \.self) { (a: TagAction) in Text(title(a)).tag(a) }
             }
-            if step.action != .guess && step.action != .keep {
-                TextField(Tr("字段名（可自定义）", "Field or custom name"), text: $step.field).autocorrectionDisabled()
-                Menu(Tr("常用字段", "Common Fields")) { ForEach(TagFields.known, id: \.self) { f in Button(f) { step.field = f } } }
-            }
-            if [.set, .replace, .guess, .number, .keep].contains(step.action) {
-                TextField(Tr("值、格式或起始编号", "Value, pattern or starting number"), text: $step.text, axis: .vertical).autocorrectionDisabled().textInputAutocapitalization(.never)
+            if hasField { field }
+            if hasText {
+                TextField(Tr("值、格式或起始编号", "Value, pattern or starting number"), text: $step.text, axis: .vertical)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
             }
             if step.action == .replace { TextField(Tr("替换为", "Replace with"), text: $step.with) }
-            if step.action == .number {
-                Picker(Tr("重新编号", "Start over"), selection: $step.with) {
-                    Text(Tr("连续", "Never")).tag(""); Text(Tr("专辑", "Album")).tag("album"); Text(Tr("碟", "Disc")).tag("disc")
-                }
-            }
-            if step.action == .caseText {
-                Picker(Tr("大小写", "Case"), selection: $step.with) {
-                    Text(Tr("每词首字母大写", "Title Case")).tag("title"); Text(Tr("句首大写", "Sentence case")).tag("first"); Text("ABC").tag("upper"); Text("abc").tag("lower")
-                }
-            }
+            if step.action == .number { restart }
+            if step.action == .caseText { letters }
             if index > 0 { Button(Tr("上移", "Move Up"), action: up) }
             Button(Tr("删除这一步", "Remove Step"), role: .destructive, action: remove)
+        }
+    }
+
+    @ViewBuilder private var field: some View {
+        TextField(Tr("字段名（可自定义）", "Field or custom name"), text: $step.field).autocorrectionDisabled()
+        Menu(Tr("常用字段", "Common Fields")) {
+            ForEach(TagFields.known, id: \.self) { (name: String) in Button(name) { step.field = name } }
+        }
+    }
+    private var restart: some View {
+        Picker(Tr("重新编号", "Start over"), selection: $step.with) {
+            Text(Tr("连续", "Never")).tag("")
+            Text(Tr("专辑", "Album")).tag("album")
+            Text(Tr("碟", "Disc")).tag("disc")
+        }
+    }
+    private var letters: some View {
+        Picker(Tr("大小写", "Case"), selection: $step.with) {
+            Text(Tr("每词首字母大写", "Title Case")).tag("title")
+            Text(Tr("句首大写", "Sentence case")).tag("first")
+            Text("ABC").tag("upper")
+            Text("abc").tag("lower")
         }
     }
 }

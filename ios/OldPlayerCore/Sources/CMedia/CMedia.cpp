@@ -16,6 +16,18 @@ template<class T, class F> T attempt(T failed, F act) {
     return failed;
 }
 
+// TagLib's own split only steps over the first character of the separator: "A / B" would become "A" and "/ B".
+TagLib::StringList people(const std::string& text) {
+    TagLib::StringList all;
+    const std::string between = " / ";
+    for (size_t from = 0; from < text.size();) {
+        const auto to = std::min(text.find(between, from), text.size());
+        if (to > from) all.append(TagLib::String(text.substr(from, to - from), TagLib::String::UTF8));
+        from = to + between.size();
+    }
+    return all;
+}
+
 constexpr auto badTags = "这个格式无法保存所选标签\nThis format cannot store the selected tags";
 }
 
@@ -122,7 +134,7 @@ int opm_set(OPMLibrary* f, const char* key, const char* value) {
         if (v.isEmpty()) f->fields.erase(k);
         else {
             const bool many = k == "ARTIST" || k == "ALBUMARTIST" || k == "COMPOSER" || k == "GENRE";
-            if (!f->fields.replace(k, many ? TagLib::StringList::split(v, " / ") : TagLib::StringList(v)))
+            if (!f->fields.replace(k, many ? people(value) : TagLib::StringList(v)))
                 throw media::Failure{badTags};
         }
         return 0;
