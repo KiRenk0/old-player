@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 class LyricPainter(
     private val document: LyricDocument, private val width: Float, private val em: Float, private val color: Int, private val side: Float,
     /** Without blur, glow and soft ends, for recordings, which are drawn without the graphics chip. */
-    private val plain: Boolean = false,
+    private val plain: Boolean = false, private val look: LyricLook = LyricLook(),
 ) {
     private class Word(val text: String, val letters: List<String>, val letterX: FloatArray, val letterWidth: FloatArray)
 
@@ -27,13 +27,15 @@ class LyricPainter(
         val height get() = if (placed.isEmpty()) size * 0.6f else (placed.last().row + 1) * rowHeight
     }
 
-    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
+    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val roman: StaticLayout?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
 
     val motion = LyricMotion()
     private val room = max(40f, width - 2 * side)
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = LyricCard.typeface(look) }
     private val wholePaint = TextPaint(paint).apply { textSize = em }
     private val smallPaint = TextPaint(paint).apply { textSize = em * SMALL }
+    private val romanPaint = TextPaint(paint).apply { textSize = em * SPOKEN }
+    private fun align(line: LyricLine) = if (line.right) 1.0 else if (look.centered) 0.5 else 0.0
     private val ends = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private var endsHeight = 0f
     private val hazes = HashMap<Int, BlurMaskFilter>()
@@ -51,19 +53,19 @@ class LyricPainter(
 
     private fun build(line: LyricLine): Row {
         fun layout(text: String, p: TextPaint) = StaticLayout.Builder.obtain(text, 0, text.length, p, room.toInt())
-            .setAlignment(if (line.right) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
+            .setAlignment(if (line.right) Layout.Alignment.ALIGN_OPPOSITE else if (look.centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         // Letters that join, and texts without times, are left to the system.
         val whole = if (!document.synced || joined(line.text)) layout(line.text, wholePaint) else null
-        val row = Row(line, words(line, em, line.right), whole, line.translation?.takeIf { it.isNotEmpty() }?.let { layout(it, smallPaint) },
-            line.background?.takeIf { !joined(it.text) }?.let { words(it, em * SMALL, line.right) })
-        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
-            (row.backing?.let { it.height + em * GAP } ?: 0f) + em * if (document.synced) 0.72f else 0.3f
+        val row = Row(line, words(line, em, align(line)), whole, line.roman?.takeIf { look.roman && it.isNotEmpty() }?.let { layout(it, romanPaint) }, line.translation?.takeIf { look.translation && it.isNotEmpty() }?.let { layout(it, smallPaint) },
+            line.background?.takeIf { !joined(it.text) }?.let { words(it, em * SMALL, align(line)) })
+        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.roman?.let { it.height + em * SPOKEN_GAP } ?: 0f) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
+            (row.backing?.let { it.height + em * GAP } ?: 0f) + em * (if (document.synced) 0.72f else 0.3f) * look.spacing.coerceIn(0.3f, 4f)
         return row
     }
 
     private fun joined(text: String) = text.any { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFEFC' || it in '\u0900'..'\u0DFF' }
 
-    private fun words(line: LyricLine, size: Float, right: Boolean): Run {
+    private fun words(line: LyricLine, size: Float, align: Double): Run {
         val tokens = line.karaokeWords()
         paint.textSize = size
         val full = DoubleArray(tokens.size)
@@ -78,7 +80,7 @@ class LyricPainter(
             val x = FloatArray(letters.size) { k -> paint.measureText(text, 0, before).also { before += letters[k].length } }
             Word(token.text, letters, x, FloatArray(letters.size) { paint.measureText(letters[it]) })
         }
-        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), right), size, size * 1.28f, line.hasWords)
+        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), align), size, size * 1.28f, line.hasWords)
     }
 
     private fun letters(text: String): List<String> {
@@ -106,8 +108,8 @@ class LyricPainter(
             c.save()
             c.translate(side, y)
             val scale = motion.scale(i).toFloat()
-            c.scale(scale, scale, if (row.line.right) room else 0f, row.height / 2)
-            haze(if (plain) 0f else (motion.blur(i) * em).toFloat())
+            c.scale(scale, scale, room * align(row.line).toFloat(), row.height / 2)
+            haze(if (plain || !look.blur) 0f else (motion.blur(i) * em).toFloat())
             draw(c, row, active, (dim + (UNSUNG - dim) * active) * left, (dim + (1 - dim) * active) * left, byWord)
             c.restore()
         }
@@ -127,7 +129,7 @@ class LyricPainter(
     private fun haze(radius: Float) {
         val step = (radius * 2).roundToInt()
         val filter = if (step < 1) null else hazes.getOrPut(step) { BlurMaskFilter(step / 2f, BlurMaskFilter.Blur.NORMAL) }
-        for (p in arrayOf(paint, wholePaint, smallPaint)) if (p.maskFilter !== filter) p.maskFilter = filter
+        for (p in arrayOf(paint, wholePaint, smallPaint, romanPaint)) if (p.maskFilter !== filter) p.maskFilter = filter
     }
 
     private fun shade(alpha: Float) = (color and 0xFFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).roundToInt() shl 24)
@@ -141,6 +143,15 @@ class LyricPainter(
         } else {
             draw(c, row.main, 0f, active, unsung, sung, byWord)
             y = row.main.height
+        }
+        row.roman?.let {
+            y += em * SPOKEN_GAP
+            romanPaint.color = shade(if (active > 0.004f) unsung + (sung - unsung) * 0.6f else sung * 0.85f)
+            c.save()
+            c.translate(0f, y)
+            it.draw(c)
+            c.restore()
+            y += it.height
         }
         row.translation?.let {
             y += em * GAP
@@ -195,7 +206,7 @@ class LyricPainter(
                 c.save()
                 c.scale(scale, scale, from + word.letterWidth[k] / 2, up - run.size * 0.3f)
                 val glow = pose.glow.toFloat() * active
-                if (glow > 0.01f && !plain) {
+                if (glow > 0.01f && !plain && look.glow) {
                     paint.shader = null
                     paint.color = shade(sung * glow)
                     haze(run.size * 0.25f)
@@ -215,11 +226,12 @@ class LyricPainter(
         if (d.scale <= 0) return
         val r = em * 0.17f
         val gap = em * 0.52f
+        val left = if (look.centered) width / 2 - gap - r else side
         c.save()
-        c.scale(d.scale.toFloat(), d.scale.toFloat(), side + gap + r, d.y.toFloat())
+        c.scale(d.scale.toFloat(), d.scale.toFloat(), left + gap + r, d.y.toFloat())
         for (i in 0 until 3) {
             paint.color = shade(0.25f + 0.75f * (d.progress.toFloat() * 3 - i).coerceIn(0f, 1f))
-            c.drawCircle(side + r + i * gap, d.y.toFloat(), r, paint)
+            c.drawCircle(left + r + i * gap, d.y.toFloat(), r, paint)
         }
         c.restore()
     }
@@ -227,6 +239,8 @@ class LyricPainter(
     private companion object {
         const val UNSUNG = 0.36f
         const val SMALL = 0.62f
+        const val SPOKEN = 0.55f
+        const val SPOKEN_GAP = 0.08f
         const val GAP = 0.12f
     }
 }

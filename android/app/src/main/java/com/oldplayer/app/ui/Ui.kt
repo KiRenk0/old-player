@@ -13,9 +13,7 @@ import com.oldplayer.core.*
 import com.oldplayer.core.audio.PlaybackState
 import com.oldplayer.core.audio.SourceInfo
 import com.oldplayer.core.library.*
-import com.oldplayer.core.lyrics.LyricDocument
-import com.oldplayer.core.lyrics.LrcLib
-import com.oldplayer.core.lyrics.LyricParser
+import com.oldplayer.core.lyrics.*
 import com.oldplayer.core.plugins.Plugin
 import com.oldplayer.core.plugins.PluginBook
 import com.oldplayer.core.plugins.PluginManifest
@@ -69,7 +67,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse, ExportLyrics }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -88,7 +86,7 @@ sealed interface Window {
     class Tags(val songs: List<Track>) : Window
     class Rename(val songs: List<Track>) : Window
     /** Asks for a line of text. [check] says what is wrong with it. */
-    class Name(val title: String, val text: String, val label: String? = null, val note: String? = null, val check: ((String) -> String?)? = null, val done: (String) -> Unit) : Window
+    class Name(val title: String, val text: String, val label: String? = null, val note: String? = null, val check: ((String) -> String?)? = null, val tall: Boolean = false, val done: (String) -> Unit) : Window
     class Info(val song: Track) : Window
     data object Rules : Window
     class SmartPlaylistEdit(val id: Long?) : Window
@@ -101,6 +99,23 @@ sealed interface Window {
     data object PluginCatalog : Window
     data object LastFm : Window
     data object SelfieSing : Window
+    data object LyricLooks : Window
+    /** Keeps what was done while the phone is turned or another page lies above. */
+    class LyricEdit(val song: Track, start: LyricDocument) : Window {
+        val editor = LyricEditor(start)
+        /** Counts up with every change, because the editor itself says nothing. */
+        var version by mutableIntStateOf(0); private set
+        var dirty = false
+        fun change(what: LyricEditor.() -> Unit) { editor.what(); dirty = true; version++ }
+        fun undo() { if (editor.undo()) { dirty = true; version++ } }
+    }
+    class LyricLineEdit(val of: LyricEdit, val line: Int) : Window
+    class LyricCard(val song: Track, val lyrics: LyricDocument, first: Int) : Window {
+        var chosen by mutableStateOf((first until minOf(first + 4, lyrics.lines.size)).toSet()); private set
+        var style by mutableStateOf(com.oldplayer.app.ui.LyricCard.Style.Cover)
+        var extras by mutableStateOf(true)
+        fun pick(i: Int) { chosen = if (i in chosen) chosen - i else if (chosen.size < com.oldplayer.app.ui.LyricCard.MOST) chosen + i else chosen }
+    }
 }
 
 /** What the skins show and what their buttons do. Lives as long as the process, so turning the phone or changing skin loses nothing. */
@@ -134,6 +149,7 @@ class Ui private constructor(val context: Context) {
     private val scope = forever
     private val inTurn = Dispatchers.IO.limitedParallelism(1)
     val floating = FloatingLyrics(this)
+    val status = StatusLyrics(this)
     val updater = Updater(this)
     private val audio = context.getSystemService(AudioManager::class.java)
     val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
@@ -195,7 +211,12 @@ class Ui private constructor(val context: Context) {
     fun wish(w: Wish) { wishes.tryEmit(w) }
     val writeAsks = MutableSharedFlow<WriteAsk>(extraBufferCapacity = 1)
     fun openSettings() { windows.add(Window.Settings) }
-    fun back() { windows.removeLastOrNull() }
+    fun back() {
+        val top = windows.lastOrNull()
+        if (top is Window.LyricEdit && top.dirty) menu = Menu(t("歌词还没有保存", "The lyrics are not saved"), listOf(
+            Action(t("放弃修改", "Discard the changes"), Icons.Close, danger = true) { windows.remove(top) }, Action(t("保存…", "Save…"), Icons.Check) { keepMenu(top) }))
+        else windows.removeLastOrNull()
+    }
 
     fun speak(code: String) {
         settings.language = code
@@ -248,6 +269,8 @@ class Ui private constructor(val context: Context) {
         scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { loadLyrics(it) } }
         scope.launch(Dispatchers.IO) { covers.trim() }
         floating.update()
+        status.update()
+        tellWords()
         readVolume()
         // Sent for every stream by all versions of Android, though it is not part of the documented interface.
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = readVolume() },
@@ -499,7 +522,7 @@ class Ui private constructor(val context: Context) {
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
         if (track == null) return
-        lyrics = withContext(Dispatchers.IO) { (music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+        lyrics = withContext(Dispatchers.IO) { (music.db.ownLyrics(track.id) ?: music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
     }
     fun lyricsAgain() = scope.launch { loadLyrics(track) }
     fun setLyricOffset(ms: Int) {
@@ -512,6 +535,25 @@ class Ui private constructor(val context: Context) {
             scope.launch(Dispatchers.IO) { music.db.setLyricOffset(t.id, ms) }
         }
     }
+
+    // ---- how lyrics look; see also UiLyrics.kt -------------------------------------------------
+
+    var lyricLook by mutableStateOf(settings.lyricLook); private set
+    fun lookLyrics(look: LyricLook) { settings.lyricLook = look; lyricLook = settings.lyricLook }
+    /** Where the lyrics are now, in their own time. */
+    fun lyricMs() = (exactPosition() * 1000).toInt() + lyricOffsetMs
+    fun lineNow(): LyricLine? = lyrics.takeIf { it.synced }?.let { it.lines.getOrNull(it.indexAt(lyricMs())) }
+
+    var sessionWords by mutableStateOf(SessionWords.of(settings.sessionWords)); private set
+    fun sendWords(how: SessionWords) { settings.sessionWords = how.name; sessionWords = how; music.lyricLine.value = "" }
+    /** Tells headsets, cars and the notification each line as it comes. */
+    private fun tellWords() = scope.launch {
+        snapshotFlow { Triple(sessionWords != SessionWords.Off, playing, lyrics) }.collectLatest { (wanted, playing, _) ->
+            if (!wanted) return@collectLatest
+            do { music.lyricLine.value = lineNow()?.text.orEmpty(); delay(150) } while (playing)
+        }
+    }
+    internal var lyricsToExport = ""
 
     /** What came from the net is kept, so a song is only ever asked about once. */
     private fun online(track: Track): String? {
@@ -655,6 +697,8 @@ class Ui private constructor(val context: Context) {
                 onlineLyrics = settings.onlineLyrics, onlineCovers = settings.onlineCovers,
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
+                lyricScale = lyricLook.scale.toDouble(), lyricCentered = lyricLook.centered, lyricSpacing = lyricLook.spacing.toDouble(), lyricBlur = lyricLook.blur,
+                lyricGlow = lyricLook.glow, lyricTranslation = lyricLook.translation, lyricRoman = lyricLook.roman,
                 vizLowRes = settings.vizLowRes,
                 pitchSemitones = e.pitchSemitones, fadeMs = e.fadeMs, smartCrossfade = e.smartCrossfade, skipSilence = e.skipSilence, volumeLimit = e.volumeLimit,
                 rememberPlaces = settings.rememberPlaces, followCursor = settings.followCursor,
@@ -697,6 +741,8 @@ class Ui private constructor(val context: Context) {
                 s.rememberPlaces?.let { n -> PlaceMemory.entries.firstOrNull { it.name == n }?.let(music.sound::setPlaces) }
                 s.followCursor?.let(music.sound::setFollowCursor)
                 s.onlineLyrics?.let { settings.onlineLyrics = it }
+                lookLyrics(lyricLook.copy(scale = s.lyricScale?.toFloat() ?: lyricLook.scale, centered = s.lyricCentered ?: lyricLook.centered, spacing = s.lyricSpacing?.toFloat() ?: lyricLook.spacing,
+                    blur = s.lyricBlur ?: lyricLook.blur, glow = s.lyricGlow ?: lyricLook.glow, translation = s.lyricTranslation ?: lyricLook.translation, roman = s.lyricRoman ?: lyricLook.roman))
                 s.onlineCovers?.let { settings.onlineCovers = it }
                 s.lyricOffsetMs?.let { settings.lyricOffsetMs = it }
                 s.shuffle?.let { player.setShuffle(it) }
@@ -740,7 +786,7 @@ class Ui private constructor(val context: Context) {
     fun finishExportYearReport(open: () -> java.io.OutputStream?) = scope.launch(Dispatchers.IO) {
         try {
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(pendingYearReportPng) }
-            music.message(t("听歌年报图片已保存", "Year-in-review image saved"))
+            music.message(t("图片已保存", "Picture saved"))
         } catch (e: IOException) {
             ErrorLog.write("year-report", e.message ?: "$e", e)
             music.message(t("保存失败：${e.message}", "Save failed: ${e.message}"))
@@ -875,7 +921,7 @@ class Ui private constructor(val context: Context) {
         ) + commands(listOf(track)))
     }
 
-    private fun editable(t: Track) = !t.isNetwork && !t.isCue
+    internal fun editable(t: Track) = !t.isNetwork && !t.isCue
 
     fun groupMenu(g: Group) {
         val own = g.tracks.filter(::editable)
@@ -923,7 +969,7 @@ class Ui private constructor(val context: Context) {
             })
     }
 
-    private fun edit(change: () -> Unit) { scope.launch(Dispatchers.IO) { change(); music.changes.update { it + 1 } } }
+    internal fun edit(change: () -> Unit) = scope.launch(Dispatchers.IO) { change(); music.changes.update { it + 1 } }
 
     companion object {
         fun pitchText(semitones: Double) = if (semitones == 0.0) t("原来的音高", "Original") else "%+.1f".format(Locale.ROOT, semitones).removeSuffix(".0").let { t("$it 半音", "$it semitones") }

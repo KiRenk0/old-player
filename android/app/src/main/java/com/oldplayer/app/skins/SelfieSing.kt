@@ -184,25 +184,3 @@ private fun Pill(text: String, onClick: () -> Unit) = Press(null, onClick, Modif
     Box(Modifier.fillMaxHeight().background((if (down) 36 else 22).light).padding(horizontal = 15.dp), Alignment.Center) { Words(text, Color.White, 13.sp) }
 }
 
-/** Small, soft and darker. The graphics chip makes it large again. */
-private fun blurred(cover: Bitmap): Bitmap {
-    val side = 96
-    val soft = if (cover.config == Bitmap.Config.HARDWARE) cover.copy(Bitmap.Config.ARGB_8888, false) else cover
-    val small = Bitmap.createScaledBitmap(soft, side, side, true)
-    var from = IntArray(side * side).also { small.getPixels(it, 0, side, 0, 0, side, side) }
-    var to = IntArray(from.size)
-    // Three passes of a moving average in both directions come close to a true blur. Each pass turns the picture over its diagonal.
-    repeat(6) {
-        for (y in 0 until side) for (x in 0 until side) {
-            var r = 0; var g = 0; var b = 0
-            for (k in -RADIUS..RADIUS) from[y * side + (x + k).coerceIn(0, side - 1)].let { r += it shr 16 and 255; g += it shr 8 and 255; b += it and 255 }
-            val n = 2 * RADIUS + 1
-            to[x * side + y] = 255 shl 24 or (r / n shl 16) or (g / n shl 8) or b / n
-        }
-        from = to.also { to = from }
-    }
-    for (i in from.indices) from[i].let { c -> from[i] = 255 shl 24 or ((c shr 16 and 255) * 7 / 10 shl 16) or ((c shr 8 and 255) * 7 / 10 shl 8) or (c and 255) * 7 / 10 }
-    return Bitmap.createBitmap(from, side, side, Bitmap.Config.ARGB_8888)
-}
-
-private const val RADIUS = 7

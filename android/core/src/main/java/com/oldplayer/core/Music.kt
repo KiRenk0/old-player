@@ -44,6 +44,8 @@ class Music private constructor(val context: Context) {
     val messages: Flow<String>
     /** Counts up when plays, playlists or statistics change. */
     val changes = MutableStateFlow(0)
+    /** The line being sung, kept up to date while something outside the app shows it. */
+    val lyricLine = MutableStateFlow("")
 
     val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, { rate -> NativeVoiceCutter(context.assets, rate) }, AndroidOutput.factory(context))
     val lastFm = com.oldplayer.core.sources.LastFmScrobbler(File(context.filesDir, "lastfm-queue.json"))

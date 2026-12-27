@@ -8,6 +8,7 @@ import android.text.TextPaint
 import android.view.*
 import androidx.compose.ui.graphics.asAndroidPath
 import com.oldplayer.app.MainActivity
+import com.oldplayer.core.lyrics.under
 import com.oldplayer.core.t
 import kotlin.math.abs
 import kotlin.math.min
@@ -69,11 +70,11 @@ class FloatingLyrics(private val ui: Ui) {
                 icon(c, Icons.Close, width - 24 * dp)
             }
             val doc = ui.lyrics
-            val ms = (ui.exactPosition() * 1000).toInt() + ui.lyricOffsetMs
+            val ms = ui.lyricMs()
             val i = if (doc.synced) doc.indexAt(ms) else -1
             val line = doc.lines.getOrNull(i)
             val text = line?.text ?: ui.track?.let { "${it.displayTitle} - ${it.displayArtist}" } ?: ""
-            val under = line?.translation?.lineSequence()?.firstOrNull() ?: if (doc.synced) doc.lines.getOrNull(i + 1)?.text.orEmpty() else ""
+            val under = line?.let { ui.lyricLook.under(it) } ?: if (doc.synced) doc.lines.getOrNull(i + 1)?.text.orEmpty() else ""
             val top = 6 * dp - big.ascent()
             val byWord = line != null && (line.hasWords || ui.singEnabled)
             val progress = if (line == null) 0f else if (byWord) line.karaokeProgress(ms).toFloat() else 1f

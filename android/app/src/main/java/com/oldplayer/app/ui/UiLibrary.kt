@@ -169,7 +169,7 @@ class Shelf(private val ui: Ui) {
     private fun patternMenu(title: String, now: String, usual: List<Pair<String, String>>, set: (String) -> Unit) {
         ui.menu = Menu(title, usual.map { (name, pattern) -> Action(name, on = pattern == now) { set(pattern) } } + Action(t("自定义…", "Custom…"), Icons.Tune, on = usual.none { it.second == now }) {
             ui.windows.add(Window.Name(title, now, t("标题格式", "Title formatting"), t("例如 %artist%[ - %album%]。方括号里的字段没有内容时，整段不显示。", "Such as %artist%[ - %album%]. A part in brackets is left out when its field is empty."),
-                { text -> try { TitleFormat.parse(text); null } catch (e: PatternException) { e.message } }, set))
+                { text -> try { TitleFormat.parse(text); null } catch (e: PatternException) { e.message } }, done = set))
         })
     }
     fun groupingMenu() = patternMenu(t("分组", "Group by"), groupingText, groupings) { p -> grouping = if (p.isEmpty()) null else TitleFormat.parse(p); groupingText = p; settings.songGrouping = p }

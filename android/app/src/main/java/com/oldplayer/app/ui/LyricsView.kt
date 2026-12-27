@@ -38,7 +38,7 @@ fun LyricsView(active: Color, size: TextUnit, modifier: Modifier = Modifier, too
         val tall = (maxHeight - 90.dp).coerceIn(96.dp, 172.dp)
         if (doc.lines.isEmpty()) {
             if (ui.current != null) Words(t("没有找到歌词", "No lyrics found"), active.copy(alpha = 0.5f), size * 0.8f, Modifier.align(Alignment.Center))
-        } else Lines(active, if (roomy) size * 1.25f else size, Modifier.fillMaxSize().padding(end = if (roomy && tools) 56.dp else 0.dp))
+        } else Lines(active, (if (roomy) size * 1.25f else size) * ui.lyricLook.scale, Modifier.fillMaxSize().padding(end = if (roomy && tools) 56.dp else 0.dp))
         if (!tools || ui.current == null) return@BoxWithConstraints
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.End) {
             VocalControl(tall)
@@ -64,7 +64,7 @@ private fun Lines(active: Color, size: TextUnit, modifier: Modifier) = BoxWithCo
     val doc = ui.lyrics
     val density = LocalDensity.current
     val em = with(density) { size.toPx() }
-    val painter = remember(doc, constraints.maxWidth, em, active) { LyricPainter(doc, constraints.maxWidth.toFloat(), em, active.toArgb(), with(density) { 16.dp.toPx() }) }
+    val painter = remember(doc, constraints.maxWidth, em, active, ui.lyricLook) { LyricPainter(doc, constraints.maxWidth.toFloat(), em, active.toArgb(), with(density) { 16.dp.toPx() }, look = ui.lyricLook) }
     val high = constraints.maxHeight.toFloat()
     var frame by remember { mutableIntStateOf(0) }
     var browsingUntil by remember(doc) { mutableLongStateOf(0) }
@@ -93,9 +93,9 @@ private fun Lines(active: Color, size: TextUnit, modifier: Modifier) = BoxWithCo
     }
     Canvas(
         Modifier.fillMaxSize().scrollable(dragging, Orientation.Vertical)
-            .semantics { contentDescription = doc.lines.getOrNull(painter.motion.current)?.text ?: t("歌词", "Lyrics") }
+            .semantics { contentDescription = doc.lines.getOrNull(painter.motion.current)?.text ?: t("歌词", "Lyrics"); onLongClick(t("歌词菜单", "Lyrics menu")) { ui.lyricMenu(); true } }
             .pointerInput(painter) {
-                detectTapGestures { p ->
+                detectTapGestures(onLongPress = { ui.lyricMenu() }) { p ->
                     val line = painter.lineAt(p.y) ?: return@detectTapGestures
                     ui.player.seek(((line.startMs - ui.lyricOffsetMs) / 1000.0).coerceAtLeast(0.0))
                     browsingUntil = 0

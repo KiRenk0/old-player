@@ -56,6 +56,9 @@ fun SettingsPage() {
             val hasTrack = ui.track != null
             if (hasTrack) PickRow(t("当前歌曲歌词时间", "Song lyric timing"), ui.lyricOffsetMs, (-6..6).map { it * 250 to if (it == 0) t("不调整", "None") else if (it > 0) t("提前 ${it * 0.25} 秒", "${it * 0.25} s earlier") else t("推后 ${-it * 0.25} 秒", "${-it * 0.25} s later") }) { changed { ui.setLyricOffset(it) } }
             else GoRow(t("歌词时间调整", "Timing"), t("未播放歌曲", "No song"), onClick = null)
+            GoRow(t("歌词外观、状态栏和蓝牙歌词…", "Lyric look, status bar and Bluetooth lyrics…")) { ui.windows.add(Window.LyricLooks) }
+            if (hasTrack) GoRow(t("编辑和打轴…", "Edit and time…")) { ui.track?.let(ui::editLyrics) }
+            if (ui.lyrics.lines.isNotEmpty()) GoRow(t("歌词分享图…", "Lyrics as a picture…")) { ui.track?.let(ui::lyricCard) }
             SwitchRow(t("悬浮歌词，显示在其他应用上面", "Floating lyrics above other apps"), s.floatingLyrics && ui.floating.allowed) { v -> changed { s.floatingLyrics = v; if (v && !ui.floating.allowed) ui.wish(Wish.AllowOverlay) else ui.floating.update() } }
             SwitchRow(t("锁定悬浮歌词，触摸会穿过它", "Lock it, touches go through"), s.floatingLocked) { v -> changed { s.floatingLocked = v; ui.floating.update() } }
             PickRow(t("悬浮歌词字号", "Floating text size"), s.floatingSize, listOf(16, 19, 22, 26, 30, 36).map { it to "$it" }) { changed { s.floatingSize = it; ui.floating.update() } }

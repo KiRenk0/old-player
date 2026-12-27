@@ -16,6 +16,7 @@ data class BackupSettings(
     val vizLowRes: Boolean? = null,
     val pitchSemitones: Double? = null, val fadeMs: Int? = null, val smartCrossfade: Boolean? = null, val skipSilence: Boolean? = null, val volumeLimit: Double? = null,
     val rememberPlaces: String? = null, val followCursor: Boolean? = null, val effects: String? = null, val soundPresets: String? = null,
+    val lyricScale: Double? = null, val lyricCentered: Boolean? = null, val lyricSpacing: Double? = null, val lyricBlur: Boolean? = null, val lyricGlow: Boolean? = null, val lyricTranslation: Boolean? = null, val lyricRoman: Boolean? = null,
 )
 
 data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: String, val title: String, val artist: String, val album: String, val durationMs: Long) {
@@ -133,6 +134,13 @@ object Backup {
                 settings.followCursor?.let { put("followCursor", it) }
                 settings.effects?.let { put("effects", it) }
                 settings.soundPresets?.let { put("soundPresets", it) }
+                settings.lyricScale?.let { put("lyricScale", it) }
+                settings.lyricCentered?.let { put("lyricCentered", it) }
+                settings.lyricSpacing?.let { put("lyricSpacing", it) }
+                settings.lyricBlur?.let { put("lyricBlur", it) }
+                settings.lyricGlow?.let { put("lyricGlow", it) }
+                settings.lyricTranslation?.let { put("lyricTranslation", it) }
+                settings.lyricRoman?.let { put("lyricRoman", it) }
             })
             val (playlists, smart) = lists(db)
             put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
@@ -193,6 +201,13 @@ object Backup {
             followCursor = if (s.has("followCursor") && !s.isNull("followCursor")) s.getBoolean("followCursor") else null,
             effects = if (s.has("effects") && !s.isNull("effects")) s.getString("effects") else null,
             soundPresets = if (s.has("soundPresets") && !s.isNull("soundPresets")) s.getString("soundPresets") else null,
+            lyricScale = if (s.has("lyricScale") && !s.isNull("lyricScale")) s.getDouble("lyricScale") else null,
+            lyricCentered = if (s.has("lyricCentered") && !s.isNull("lyricCentered")) s.getBoolean("lyricCentered") else null,
+            lyricSpacing = if (s.has("lyricSpacing") && !s.isNull("lyricSpacing")) s.getDouble("lyricSpacing") else null,
+            lyricBlur = if (s.has("lyricBlur") && !s.isNull("lyricBlur")) s.getBoolean("lyricBlur") else null,
+            lyricGlow = if (s.has("lyricGlow") && !s.isNull("lyricGlow")) s.getBoolean("lyricGlow") else null,
+            lyricTranslation = if (s.has("lyricTranslation") && !s.isNull("lyricTranslation")) s.getBoolean("lyricTranslation") else null,
+            lyricRoman = if (s.has("lyricRoman") && !s.isNull("lyricRoman")) s.getBoolean("lyricRoman") else null,
         )
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()

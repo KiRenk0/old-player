@@ -8,6 +8,7 @@ import com.oldplayer.core.audio.OutputMode
 import com.oldplayer.core.audio.ReplayGainMode
 import com.oldplayer.core.library.Facet
 import com.oldplayer.core.library.LibraryRules
+import com.oldplayer.core.lyrics.LyricLook
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -122,6 +123,25 @@ class Settings(context: Context) {
     var lastFmSessionKey by text("")
     var lyricOffsetMs by number(0)
     var singVocalLevel by decimal(0.15f)
+    private var lyricScale by number(100)
+    private var lyricFont by text("")
+    private var lyricCentered by flag(false)
+    private var lyricSpacing by number(100)
+    private var lyricBlur by flag(true)
+    private var lyricGlow by flag(true)
+    private var lyricTranslation by flag(true)
+    private var lyricRoman by flag(true)
+    var lyricLook: LyricLook
+        get() = LyricLook(lyricScale.coerceIn(50, 250) / 100f, lyricFont, lyricCentered, lyricSpacing.coerceIn(30, 400) / 100f, lyricBlur, lyricGlow, lyricTranslation, lyricRoman)
+        set(v) {
+            lyricScale = Math.round(v.scale * 100); lyricFont = v.font; lyricCentered = v.centered; lyricSpacing = Math.round(v.spacing * 100)
+            lyricBlur = v.blur; lyricGlow = v.glow; lyricTranslation = v.translation; lyricRoman = v.roman
+        }
+    /** See SessionWords: what headsets, cars and the notification are told. */
+    var sessionWords by text("Off")
+    var statusLyrics by flag(false)
+    /** 0 left, 1 middle, 2 right. */
+    var statusLyricsPlace by number(0)
     var floatingLyrics by flag(false)
     /** Touches go through to what is behind. */
     var floatingLocked by flag(false)

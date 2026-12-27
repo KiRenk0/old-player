@@ -127,7 +127,7 @@ class TakeRecorder(private val ui: Ui, private val stage: SelfieStage, wide: Boo
         override fun words(): Bitmap {
             val doc = ui.lyrics
             val em = if (width > height) 46f else 50f
-            val lines = if (doc === document) painter else LyricPainter(doc, width.toFloat(), em, Color.WHITE, 40f, plain = true).takeIf { doc.synced }.also { document = doc; painter = it }
+            val lines = if (doc === document) painter else LyricPainter(doc, width.toFloat(), em, Color.WHITE, 40f, plain = true, look = ui.lyricLook.copy(spacing = 1f, centered = false)).takeIf { doc.synced }.also { document = doc; painter = it }
             val now = System.nanoTime()
             val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceIn(0.0, 0.1)
             last = now

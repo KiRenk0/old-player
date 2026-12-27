@@ -25,6 +25,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.oldplayer.core.audio.PlaybackState
+import com.oldplayer.core.lyrics.SessionWords
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.ByteArrayOutputStream
@@ -360,7 +361,7 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
     private var cover: Pair<Long, ByteArray>? = null
 
     init {
-        scope.launch { merge(player.state, player.current, player.playing, player.queue, player.shuffle, player.repeat, player.seeks).collect { invalidateState() } }
+        scope.launch { merge(player.state, player.current, player.playing, player.queue, player.shuffle, player.repeat, player.seeks, music.lyricLine).collect { invalidateState() } }
         scope.launch {
             player.current.collectLatest { e ->
                 val data = e?.let { withContext(Dispatchers.IO) { try { music.files.cover(it.track.uri)?.let { raw -> shrinkBitmap(raw, 512) } } catch (_: java.io.IOException) { null } } }
@@ -372,7 +373,8 @@ private class SessionPlayer(private val music: Music) : SimpleBasePlayer(Looper.
 
     private fun data(e: QueueEntry): MediaItemData {
         val t = e.track
-        val about = MediaMetadata.Builder().setTitle(t.displayTitle).setArtist(t.displayArtist).setAlbumTitle(t.displayAlbum).setIsPlayable(true).setIsBrowsable(false)
+        val (title, artist) = if (e == player.current.value) SessionWords.of(music.settings.sessionWords).about(t, music.lyricLine.value) else t.displayTitle to t.displayArtist
+        val about = MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(t.displayAlbum).setIsPlayable(true).setIsBrowsable(false)
         cover?.let { (key, data) -> if (key == e.key) about.setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
         return MediaItemData.Builder(e.key).setMediaItem(MediaItem.Builder().setMediaId(t.id.toString()).setMediaMetadata(about.build()).build())
             .setDurationUs(if (t.durationMs > 0) t.durationMs * 1000 else C.TIME_UNSET).setIsSeekable(true).build()

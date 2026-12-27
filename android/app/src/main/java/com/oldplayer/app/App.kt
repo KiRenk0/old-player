@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
     private val pickImpulse = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) lifecycleScope.launch(Dispatchers.IO) { ui.importImpulse(queryName(uri) ?: "impulse.wav") { contentResolver.openInputStream(uri) } }
     }
+    private val exportLyrics = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) ui.finishExportLyrics { contentResolver.openOutputStream(uri, "wt") }
+    }
     private val exportYearReport = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) ui.finishExportYearReport { contentResolver.openOutputStream(uri) }
     }
@@ -176,7 +179,7 @@ class MainActivity : ComponentActivity() {
         asking?.answer?.complete(false)
         super.onDestroy()
     }
-    override fun onResume() { super.onResume(); ui.floating.update() } // the user may come back from allowing it
+    override fun onResume() { super.onResume(); ui.floating.update(); ui.status.update() } // the user may come back from allowing it
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -198,6 +201,7 @@ class MainActivity : ComponentActivity() {
                     Wish.ExportBackup -> exportBackup.launch("oldplayer-backup.json")
                     Wish.ImportBackup -> importBackup.launch(arrayOf("application/json", "*/*"))
                     Wish.ImportAutoEq -> importAutoEq.launch(arrayOf("text/plain", "*/*"))
+                    Wish.ExportLyrics -> exportLyrics.launch(ui.pendingExportName)
                     Wish.PickImpulse -> pickImpulse.launch(arrayOf("audio/*", "*/*"))
                     Wish.ExportYearReport -> exportYearReport.launch(ui.pendingExportName.ifEmpty { "oldplayer-year.png" })
                     Wish.EnterPip -> enterPip()

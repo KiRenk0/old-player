@@ -101,7 +101,7 @@ fun NamePage(w: Window.Name) {
     val ui = LocalUi.current
     var text by remember { mutableStateOf(w.text) }
     val problem = remember(text) { if (text.isBlank()) null else w.check?.invoke(text.trim()) }
-    PageFrame(w.title, if (text.isNotBlank() && problem == null) t("完成", "Done") to { w.done(text.trim()); ui.back() } else null) { Block(note = problem?.let { "⚠ $it" } ?: w.note) { FieldRow(w.label ?: t("名称", "Name"), text) { text = it } } }
+    PageFrame(w.title, if (text.isNotBlank() && problem == null) t("完成", "Done") to { w.done(text.trim()); ui.back() } else null) { Block(note = problem?.let { "⚠ $it" } ?: w.note) { FieldRow(w.label ?: t("名称", "Name"), text, tall = w.tall) { text = it } } }
 }
 
 @Composable
