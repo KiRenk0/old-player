@@ -192,7 +192,8 @@ class Limiter(rate: Int, private val channels: Int) {
     private companion object { const val CEILING = 0.989f } // -0.1 dBFS
 }
 
-enum class ReplayGainMode { Off, Track, Album }
+/** Auto takes the album's gain while an album is played in its order, and the song's otherwise. */
+enum class ReplayGainMode { Off, Track, Album, Auto }
 
 data class ReplayGain(val trackDb: Double? = null, val trackPeak: Double? = null, val albumDb: Double? = null, val albumPeak: Double? = null) {
     /** Linear gain, lowered if needed so the known peak does not clip. */
@@ -224,7 +225,7 @@ class TimeStretcher(sampleRate: Int, private val channels: Int) {
     val isBypass: Boolean get() = abs(speed - 1.0) < 1e-4
 
     fun setSpeed(value: Double) {
-        val clamped = value.coerceIn(0.5, 2.0)
+        val clamped = value.coerceIn(0.25, 4.0) // half to double speed, with the pitch an octave off either way
         if (abs(clamped - speed) < 1e-4) return
         speed = clamped
         reset()
@@ -307,7 +308,7 @@ class TimeStretcher(sampleRate: Int, private val channels: Int) {
             input.copyInto(prevTail, 0, (best + overlap) * channels, (best + window) * channels)
             nextPos += overlap * speed
 
-            val drop = floor(nextPos).toInt() - search - 1
+            val drop = min(floor(nextPos).toInt() - search - 1, inputFrames) // at high speeds the next place may not have come in yet
             if (drop > overlap) {
                 val keep = inputFrames - drop
                 if (keep > 0) input.copyInto(input, 0, drop * channels, inputFrames * channels)

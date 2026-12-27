@@ -228,7 +228,8 @@ public sealed class Limiter(int sampleRate, int channels)
     }
 }
 
-public enum ReplayGainMode { Off, Track, Album }
+/// <summary>Auto takes the album's gain while an album is played in its order, and the song's otherwise.</summary>
+public enum ReplayGainMode { Off, Track, Album, Auto }
 
 public readonly record struct ReplayGain(double? TrackDb, double? TrackPeak, double? AlbumDb, double? AlbumPeak)
 {
@@ -283,7 +284,7 @@ public sealed class TimeStretcher
 
     public void SetSpeed(double speed)
     {
-        var clamped = Math.Clamp(speed, 0.5, 2.0);
+        var clamped = Math.Clamp(speed, 0.25, 4.0); // half to double speed, with the pitch an octave off either way
         if (Math.Abs(clamped - _speed) < 1e-4) return;
         _speed = clamped;
         Reset();
@@ -376,7 +377,7 @@ public sealed class TimeStretcher
             Array.Copy(_input, (best + _overlap) * _channels, _prevTail, 0, _overlap * _channels);
             _nextPos += _overlap * _speed;
 
-            var drop = (int)Math.Floor(_nextPos) - _search - 1;
+            var drop = Math.Min((int)Math.Floor(_nextPos) - _search - 1, _inputFrames); // at high speeds the next place may not have come in yet
             if (drop > _overlap)
             {
                 var keep = _inputFrames - drop;

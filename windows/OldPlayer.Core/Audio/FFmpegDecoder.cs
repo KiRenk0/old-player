@@ -48,6 +48,8 @@ public sealed unsafe class FFmpegDecoder : IDisposable
     public int OutputRate { get; private set; }
     public int OutputChannels { get; private set; }
     public bool IsDop => _dop;
+    /// <summary>Uses the SoX resampler at its highest quality. Set before <see cref="ConfigureOutput"/>.</summary>
+    public bool BestResampling { get; set; }
 
     public static void Initialize(string nativeFolder)
     {
@@ -357,8 +359,16 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         fixed (SwrContext** swr = &_swr)
             Check(ffmpeg.swr_alloc_set_opts2(swr, &output, AVSampleFormat.AV_SAMPLE_FMT_FLT, OutputRate,
                 &frame->ch_layout, (AVSampleFormat)frame->format, frame->sample_rate, 0, null), Tr("重采样器创建失败", "Cannot create the resampler"));
-        ffmpeg.av_opt_set_int(_swr, "filter_size", 64, 0);
-        ffmpeg.av_opt_set_double(_swr, "cutoff", 0.97, 0);
+        if (BestResampling)
+        {
+            ffmpeg.av_opt_set_int(_swr, "resampler", (long)SwrEngine.SWR_ENGINE_SOXR, 0);
+            ffmpeg.av_opt_set_double(_swr, "precision", 28, 0);
+        }
+        else
+        {
+            ffmpeg.av_opt_set_int(_swr, "filter_size", 64, 0);
+            ffmpeg.av_opt_set_double(_swr, "cutoff", 0.97, 0);
+        }
         Check(ffmpeg.swr_init(_swr), Tr("重采样器初始化失败", "Cannot start the resampler"));
         (_swrRate, _swrFormat, _swrChannels) = (frame->sample_rate, frame->format, frame->ch_layout.nb_channels);
     }

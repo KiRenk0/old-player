@@ -7,7 +7,7 @@ namespace OldPlayer.Core.Audio;
 public enum OutputKind { WasapiShared, WasapiExclusive, Asio }
 
 public sealed record OutputRequest(OutputKind Kind, string? DeviceId, int LatencyMs,
-    int SampleRate, int Channels, int SourceBits, bool Dop, bool Exact = false);
+    int SampleRate, int Channels, int SourceBits, bool Dop, bool Exact = false, bool Dither = false);
 
 public sealed record OutputDevice(OutputKind Kind, string Id, string Name, bool IsDefault);
 
@@ -64,8 +64,12 @@ public static class OutputFactory
 }
 
 /// <summary>Adapts the engine's float callback to whatever integer or float layout the device accepts.</summary>
-internal sealed class DeviceProvider(WaveFormat format, int validBits, bool isFloat, FillBuffer fill) : IWaveProvider
+/// <param name="dither">Adds a trace of noise before rounding to fewer bits, so that quiet passages fade away smoothly instead of crumbling.</param>
+internal sealed class DeviceProvider(WaveFormat format, int validBits, bool isFloat, FillBuffer fill, bool dither = false) : IWaveProvider
 {
+    private uint _noise = 1;
+    private double Noise() { _noise = unchecked(_noise * 1664525 + 1013904223); return _noise / 4294967296.0; }
+
     private float[] _scratch = [];
     public WaveFormat WaveFormat => format;
 
@@ -88,7 +92,7 @@ internal sealed class DeviceProvider(WaveFormat format, int validBits, bool isFl
         var shift = format.BitsPerSample - validBits;
         for (var i = 0; i < samples; i++)
         {
-            var v = (int)Math.Clamp(Math.Round(audio[i] * scale), -scale, scale - 1) << shift;
+            var v = (int)Math.Clamp(Math.Round(audio[i] * scale + (dither ? Noise() - Noise() : 0)), -scale, scale - 1) << shift;
             var at = i * bytes;
             switch (bytes)
             {
@@ -137,7 +141,7 @@ internal sealed class WasapiOutput : IOutput
         if (_exclusive)
         {
             var (format, valid) = Negotiate(_device, request);
-            provider = new DeviceProvider(format, valid, false, fill);
+            provider = new DeviceProvider(format, valid, false, fill, request.Dither && !request.Dop && !request.Exact && valid <= 24);
             var changed = format.SampleRate != request.SampleRate ? $"{request.SampleRate / 1000.0:0.#} → " : "";
             Description = request.Dop
                 ? Tr($"WASAPI 独占 · DoP {format.SampleRate / 1000.0:0.#} kHz", $"WASAPI exclusive · DoP {format.SampleRate / 1000.0:0.#} kHz")
@@ -185,7 +189,7 @@ internal sealed class WasapiOutput : IOutput
 
     public bool Satisfies(OutputRequest r)
     {
-        if (r.Kind != _request.Kind || r.DeviceId != _request.DeviceId || r.LatencyMs != _request.LatencyMs) return false;
+        if (r.Kind != _request.Kind || r.DeviceId != _request.DeviceId || r.LatencyMs != _request.LatencyMs || r.Dither != _request.Dither) return false;
         if (r.DeviceId is null && CurrentDefaultId() != _defaultIdAtOpen) return false;
         return !_exclusive || (r.SampleRate == _request.SampleRate && r.Channels == _request.Channels && r.Dop == _request.Dop && r.Exact == _request.Exact
                                && (r.SourceBits <= 16) == (_request.SourceBits <= 16));

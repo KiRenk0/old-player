@@ -14,6 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class RepeatMode { Off, All, One }
 
+/** Which songs go on where they were left: none, those of twenty minutes and more, or all. */
+enum class PlaceMemory { Off, Long, All }
+
 data class SleepState(val endAtMs: Long? = null, val afterTrack: Boolean = false) {
     val active get() = afterTrack || endAtMs != null
 }
@@ -76,6 +79,8 @@ class Player(
         }
         engine.onFinished = {
             recordListening()
+            _loop.value = null
+            _current.value?.track?.takeIf(::remembers)?.let { setPlace(it, 0) }
             synchronized(lock) { if (_sleep.value.afterTrack) _sleep.value = SleepState() }
         }
         engine.onFailed = ::failed
@@ -85,9 +90,11 @@ class Player(
 
     private fun publish() { _queue.value = entries.toList() }
 
-    fun playAll(tracks: List<Track>, index: Int = 0) {
+    /** @param from where to begin, in seconds; by default at the beginning, or where the song was left if it remembers that. */
+    fun playAll(tracks: List<Track>, index: Int = 0, from: Double = 0.0) {
+        keepPlace()
         val first = synchronized(lock) { resumeFrom = 0.0; fillQueue(tracks, index); failures = 0; _current.value }
-        if (first != null) start(first)
+        if (first != null) start(first, from)
     }
 
     /** Restores the queue from the last session without starting it. */
@@ -103,6 +110,7 @@ class Player(
     /** Takes up another queue where it was left. It plays on when something was playing. */
     fun switchQueue(tracks: List<Track>, index: Int, positionSec: Double) {
         val playing = synchronized(lock) { opening || engine.state == PlaybackState.Playing } // a song still being opened is on its way
+        keepPlace()
         recordListening()
         if (!playing) replace { engine.stop() }
         val (e, from) = synchronized(lock) {
@@ -162,6 +170,7 @@ class Player(
     }
 
     fun clearQueue() {
+        keepPlace()
         recordListening()
         synchronized(lock) {
             entries.clear()
@@ -209,10 +218,60 @@ class Player(
         order.getOrNull(i) ?: if (wrap) order[(i + order.size) % order.size] else null
     }
 
+    // ---- places in songs, and playback that follows the cursor ---------------------------------
+
+    @Volatile var remember = PlaceMemory.Off
+    private fun remembers(t: Track) = t.id > 0 && remember != PlaceMemory.Off && (remember == PlaceMemory.All || t.durationMs >= 20 * 60_000)
+
+    /** The first and the last ten seconds are no place to go on from. */
+    private fun keepPlace() {
+        val e = _current.value ?: return
+        if (engine.state == PlaybackState.Stopped || engine.currentItem?.tag !== e || !remembers(e.track)) return
+        val ms = (position * 1000).toLong()
+        val place = if (ms > 10_000 && ms < e.track.durationMs - 10_000) ms else 0
+        setPlace(e.track, place)
+    }
+
+    /** The newest places, because writing them down takes its turn. */
+    private val places = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    private fun setPlace(t: Track, ms: Long) { places[t.id] = ms; waiting.execute { library.setResume(t.id, ms) } }
+
+    /** Seconds. May read the database, so only on the workers. */
+    private fun placeOf(t: Track) = if (remembers(t)) (places[t.id] ?: library.resumeOf(t.id)) / 1000.0 else 0.0
+
+    private var cursor: Track? = null
+    private var cursorAfter: QueueEntry? = null // the song the marked one was given out for; short songs are asked for several at a time, and it must come only once
+    /** Whether the song marked in the list is the next to be played, whatever the queue says. */
+    var followCursor = false
+        set(v) { synchronized(lock) { field = v; cursor = null; cursorAfter = null }; engine.invalidateNext() }
+
+    /** Tells which song is marked. Only once it has been played does the queue go on from there. */
+    fun setCursor(track: Track?) {
+        synchronized(lock) {
+            if (!followCursor || cursor?.id == track?.id) return
+            cursor = track
+            cursorAfter = null
+        }
+        engine.invalidateNext()
+    }
+
+    /** The marked song's slot, made right after [before] when it is not in the queue. Under lock. */
+    private fun cursorEntry(before: QueueEntry?): QueueEntry? {
+        val t = cursor?.takeIf { followCursor && it.id != before?.track?.id && (cursorAfter == null || cursorAfter === before) } ?: return null
+        cursorAfter = before
+        entries.firstOrNull { it.track.id == t.id && it.track.uri == t.uri }?.let { return it }
+        val e = QueueEntry(t)
+        entries.add(if (before == null) entries.size else entries.indexOf(before) + 1, e)
+        order.add(if (before == null) order.size else order.indexOf(before) + 1, e)
+        publish()
+        return e
+    }
+
     private fun nextItem(after: PlayItem): PlayItem? = synchronized(lock) {
         if (_sleep.value.afterTrack) return null
         val before = after.tag as QueueEntry
         if (_repeat.value == RepeatMode.One) return item(before)
+        cursorEntry(before)?.let { return item(it) }
         val from = (if (before in order) before else _current.value) ?: return null
         var i = order.indexOf(from) + 1
         if (i >= order.size) { if (_repeat.value != RepeatMode.All) return null; i = 0 }
@@ -221,7 +280,16 @@ class Player(
 
     private fun item(e: QueueEntry): PlayItem {
         val t = e.track
-        return PlayItem(e, t.cueStartMs / 1000.0, t.cueEndMs?.let { it / 1000.0 }, t.gain) { open(t, reading) }
+        return PlayItem(e, t.cueStartMs / 1000.0, t.cueEndMs?.let { it / 1000.0 }, t.gain, { before -> continues((before.tag as QueueEntry).track, e.track) }, inAlbum(e), placeOf(t)) { open(t, reading) }
+    }
+
+    /** Whether [b] comes right after [a] on their album. */
+    private fun continues(a: Track, b: Track) = a.albumKey == b.albumKey && a.album.isNotEmpty() && a.trackNo > 0 &&
+        if (a.discNo == b.discNo) b.trackNo == a.trackNo + 1 else b.discNo == a.discNo + 1 && b.trackNo == 1
+
+    private fun inAlbum(e: QueueEntry) = synchronized(lock) {
+        val i = order.indexOf(e)
+        i > 0 && continues(order[i - 1].track, e.track) || i >= 0 && i + 1 < order.size && continues(e.track, order[i + 1].track)
     }
 
     // ---- transport -----------------------------------------------------------------------------
@@ -251,11 +319,13 @@ class Player(
     }
 
     private fun start(e: QueueEntry, from: Double = 0.0) {
+        keepPlace()
         recordListening()
+        synchronized(lock) { cursorAfter = null }
         _current.value = e
         replace(true) {
             val slow = if (e.track.isNetwork) waiting.schedule({ _messages.tryEmit(t("正在连接“${e.track.displayTitle}”…", "Connecting to “${e.track.displayTitle}”…")) }, 1, TimeUnit.SECONDS) else null
-            try { engine.play(item(e), from) } finally { slow?.cancel(false) }
+            try { item(e).let { engine.play(it, if (from == 0.0) it.from else from) } } finally { slow?.cancel(false) }
             seeks.update { it + 1 }
         }
     }
@@ -275,10 +345,16 @@ class Player(
     }
     fun pause() = order { engine.pause() }
     fun toggle() { if (state.value == PlaybackState.Playing) pause() else play() }
-    fun next() { neighbour(1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; recordListening(true); start(it) } }
+    fun next() {
+        val e = synchronized(lock) { cursorEntry(_current.value) } ?: neighbour(1, true) ?: return
+        synchronized(lock) { resumeFrom = 0.0 }
+        keepPlace()
+        recordListening(true)
+        start(e)
+    }
     /** Restarts the track first, like the iPod did, and goes back only near its beginning. */
     fun previous() { if (position > 3) seek(0.0) else neighbour(-1, true)?.let { synchronized(lock) { resumeFrom = 0.0 }; start(it) } }
-    fun stop() { recordListening(); synchronized(lock) { resumeFrom = 0.0 }; replace { engine.stop() } }
+    fun stop() { keepPlace(); recordListening(); synchronized(lock) { resumeFrom = 0.0 }; replace { engine.stop() } }
     fun seek(seconds: Double) {
         if (engine.state == PlaybackState.Stopped) {
             synchronized(lock) {
@@ -297,6 +373,14 @@ class Player(
         }
         order { if (mine == synchronized(lock) { newestSeek }) { engine.seek(seconds); seeks.update { it + 1 } } }
     }
+    fun setEffects(effects: List<EffectSpec>) = order { engine.setEffects(effects) }
+
+    private val _loop = MutableStateFlow<Pair<Double, Double>?>(null)
+    /** The part of the current song that is repeated, in seconds. */
+    val loop = _loop.asStateFlow()
+    fun setLoop(from: Double, to: Double) = order { engine.setLoop(from, to); _loop.value = engine.loopRange; seeks.update { it + 1 } }
+    fun clearLoop() { engine.clearLoop(); _loop.value = null }
+
     fun apply(settings: EngineSettings) = order { engine.apply(settings); _output.value = engine.outputDescription }
 
     fun setSleepTimer(durationMs: Long?, afterTrack: Boolean = false) {
@@ -331,7 +415,10 @@ class Player(
     private fun itemStarted(item: PlayItem, info: SourceInfo) {
         val e = item.tag as QueueEntry
         recordListening()
+        var heard: QueueEntry? = null
         synchronized(lock) {
+            if (_current.value !== e) heard = _current.value // the one before it came to its end
+            if (cursor?.id == e.track.id) { cursor = null; cursorAfter = null }
             _current.value = e
             failures = 0
             listeningTo = e.track
@@ -339,6 +426,8 @@ class Player(
             startedAt = System.currentTimeMillis()
             listeningSince = if (engine.state == PlaybackState.Playing) SystemClock.elapsedRealtime() else 0
         }
+        heard?.track?.takeIf(::remembers)?.let { setPlace(it, 0) }
+        _loop.value = engine.loopRange
         _playing.value = e.track to info
         _output.value = engine.outputDescription
         seeks.update { it + 1 }
@@ -377,6 +466,7 @@ class Player(
     }
 
     override fun close() {
+        keepPlace()
         recordListening()
         synchronized(lock) { sleepFuture?.cancel(false); sleepFuture = null }
         reading.set(true)

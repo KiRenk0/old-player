@@ -9,6 +9,9 @@ namespace OldPlayer.Core;
 
 public enum RepeatMode { Off, All, One }
 
+/// <summary>Which songs go on where they were left: none, those of twenty minutes and more, or all.</summary>
+public enum PlaceMemory { Off, Long, All }
+
 /// <summary>Identity object for one slot in the queue; the same track may appear twice.</summary>
 public sealed class QueueEntry(Track track)
 {
@@ -47,6 +50,7 @@ public sealed class Player : IDisposable
             bool cleared;
             lock (_lock) { cleared = _sleepAfterTrack; _sleepAfterTrack = false; }
             if (cleared) SleepChanged?.Invoke();
+            if (Current is { } last && Remembers(last)) Library.SetResume(last.Id, 0);
         };
         Engine.Failed += OnFailed;
         _worker = Task.Run(async () => { await foreach (var act in _orders.Reader.ReadAllAsync()) act(); });
@@ -115,9 +119,11 @@ public sealed class Player : IDisposable
 
     // ---- queue ---------------------------------------------------------------------------------
 
-    public void PlayAll(IEnumerable<Track> tracks, int startIndex = 0)
+    /// <param name="from">Where to begin; by default at the beginning, or where the song was left if it remembers that.</param>
+    public void PlayAll(IEnumerable<Track> tracks, int startIndex = 0, TimeSpan from = default)
     {
         QueueEntry? first;
+        KeepPlace();
         lock (_lock)
         {
             _queue.Clear();
@@ -129,7 +135,7 @@ public sealed class Player : IDisposable
             Reorder();
         }
         QueueChanged?.Invoke();
-        if (first != null) Start(first);
+        if (first != null) Start(first, from);
     }
 
     public void Enqueue(IEnumerable<Track> tracks, bool next)
@@ -173,6 +179,7 @@ public sealed class Player : IDisposable
 
     public void ClearQueue()
     {
+        KeepPlace();
         RecordListening();
         bool sleepChanged;
         lock (_lock)
@@ -217,6 +224,7 @@ public sealed class Player : IDisposable
     {
         bool playing;
         lock (_lock) playing = _opening || Engine.State == PlaybackState.Playing; // a song still being opened is on its way
+        KeepPlace();
         RecordListening();
         if (!playing) Replace(Engine.Stop);
         Restore(tracks, index, position);
@@ -268,6 +276,61 @@ public sealed class Player : IDisposable
         return wrap ? _order[(i + _order.Count) % _order.Count] : null;
     }
 
+    // ---- places in songs, and playback that follows the cursor ---------------------------------
+
+    private volatile PlaceMemory _remember;
+    /// <summary>Set anew, it holds for songs that are left from then on.</summary>
+    public PlaceMemory Remember { get => _remember; set => _remember = value; }
+
+    private bool Remembers(Track t) => t.Id > 0 && Remember != PlaceMemory.Off && (Remember == PlaceMemory.All || t.DurationMs >= 20 * 60_000);
+
+    /// <summary>The first and the last ten seconds are no place to go on from.</summary>
+    private void KeepPlace()
+    {
+        QueueEntry? e;
+        lock (_lock) e = _current;
+        if (e is null || Engine.State == PlaybackState.Stopped || !ReferenceEquals(e, Engine.CurrentItem?.Tag) || !Remembers(e.Track)) return;
+        var ms = (long)Position.TotalMilliseconds;
+        Library.SetResume(e.Track.Id, ms > 10_000 && ms < e.Track.DurationMs - 10_000 ? ms : 0);
+    }
+
+    private TimeSpan PlaceOf(Track t) => Remembers(t) ? TimeSpan.FromMilliseconds(Library.ResumeOf(t.Id)) : TimeSpan.Zero;
+
+    private bool _followCursor;
+    private Track? _cursor;
+    private QueueEntry? _cursorAfter; // the song the marked one was given out for; short songs are asked for several at a time, and it must come only once
+
+    /// <summary>Whether the song marked in the list is the next to be played, whatever the queue says.</summary>
+    public bool FollowCursor
+    {
+        get { lock (_lock) return _followCursor; }
+        set { lock (_lock) { _followCursor = value; (_cursor, _cursorAfter) = (null, null); } Engine.InvalidateNext(); }
+    }
+
+    /// <summary>Tells which song is marked. Only once it has been played does the queue go on from there.</summary>
+    public void SetCursor(Track? track)
+    {
+        lock (_lock)
+        {
+            if (!_followCursor || _cursor?.Id == track?.Id) return;
+            (_cursor, _cursorAfter) = (track, null);
+        }
+        Engine.InvalidateNext();
+    }
+
+    /// <summary>The marked song's slot, made right after <paramref name="before"/> when it is not in the queue. Under _lock.</summary>
+    private QueueEntry? CursorEntry(QueueEntry? before)
+    {
+        if (!_followCursor || _cursor is not { } t || t.Id == before?.Track.Id || _cursorAfter != null && _cursorAfter != before) return null;
+        _cursorAfter = before;
+        if (_queue.Find(q => q.Track.Id == t.Id && q.Track.Uri == t.Uri) is { } there) return there;
+        var e = new QueueEntry(t);
+        _queue.Insert(before is null ? _queue.Count : _queue.IndexOf(before) + 1, e);
+        _order.Insert(before is null ? _order.Count : _order.IndexOf(before) + 1, e);
+        ThreadPool.QueueUserWorkItem(_ => QueueChanged?.Invoke());
+        return e;
+    }
+
     private PlayItem? NextItem(PlayItem after)
     {
         lock (_lock)
@@ -275,6 +338,7 @@ public sealed class Player : IDisposable
             if (_sleepAfterTrack) return null;
             var before = (QueueEntry)after.Tag;
             if (_repeat == RepeatMode.One) return ToItem(before);
+            if (CursorEntry(before) is { } marked) return ToItem(marked);
             var from = _order.Contains(before) ? before : _current;
             if (from is null) return null;
             var i = _order.IndexOf(from) + 1;
@@ -291,7 +355,23 @@ public sealed class Player : IDisposable
     {
         var t = e.Track;
         return new PlayItem(e, dop => OpenDecoder(t, dop), TimeSpan.FromMilliseconds(t.CueStartMs),
-            t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain);
+            t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain)
+        {
+            Follows = before => Continues(((QueueEntry)before.Tag).Track, e.Track), InAlbum = StandsInAlbum(e), From = PlaceOf(t),
+        };
+    }
+
+    /// <summary>Whether <paramref name="b"/> comes right after <paramref name="a"/> on their album.</summary>
+    private static bool Continues(Track a, Track b) => a.AlbumKey == b.AlbumKey && a.Album.Length > 0 && a.TrackNo > 0
+        && (a.DiscNo == b.DiscNo ? b.TrackNo == a.TrackNo + 1 : b.DiscNo == a.DiscNo + 1 && b.TrackNo == 1);
+
+    private bool StandsInAlbum(QueueEntry e)
+    {
+        lock (_lock)
+        {
+            var i = _order.IndexOf(e);
+            return i > 0 && Continues(_order[i - 1].Track, e.Track) || i >= 0 && i + 1 < _order.Count && Continues(e.Track, _order[i + 1].Track);
+        }
     }
 
     private FFmpegDecoder OpenDecoder(Track t, bool dop)
@@ -340,8 +420,10 @@ public sealed class Player : IDisposable
 
     private void Start(QueueEntry e, TimeSpan from = default)
     {
+        KeepPlace();
         RecordListening();
-        lock (_lock) SetCurrent(e);
+        lock (_lock) { SetCurrent(e); _cursorAfter = null; }
+        if (from == TimeSpan.Zero) from = PlaceOf(e.Track);
         Replace(() =>
         {
             using var slow = new Timer(_ => Error?.Invoke(Tr($"正在连接“{e.Track.DisplayTitle}”…", $"Connecting to “{e.Track.DisplayTitle}”…")), null, e.Track.IsNetwork ? 1000 : Timeout.Infinite, Timeout.Infinite);
@@ -382,6 +464,13 @@ public sealed class Player : IDisposable
         StateChanged?.Invoke(Engine.State); // the output's description may be a new one
     });
 
+    public void SetEffects(IReadOnlyList<EffectSpec> effects) => Order(() => Engine.SetEffects(effects));
+
+    /// <summary>Repeats a part of the current song until <see cref="ClearLoop"/> or another song.</summary>
+    public void SetLoop(TimeSpan from, TimeSpan to) => Order(() => { Engine.SetLoop(from, to); LoopChanged?.Invoke(); });
+    public void ClearLoop() { Engine.ClearLoop(); LoopChanged?.Invoke(); }
+    public event Action? LoopChanged;
+
     public void PlayEntry(QueueEntry e)
     {
         lock (_lock) _resumeFrom = TimeSpan.Zero;
@@ -406,8 +495,9 @@ public sealed class Player : IDisposable
     public void Next()
     {
         QueueEntry? e;
-        lock (_lock) { e = Neighbour(1, true); if (e != null) _resumeFrom = TimeSpan.Zero; }
+        lock (_lock) { e = CursorEntry(_current) ?? Neighbour(1, true); if (e != null) _resumeFrom = TimeSpan.Zero; }
         if (e is null) return;
+        KeepPlace();
         RecordListening(true);
         Start(e);
     }
@@ -421,7 +511,7 @@ public sealed class Player : IDisposable
         if (e != null) Start(e);
     }
 
-    public void Stop() { RecordListening(); lock (_lock) _resumeFrom = TimeSpan.Zero; Replace(Engine.Stop); }
+    public void Stop() { KeepPlace(); RecordListening(); lock (_lock) _resumeFrom = TimeSpan.Zero; Replace(Engine.Stop); }
 
     public void SetSleepTimer(TimeSpan? duration, bool afterTrack = false)
     {
@@ -461,12 +551,17 @@ public sealed class Player : IDisposable
     {
         var e = (QueueEntry)item.Tag;
         RecordListening();
+        QueueEntry? heard = null;
         lock (_lock)
         {
+            if (_current != e) heard = _current; // the one before it came to its end
+            if (_cursor?.Id == e.Track.Id) (_cursor, _cursorAfter) = (null, null);
             SetCurrent(e);
             if (Engine.State != PlaybackState.Stopped) _resumeFrom = TimeSpan.Zero;
             _failures = 0;
         }
+        if (heard != null && Remembers(heard.Track)) Library.SetResume(heard.Track.Id, 0);
+        LoopChanged?.Invoke();
         _listeningSince = DateTimeOffset.UtcNow;
         _listeningTo = e.Track;
         if (Engine.State == PlaybackState.Playing) _listening.Restart(); else _listening.Reset();
@@ -561,6 +656,7 @@ public sealed class Player : IDisposable
 
     public void Dispose()
     {
+        KeepPlace();
         RecordListening();
         lock (_lock) { _sleepTimer?.Dispose(); _sleepTimer = null; }
         _reading.Cancel();

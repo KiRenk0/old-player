@@ -282,6 +282,9 @@ public sealed class LibraryDb : IDisposable
     public void SetLyricOffset(long id, int offsetMs) =>
         Execute("UPDATE tracks SET lyric_offset_ms=$o WHERE id=$i", ("$o", offsetMs), ("$i", id));
 
+    /// <summary>Where a song was left, 0 for its beginning.</summary>
+    public long ResumeOf(long id) { lock (_lock) { using var c = Command("SELECT resume_ms FROM tracks WHERE id=$i", ("$i", id)); return c.ExecuteScalar() is long ms ? ms : 0; } }
+
     public void SetResume(long id, long positionMs) =>
         Execute("UPDATE tracks SET resume_ms=$p WHERE id=$i", ("$p", Math.Max(0, positionMs)), ("$i", id));
 

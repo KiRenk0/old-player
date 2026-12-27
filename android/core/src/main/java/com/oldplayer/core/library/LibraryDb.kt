@@ -146,6 +146,8 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     fun setRating(id: Long, rating: Int) = writableDatabase.execSQL("UPDATE tracks SET rating=? WHERE id=?", arrayOf<Any>(rating.coerceIn(0, 5), id))
     fun setLyricOffset(id: Long, offsetMs: Int) = writableDatabase.execSQL("UPDATE tracks SET lyric_offset_ms=? WHERE id=?", arrayOf<Any>(offsetMs, id))
 
+    /** Where a song was left, 0 for its beginning. */
+    fun resumeOf(id: Long): Long = readableDatabase.rawQuery("SELECT resume_ms FROM tracks WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.getLong(0) else 0L }
     fun setResume(id: Long, positionMs: Long) = writableDatabase.execSQL("UPDATE tracks SET resume_ms=? WHERE id=?", arrayOf<Any>(maxOf(0, positionMs), id))
     fun recordSkip(id: Long) = writableDatabase.execSQL("UPDATE tracks SET skip_count=skip_count+1 WHERE id=?", arrayOf<Any>(id))
 

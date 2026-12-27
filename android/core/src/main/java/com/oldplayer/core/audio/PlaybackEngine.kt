@@ -1,5 +1,6 @@
 package com.oldplayer.core.audio
 
+import com.oldplayer.core.t
 import java.io.Closeable
 import java.io.InterruptedIOException
 import java.util.concurrent.Executors
@@ -16,13 +17,34 @@ enum class OutputMode { Standard, Source, BitPerfect }
 class ReadCancelled : InterruptedIOException("cancelled")
 
 /** One thing to play. Start and end (seconds) cut a CUE track out of a longer file. */
-class PlayItem(val tag: Any, val start: Double = 0.0, val end: Double? = null, val gain: ReplayGain = ReplayGain(), val open: () -> PcmSource)
+class PlayItem(
+    val tag: Any, val start: Double = 0.0, val end: Double? = null, val gain: ReplayGain = ReplayGain(),
+    /** Whether it continues the item given, as the next song of an album does. A smart crossfade leaves such a join alone. */
+    val follows: (PlayItem) -> Boolean = { false },
+    /** Whether it stands among songs of its album; see [ReplayGainMode.Auto]. */
+    val inAlbum: Boolean = false,
+    /** Where to begin when it comes after another one, for songs that remember their place. */
+    val from: Double = 0.0,
+    val open: () -> PcmSource,
+)
 
 data class EngineSettings(
     val output: OutputMode = OutputMode.Standard, val crossfadeSeconds: Double = 0.0,
     val replayGain: ReplayGainMode = ReplayGainMode.Off, val replayGainPreampDb: Double = 0.0,
     val playbackSpeed: Double = 1.0,
+    /** From -12 to 12. Does not change the speed. */
+    val pitchSemitones: Double = 0.0,
+    /** Fades out and in when music is paused, stopped, jumped in or replaced; 0 for not at all. */
+    val fadeMs: Int = 0,
+    /** Does not crossfade between songs of an album that follow each other. */
+    val smartCrossfade: Boolean = false,
+    val skipSilence: Boolean = false,
+    /** The loudest the player gets, from 0 to 1, whatever the volume of the phone. */
+    val volumeLimit: Double = 1.0,
 )
+
+/** What happens to the sound between the file and the device. */
+class SignalPath(val source: SourceInfo, val outputRate: Int, val outputChannels: Int, val output: String, val resampled: Boolean, val untouched: Boolean, val steps: List<String>)
 
 data class OutputRequest(val mode: OutputMode, val sampleRate: Int, val channels: Int, val bits: Int)
 
@@ -98,6 +120,15 @@ class PlaybackEngine(
 
     private var eq: Equalizer? = null
     private var peq: ParametricEqualizer? = null
+    @Volatile private var chain: EffectChain? = null
+    @Volatile var effects = EffectBook.usual; private set
+    private class Loop(val item: PlayItem, val from: Double, val to: Double)
+    @Volatile private var loop: Loop? = null
+    private var fade = 1f // moves towards fadeTarget, one step a frame
+    @Volatile private var fadeTarget = 1f
+    @Volatile private var silent = java.util.concurrent.CountDownLatch(0)
+    /** Reads an impulse response at a sample rate; null when it cannot be read. */
+    var impulse: (file: String, rate: Int) -> Array<FloatArray>? = { _, _ -> null }
     private val sing = SingStage(ringLock, ::ringNow, ::copyMix, cutter) { s -> runCatching { events.execute { onSingState(s) } } }
     private var epoch = 0 // counts the starts, so that the voice of an old one is never used
     private var limiter: Limiter? = null
@@ -150,6 +181,73 @@ class PlaybackEngine(
 
     val isDspBypass: Boolean get() = bypass
 
+    /** The order of the effects. May read a file, so not from the screen's thread. */
+    fun setEffects(list: List<EffectSpec>): Unit = synchronized(control) {
+        effects = EffectBook.tidy(list)
+        chain?.set(effects)
+    }
+
+    // ---- repeating a part ----------------------------------------------------------------------
+
+    /** The part that is repeated, in seconds, when it is one of the item being heard. */
+    val loopRange: Pair<Double, Double>? get() = loop?.takeIf { it.item === audible?.item }?.let { it.from to it.to }
+
+    /** Plays a part of the current item over and over, without a gap. Nothing happens when the part is shorter than a twentieth of a second. */
+    fun setLoop(from: Double, to: Double): Unit = synchronized(control) {
+        val s = audible ?: return
+        if (to - from < 0.05 || s.length > 0 && from > s.length - 0.05) return
+        loop = Loop(s.item, from, to)
+        val at = position
+        // Music beyond the end has been decoded already, so begin anew.
+        startLocked(s.item, if (at >= from && at < to - 0.02) at else from, state == PlaybackState.Paused)
+    }
+
+    fun clearLoop() { loop = null; wake() }
+
+    // ---- what happens to the sound -------------------------------------------------------------
+
+    val path: SignalPath? get() {
+        val s = audible ?: return null
+        val o = output ?: return null
+        val rate = if (s.info.isDsd) 176400 else s.info.sampleRate
+        fun khz(r: Int) = (if (r % 1000 == 0) "${r / 1000}" else "${r / 100 / 10.0}") + " kHz"
+        fun signed(v: Double) = String.format(java.util.Locale.ROOT, "%+.1f", v)
+        val steps = ArrayList<String>()
+        if (s.info.isDsd) steps += t("DSD 转 PCM ${khz(rate)}", "DSD to PCM ${khz(rate)}")
+        if (rate != o.sampleRate) steps += t("重采样 ${khz(rate)} → ${khz(o.sampleRate)}", "Resampled ${khz(rate)} → ${khz(o.sampleRate)}")
+        if (s.info.channels != o.channels) steps += t("声道 ${s.info.channels} → ${o.channels}", "Channels ${s.info.channels} → ${o.channels}")
+        if (!bypass) {
+            val gain = 20 * log10(gainOf(s.item).toDouble())
+            if (abs(gain) > 0.005) steps += t("响度平衡 ${signed(gain)} dB", "Levelling ${signed(gain)} dB")
+            if (settings.skipSilence) steps += t("跳过静音", "Silence left out")
+            if (abs(s.speed - 1) > 1e-4) steps += t("速度 ${s.speed}x", "Speed ${s.speed}x")
+            if (Tempo.ratioOf(settings.pitchSemitones) != 1.0) steps += t("音高 ${signed(settings.pitchSemitones)} 半音", "Pitch ${signed(settings.pitchSemitones)} semitones")
+            if (sing.state != SingState.Off) steps += t("人声分离", "Voice separation")
+            for (e in effects) if (when (e.kind) { EffectKind.Equalizer -> eqEnabled; EffectKind.Parametric -> peqEnabled && peqBands.isNotEmpty(); else -> e.on }) steps += e.kind.title
+            val limit = loudest()
+            if (limit < 1f) steps += t("音量上限 ${signed(20 * log10(limit.toDouble().coerceAtLeast(1e-5)))} dB", "Volume limit ${signed(20 * log10(limit.toDouble().coerceAtLeast(1e-5)))} dB")
+        }
+        return SignalPath(s.info, o.sampleRate, o.channels, o.description, rate != o.sampleRate, steps.isEmpty(), steps)
+    }
+
+    /** The curve matches perceived loudness. */
+    private fun loudest() = settings.volumeLimit.coerceIn(0.0, 1.0).toFloat().let { it * it }
+
+    private fun gainOf(item: PlayItem) = item.gain.linear(
+        if (settings.replayGain != ReplayGainMode.Auto) settings.replayGain else if (item.inAlbum) ReplayGainMode.Album else ReplayGainMode.Track, settings.replayGainPreampDb)
+
+    // ---- fades ---------------------------------------------------------------------------------
+
+    /** Waits until nothing is heard any more. Under [control], which only the player's worker takes for long. */
+    private fun fadeOutLocked() {
+        val o = output ?: return
+        if (settings.fadeMs <= 0 || bypass || endRaised) return
+        val quiet = java.util.concurrent.CountDownLatch(1)
+        silent = quiet
+        fadeTarget = 0f
+        if (quiet.await(settings.fadeMs + 500L, TimeUnit.MILLISECONDS)) Thread.sleep(o.latencyFrames * 1000 / o.sampleRate)
+    }
+
     fun apply(wanted: EngineSettings): Unit = synchronized(control) {
         val reopen = wanted.output != settings.output
         settings = wanted
@@ -169,6 +267,7 @@ class PlaybackEngine(
     }
 
     val duration: Double get() = audible?.length ?: 0.0
+    val currentItem: PlayItem? get() = audible?.item
 
     private fun heard(o: Output) = max(0, read - o.latencyFrames)
 
@@ -176,19 +275,23 @@ class PlaybackEngine(
 
     fun pause(): Unit = synchronized(control) {
         if (state != PlaybackState.Playing) return
+        changeState(PlaybackState.Paused) // first, so the button does not wait for the fade
+        fadeOutLocked()
         output?.pause()
-        changeState(PlaybackState.Paused)
     }
 
     fun resume(): Unit = synchronized(control) {
         if (state != PlaybackState.Paused) return
+        fadeTarget = 1f
         output?.play()
         changeState(PlaybackState.Playing)
     }
 
     fun stop(): Unit = synchronized(control) {
+        if (state == PlaybackState.Playing) fadeOutLocked()
         teardown()
         closeOutput()
+        loop = null
         audible = null
         changeState(PlaybackState.Stopped)
     }
@@ -210,9 +313,15 @@ class PlaybackEngine(
         var voice: Voice? = null
         try {
             voice = Voice(item, item.open()) // may take a while over a network; the old song goes on until the new one is there
+            if (state == PlaybackState.Playing) fadeOutLocked()
             teardown()
             ensureOutput(voice.source)
             prepare(voice, from)
+            if (loop?.item !== item) loop = null
+            chain!!.reset()
+            // A song begins as it is; in the middle of one the fade has to come in again.
+            fade = if (from > 0 && settings.fadeMs > 0) 0f else 1f
+            fadeTarget = 1f
             val info = voice.source.info
             val o = output!!
             val first = voice
@@ -268,8 +377,11 @@ class PlaybackEngine(
         val o = createOutput(wanted, ::fill, ::broken)
         output = o
         outputDescription = o.description
-        eq = Equalizer(o.sampleRate, o.channels).apply { set(eqEnabled, eqPreamp, eqGains) }
-        peq = ParametricEqualizer(o.sampleRate, o.channels).apply { set(peqEnabled, peqPreamp, peqBands) }
+        val first = Equalizer(o.sampleRate, o.channels).apply { set(eqEnabled, eqPreamp, eqGains) }
+        val second = ParametricEqualizer(o.sampleRate, o.channels).apply { set(peqEnabled, peqPreamp, peqBands) }
+        eq = first
+        peq = second
+        chain = EffectChain(o.sampleRate, o.channels, first, second) { file, rate -> impulse(file, rate) }.apply { set(effects) }
         limiter = Limiter(o.sampleRate, o.channels)
         bypass = o.exact
     }
@@ -281,7 +393,7 @@ class PlaybackEngine(
         if (start > 0) voice.source.seek(start)
         voice.item.end?.let { voice.frameLimit = Math.round((it - voice.item.start) * o.sampleRate) }
         voice.framesRead = (from * o.sampleRate).toLong()
-        voice.gain = if (bypass) 1f else voice.item.gain.linear(settings.replayGain, settings.replayGainPreampDb)
+        voice.gain = if (bypass) 1f else gainOf(voice.item)
     }
 
     // ---- decode thread -------------------------------------------------------------------------
@@ -294,13 +406,20 @@ class PlaybackEngine(
         val rate = o.sampleRate
         val block = FloatArray(2048 * channels)
         val mix = FloatArray(block.size)
-        val stretcher = TimeStretcher(rate, channels)
+        val stretcher = Tempo(rate, channels)
+        val silence = SilenceGate(rate, channels)
         var activeSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
-        stretcher.setSpeed(activeSpeed)
+        var activePitch = if (bypass) 1.0 else Tempo.ratioOf(settings.pitchSemitones)
+        stretcher.set(activeSpeed, activePitch)
         var nextAsked = false
         var quiet = false
         var fadeTotal = 0L
         var fadeDone = 0L // fadeTotal is non-zero while crossfading into `next`
+        fun rewind(part: Loop) {
+            current.source.seek(current.item.start + part.from)
+            current.framesRead = (part.from * rate).toLong()
+            addSegment(current, activeSpeed)
+        }
         try {
             while (!stopping) {
                 if (nextInvalidated && fadeTotal == 0L) {
@@ -310,31 +429,39 @@ class PlaybackEngine(
                     nextAsked = false
                 }
                 val wantedSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
-                if (abs(wantedSpeed - activeSpeed) > 1e-4) {
+                val wantedPitch = if (bypass) 1.0 else Tempo.ratioOf(settings.pitchSemitones)
+                if (abs(wantedSpeed - activeSpeed) > 1e-4 || wantedPitch != activePitch) {
                     if (!stretcher.isBypass) {
                         val (data, count) = stretcher.flush()
                         if (count > 0) writeWaiting(data, count)
                     }
                     activeSpeed = wantedSpeed
-                    stretcher.setSpeed(activeSpeed)
+                    activePitch = wantedPitch
+                    stretcher.set(activeSpeed, activePitch)
                     synchronized(ringLock) { segments.addLast(Segment(written, current.framesRead, current.item, current.source.info, current.length, activeSpeed)) }
                 }
                 if (!waitForRoom(block.size / channels)) continue
 
-                val remaining = if (current.length > 0) (current.length * rate).toLong() - current.framesRead else Long.MAX_VALUE
-                val fade = if (bypass) 0 else (settings.crossfadeSeconds * rate).toLong()
+                val part = loop?.takeIf { it.item === current.item && fadeTotal == 0L }
+                val loopEnd = if (part == null) Long.MAX_VALUE else (part.to * rate).toLong()
+                if (part != null && current.framesRead >= loopEnd) { rewind(part); continue }
+
+                val remaining = if (part == null && current.length > 0) (current.length * rate).toLong() - current.framesRead else Long.MAX_VALUE
+                var fade = if (bypass) 0L else (settings.crossfadeSeconds * rate).toLong()
 
                 if (!nextAsked && remaining < fade + rate * 5L) {
                     nextAsked = true
                     next = openNext(current.item)
                 }
+                if (settings.smartCrossfade && fadeTotal == 0L && next?.let { it.item.follows(current.item) } == true) fade = 0
                 if (fadeTotal == 0L && fade > 0 && next != null && remaining <= fade && compatible(next, o)) {
                     fadeTotal = max(1, min(fade, remaining))
                     fadeDone = 0
                     addSegment(next, activeSpeed)
                 }
 
-                val frames = current.read(block)
+                val frames = current.read(block, min((block.size / channels).toLong(), loopEnd - current.framesRead).toInt())
+                if (frames == 0 && part != null) { rewind(part); continue }
                 if (fadeTotal > 0) {
                     // Keep reading the new track even if the old one ended slightly early.
                     val coming = next!!
@@ -361,7 +488,21 @@ class PlaybackEngine(
                     continue
                 }
                 if (frames > 0) {
-                    writeStretched(stretcher, block, frames * channels)
+                    if (!settings.skipSilence || bypass) {
+                        silence.reset()
+                        writeStretched(stretcher, block, frames * channels)
+                        continue
+                    }
+                    val skipped = silence.skipping
+                    silence.look(block, frames)
+                    val keep = silence.keep
+                    val on = silence.resume
+                    if (keep > 0) writeStretched(stretcher, block, keep * channels)
+                    if (on < frames) {
+                        if (skipped || on > keep) synchronized(ringLock) { segments.addLast(Segment(written, current.framesRead - frames + on, current.item, current.source.info, current.length, activeSpeed)) }
+                        block.copyInto(block, 0, on * channels, frames * channels)
+                        writeStretched(stretcher, block, (frames - on) * channels)
+                    }
                     continue
                 }
 
@@ -381,6 +522,7 @@ class PlaybackEngine(
                 current = coming
                 next = null
                 nextAsked = false
+                silence.reset()
             }
         } catch (_: ReadCancelled) {
             quiet = true // something new is about to start
@@ -403,7 +545,7 @@ class PlaybackEngine(
             last = item
             try {
                 val voice = Voice(item, item.open())
-                if (compatible(voice, output!!)) prepare(voice, 0.0)
+                if (compatible(voice, output!!)) prepare(voice, item.from)
                 return voice
             } catch (e: ReadCancelled) {
                 throw e
@@ -416,7 +558,7 @@ class PlaybackEngine(
 
     private fun compatible(v: Voice, o: Output) = o.satisfies(request(v.source))
 
-    private fun writeStretched(stretcher: TimeStretcher, samples: FloatArray, count: Int) {
+    private fun writeStretched(stretcher: Tempo, samples: FloatArray, count: Int) {
         if (stretcher.isBypass) { write(samples, count); return }
         val (data, outCount) = stretcher.process(samples, count)
         if (outCount > 0) writeWaiting(data, outCount)
@@ -442,7 +584,7 @@ class PlaybackEngine(
         }
     }
 
-    private fun addSegment(v: Voice, speed: Double = 1.0) = synchronized(ringLock) { segments.addLast(Segment(written, 0, v.item, v.source.info, v.length, speed)) }
+    private fun addSegment(v: Voice, speed: Double) = synchronized(ringLock) { segments.addLast(Segment(written, v.framesRead, v.item, v.source.info, v.length, speed)) }
 
     private val singing get() = sing.wanted && canSing
 
@@ -493,7 +635,8 @@ class PlaybackEngine(
             channels = ringChannels
             sings = !bypass && channels == 2
             val now = ringNow()
-            frames = if (sings && sing.hold(now)) 0 else min((size / channels).toLong(), written - read).toInt()
+            val held = fadeTarget == 0f && fade == 0f // faded out: the music waits here
+            frames = if (held || sings && sing.hold(now)) 0 else min((size / channels).toLong(), written - read).toInt()
             if (sings && frames > 0) sing.take(now, frames)
             if (frames > 0) {
                 val at = (read * channels % ring.size).toInt()
@@ -509,11 +652,27 @@ class PlaybackEngine(
         buffer.fill(0f, count, size)
         if (count > 0) {
             if (sings) sing.mix(buffer, count)
-            if (!bypass) { eq?.process(buffer, count); peq?.process(buffer, count) }
+            if (!bypass) chain?.process(buffer, count)
             tap.write(buffer, count)
-            if (!bypass) limiter?.process(buffer, count)
+            if (!bypass) {
+                val limit = loudest()
+                if (limit < 1f) for (i in 0 until count) buffer[i] *= limit
+                limiter?.process(buffer, count)
+                if (fadeTarget < 1f || fade < 1f) fade(buffer, frames, channels)
+            }
         }
+        if (fadeTarget == 0f && (fade == 0f || frames == 0)) { fade = 0f; silent.countDown() }
         checkProgress()
+    }
+
+    private fun fade(buffer: FloatArray, frames: Int, channels: Int) {
+        val target = fadeTarget
+        val step = if (settings.fadeMs > 0) 1000f / (settings.fadeMs * output!!.sampleRate.toLong()) else 1f
+        for (f in 0 until frames) {
+            fade = if (fade < target) min(target, fade + step) else max(target, fade - step)
+            val gain = fade * fade * (3 - 2 * fade)
+            for (c in 0 until channels) buffer[f * channels + c] *= gain
+        }
     }
 
     private fun checkProgress() {
@@ -542,7 +701,7 @@ class PlaybackEngine(
             synchronized(control) {
                 if (!endRaised) return@synchronized // something else was started meanwhile
                 val following = reopen
-                if (following != null) startLocked(following, 0.0, false)
+                if (following != null) startLocked(following, following.from, false)
                 else {
                     stop()
                     onFinished()
