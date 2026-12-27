@@ -110,6 +110,14 @@ public sealed class Settings
     public bool GlobalHotkeysEnabled { get; set; }
     public Dictionary<string, string> GlobalHotkeys { get; set; } = [];
 
+    // Stage 5 UI features: all off / classic defaults so all 8 skins remain untouched.
+    public string MeterMode { get; set; } = "Off";
+    public bool WaveformSeek { get; set; }
+    public string WmpLayout { get; set; } = "";
+    public LookPrefs Look { get; set; } = new();
+    public bool TaskbarPlayer { get; set; }
+    public bool TaskbarPlayerRight { get; set; }
+
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;
     public long QueuePositionMs { get; set; }

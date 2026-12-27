@@ -5,8 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -36,6 +38,11 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
     private var session: MediaLibrarySession? = null
     private val thumbCache = LruCache<String, ByteArray>(48)
     private val connectedCarClients = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    private val tapDetector = HeadsetTapDetector()
+    private val tapHandler = Handler(Looper.getMainLooper())
+    private val tapTick = Runnable {
+        tapDetector.tick(android.os.SystemClock.uptimeMillis())?.let { runHeadsetAction(Music.of(this), it) }
+    }
 
     private fun publishConnectedCarClient() {
         val label = synchronized(connectedCarClients) {
@@ -61,6 +68,64 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    @OptIn(UnstableApi::class)
+    override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+        val music = Music.of(this)
+        val buttons = HeadsetButtons.parse(music.settings.headsetButtonsJson)
+        if (buttons.isDefault) return super.onMediaButtonEvent(session, controllerInfo, intent)
+        val ev = @Suppress("DEPRECATION") intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            ?: return super.onMediaButtonEvent(session, controllerInfo, intent)
+        if (ev.keyCode != KeyEvent.KEYCODE_HEADSETHOOK && ev.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            return super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        when (ev.action) {
+            KeyEvent.ACTION_DOWN -> if (ev.repeatCount == 0) {
+                tapDetector.down(now)
+                tapHandler.removeCallbacks(tapTick)
+                tapHandler.postDelayed(tapTick, HeadsetTapDetector.LONG_PRESS_MS + 10)
+            }
+            KeyEvent.ACTION_UP -> {
+                tapHandler.removeCallbacks(tapTick)
+                val fired = tapDetector.up(now)
+                if (fired != null) runHeadsetAction(music, fired)
+                else tapHandler.postDelayed(tapTick, HeadsetTapDetector.MULTI_TAP_WINDOW_MS + 10)
+            }
+        }
+        return true
+    }
+
+    private fun runHeadsetAction(music: Music, tap: HeadsetTap) {
+        val action = HeadsetButtons.parse(music.settings.headsetButtonsJson).actionFor(tap)
+        val p = music.player
+        when (action) {
+            HeadsetAction.PlayPause -> if (p.state.value == PlaybackState.Playing) p.pause() else p.play()
+            HeadsetAction.Next -> p.next()
+            HeadsetAction.Previous -> p.previous()
+            HeadsetAction.ToggleFavorite -> {
+                val cur = p.current.value?.track ?: return
+                if (cur.id > 0) {
+                    val nextRating = if (cur.rating >= 4) 0 else 5
+                    p.refresh(mapOf(cur.id to cur.copy(rating = nextRating)))
+                    music.scope.launch(Dispatchers.IO) { music.db.setRating(cur.id, nextRating); music.changes.update { it + 1 } }
+                }
+            }
+            HeadsetAction.SeekForward10 -> p.seek((p.position + 10.0).coerceAtLeast(0.0))
+            HeadsetAction.SeekBack10 -> p.seek((p.position - 10.0).coerceAtLeast(0.0))
+            HeadsetAction.VolumeUp -> getSystemService(android.media.AudioManager::class.java)?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)
+            HeadsetAction.VolumeDown -> getSystemService(android.media.AudioManager::class.java)?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)
+            HeadsetAction.AddBookmark -> {
+                val cur = p.current.value?.track ?: return
+                if (cur.id > 0) music.scope.launch(Dispatchers.IO) {
+                    music.db.addBookmark(cur.id, (p.position * 1000).toLong().coerceAtLeast(0L), t("书签", "Bookmark"))
+                    music.changes.update { it + 1 }
+                }
+            }
+            HeadsetAction.ToggleSing -> { /* handled in UI when active */ }
+            HeadsetAction.None -> {}
+        }
+    }
 
     @OptIn(UnstableApi::class)
     private fun customButtons(music: Music): ImmutableList<CommandButton> {
@@ -340,6 +405,7 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
     }
 
     override fun onDestroy() {
+        tapHandler.removeCallbacks(tapTick)
         connectedCarClients.clear()
         Music.of(this).connectedCarClient.value = null
         session?.run { player.release(); release() }

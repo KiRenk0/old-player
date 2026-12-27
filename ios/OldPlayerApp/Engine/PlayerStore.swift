@@ -89,6 +89,7 @@ final class PlayerStore: ObservableObject {
     private(set) lazy var fileDesk = FileDesk(self)
     private(set) lazy var sound = SoundBook(store: self)
     private(set) lazy var desk = LyricDesk(store: self)
+    private(set) lazy var stage5 = UiStage5(settings: settings)
 
     /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
@@ -218,6 +219,19 @@ final class PlayerStore: ObservableObject {
         shelf.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
                 publisher?.send()
+            }
+            .store(in: &cancellables)
+        stage5.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
+        $currentTrack
+            .removeDuplicates(by: { $0?.uri == $1?.uri && $0?.cueStartMs == $1?.cueStartMs })
+            .sink { [weak self] tr in
+                guard let self else { return }
+                self.stage5.refreshWaveform(for: tr)
+                self.stage5.refreshAccent(from: tr.flatMap { ArtworkCache.shared.cached(for: $0.uri) })
             }
             .store(in: &cancellables)
         reloadFromDb()
@@ -1191,7 +1205,15 @@ final class PlayerStore: ObservableObject {
             lyricCentered: desk.look.centered,
             lyricSpacing: desk.look.spacing,
             lyricBlur: desk.look.blur,
-            lyricGlow: desk.look.glow
+            lyricGlow: desk.look.glow,
+            meterMode: settings.meterMode,
+            waveformSeek: settings.waveformSeek,
+            wmpLayout: settings.wmpLayoutJson,
+            coverColor: stage5.look.coverColor,
+            customFont: stage5.look.customFont,
+            darkMode: stage5.look.darkMode,
+            lowSpecMode: stage5.look.lowSpecMode,
+            songMenu: settings.songMenuJson
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1244,6 +1266,18 @@ final class PlayerStore: ObservableObject {
             if let v = s.lyricBlur { look.blur = v }
             if let v = s.lyricGlow { look.glow = v }
             desk.setLook(look)
+            if let v = s.meterMode, let mm = MeterMode(rawValue: v) { stage5.setMeterMode(mm) }
+            if let v = s.waveformSeek { stage5.setWaveformSeek(v, currentTrack: currentTrack) }
+            if let v = s.wmpLayout { stage5.updateWmpLayout(WmpLayout.parse(v)) }
+            if s.coverColor != nil || s.customFont != nil || s.darkMode != nil || s.lowSpecMode != nil {
+                var n = stage5.look
+                if let v = s.coverColor { n.coverColor = v }
+                if let v = s.customFont { n.customFont = v }
+                if let v = s.darkMode { n.darkMode = v }
+                if let v = s.lowSpecMode { n.lowSpecMode = v }
+                stage5.updateLook(n, coverImage: currentTrack.flatMap { ArtworkCache.shared.cached(for: $0.uri) })
+            }
+            if let v = s.songMenu { stage5.updateSongMenu(SongMenuConfig.parse(v)) }
             reloadFromDb()
             sound.reloadBookmarks()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))

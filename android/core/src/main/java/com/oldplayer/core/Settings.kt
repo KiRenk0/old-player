@@ -180,4 +180,27 @@ class Settings(context: Context) {
     var queueIndex by number(-1)
     var queuePositionMs by longNumber(0L)
     var sources by text("[]")
+
+    // Stage 5 UI features: all off / classic defaults so skins remain untouched.
+    var meterMode by text(MeterMode.Off.name)
+    var waveformSeek by flag(false)
+    var wmpLayoutJson by text("")
+    var coverColor by flag(false)
+    var backgroundPath by text("")
+    var backgroundOpacity by decimal(0.28f)
+    var backgroundBlur by decimal(12f)
+    var customFont by text("")
+    var darkMode by flag(false)
+    var immersiveMode by flag(false)
+    var lowSpecMode by flag(false)
+    var songMenuJson by text("")
+    var headsetButtonsJson by text("")
+
+    var lookPrefs: LookPrefs
+        get() = LookPrefs(coverColor, backgroundPath, backgroundOpacity.toDouble(), backgroundBlur.toDouble(), customFont, darkMode, immersiveMode, lowSpecMode)
+        set(v) {
+            coverColor = v.coverColor; backgroundPath = v.backgroundPath; backgroundOpacity = v.backgroundOpacity.toFloat()
+            backgroundBlur = v.backgroundBlur.toFloat(); customFont = v.customFont; darkMode = v.darkMode
+            immersiveMode = v.immersiveMode; lowSpecMode = v.lowSpecMode
+        }
 }

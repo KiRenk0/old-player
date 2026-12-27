@@ -11,7 +11,10 @@ public sealed record BackupSettings(
     bool? VizLowRes = null, bool? ShowReading = null, bool? ShowTranslation = null, bool? SmartMix = null,
     double? PitchSemitones = null, int? FadeMs = null, bool? SmartCrossfade = null, bool? SkipSilence = null, double? VolumeLimit = null,
     string? RememberPlaces = null, bool? FollowCursor = null, string? Effects = null, string? SoundPresets = null,
-    double? LyricScale = null, bool? LyricCentered = null, double? LyricSpacing = null, bool? LyricBlur = null, bool? LyricGlow = null)
+    double? LyricScale = null, bool? LyricCentered = null, double? LyricSpacing = null, bool? LyricBlur = null, bool? LyricGlow = null,
+    string? MeterMode = null, bool? WaveformSeek = null, string? WmpLayout = null,
+    bool? CoverColor = null, string? CustomFont = null, bool? DarkMode = null, bool? LowSpecMode = null,
+    string? SongMenu = null, string? HeadsetButtons = null)
 {
     // Read the earlier names only when no current value was supplied to the constructor.
     public bool? LyricRoman { init => ShowReading ??= value; }

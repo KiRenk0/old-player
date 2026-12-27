@@ -80,6 +80,34 @@ private struct WmpPalette {
         )
     }
 
+    func applyingAppearance(look: LookPrefs, palette: AccentPalette?) -> WmpPalette {
+        guard look.darkMode || (look.coverColor && palette != nil) else { return self }
+        let acc = (look.coverColor && palette != nil) ? Color(hex: palette!.accent.value) : accent
+        let dark = look.darkMode
+        return WmpPalette(
+            frame: dark ? vGrad(0x14171C, 0x101318) : frame,
+            tabs: dark ? vGrad(0x1B1F26, 0x14171C) : tabs,
+            tabOn: (look.coverColor && palette != nil) ? LinearGradient(colors: [acc.opacity(0.35), acc.opacity(0.2)], startPoint: .top, endPoint: .bottom) : tabOn,
+            tabOnText: dark ? .white : tabOnText,
+            tabLine: (look.coverColor && palette != nil) ? acc : tabLine,
+            bar: dark ? vGrad(0x161A20, 0x101318) : bar,
+            barText: dark ? Color(hex: 0xECF1F7) : barText,
+            barDim: dark ? Color(hex: 0x98A4B3) : barDim,
+            paneBack: dark ? Color(hex: 0x1A1E25) : paneBack,
+            paneText: dark ? Color(hex: 0xECF1F7) : paneText,
+            paneDim: dark ? Color(hex: 0x98A4B3) : paneDim,
+            line: dark ? Color(hex: 0x303845) : line,
+            accent: acc,
+            trackBack: dark ? Color(hex: 0x11151B) : trackBack,
+            fill: (look.coverColor && palette != nil) ? LinearGradient(colors: [acc, acc.opacity(0.8)], startPoint: .top, endPoint: .bottom) : fill,
+            lcdHighlight: acc,
+            orb: (look.coverColor && palette != nil) ? LinearGradient(colors: [acc.opacity(0.9), acc], startPoint: .top, endPoint: .bottom) : orb,
+            hasXpTitleBar: hasXpTitleBar,
+            hasLeftTaskBar: hasLeftTaskBar,
+            darkContent: dark || darkContent
+        )
+    }
+
     static func forStyle(_ style: WmpStyle) -> WmpPalette {
         switch style {
         case .nine:
@@ -241,11 +269,17 @@ struct WmpSkin: View {
     }
 
     private var look: WmpPalette {
-        WmpPalette.forStyle(style).applying(theme: pluginTheme)
+        WmpPalette.forStyle(style)
+            .applying(theme: pluginTheme)
+            .applyingAppearance(look: store.stage5.look, palette: store.stage5.coverPalette)
     }
 
     var body: some View {
         let p = look
+        let layout = store.stage5.wmpLayout
+        let showMeters = store.stage5.meterMode != .off || layout.get(WmpPanelId.meters).visible
+        let metersTop = layout.get(WmpPanelId.meters).dock == "top"
+        let showNav = layout.get(WmpPanelId.nav).visible
         VStack(spacing: 0) {
             if p.hasXpTitleBar {
                 xpTitleBar(p)
@@ -253,12 +287,24 @@ struct WmpSkin: View {
                 topTabStrip(p)
             }
 
+            if showMeters && metersTop {
+                MeterPanelView(mode: store.stage5.meterMode, accent: p.accent, background: p.paneBack, lowSpec: store.stage5.look.lowSpecMode)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+            }
+
             HStack(spacing: 0) {
-                if p.hasLeftTaskBar {
+                if p.hasLeftTaskBar && showNav {
                     wmp9TaskBar(p)
                 }
                 mainContent(p)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if showMeters && !metersTop {
+                MeterPanelView(mode: store.stage5.meterMode, accent: p.accent, background: p.paneBack, lowSpec: store.stage5.look.lowSpecMode)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
             }
 
             transportBar(p)
@@ -557,6 +603,16 @@ struct WmpSkin: View {
 
     private func transportBar(_ p: WmpPalette) -> some View {
         VStack(spacing: 6) {
+            if store.stage5.waveformSeek {
+                WaveformSeekBar(
+                    progress: store.progress,
+                    peaks: store.stage5.currentWaveform,
+                    accent: p.accent,
+                    trackColor: p.line.opacity(0.6),
+                    onSeek: { store.seek(progress: $0) }
+                )
+                .padding(.horizontal, 12)
+            } else {
             GeometryReader { geo in
                 let w = geo.size.width
                 let r: CGFloat = 8
@@ -585,6 +641,7 @@ struct WmpSkin: View {
             }
             .frame(height: 20)
             .padding(.horizontal, 12)
+            }
 
             HStack {
                 Text(store.currentTrack?.displayTitle ?? "Old Player")

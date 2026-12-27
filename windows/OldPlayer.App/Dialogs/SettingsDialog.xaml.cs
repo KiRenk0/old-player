@@ -37,6 +37,7 @@ public partial class SettingsDialog
         LoadEq();
         LoadEffects();
         LoadRest();
+        LoadAppearance();
         ShowPlugins();
         _loading = false;
         _model.Plugins.Changed += OnPluginsChanged;

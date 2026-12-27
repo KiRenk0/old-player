@@ -36,6 +36,15 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var lyricSpacing: Double?
     public var lyricBlur: Bool?
     public var lyricGlow: Bool?
+    public var meterMode: String?
+    public var waveformSeek: Bool?
+    public var wmpLayout: String?
+    public var coverColor: Bool?
+    public var customFont: String?
+    public var darkMode: Bool?
+    public var lowSpecMode: Bool?
+    public var songMenu: String?
+    public var headsetButtons: String?
     // Import only. Clear these after decoding so a new backup uses just the current keys.
     fileprivate var lyricRoman: Bool?
     fileprivate var lyricTranslation: Bool?
@@ -47,6 +56,7 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         case wheelClicks, vizLowRes, wheelHapticIntensity, showReading, showTranslation, smartMix
         case pitchSemitones, fadeMs, smartCrossfade, skipSilence, volumeLimit, rememberPlaces, followCursor, effects, soundPresets
         case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow, lyricRoman, lyricTranslation
+        case meterMode, waveformSeek, wmpLayout, coverColor, customFont, darkMode, lowSpecMode, songMenu, headsetButtons
     }
 
     public init(
@@ -59,7 +69,10 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         showReading: Bool? = nil, showTranslation: Bool? = nil, smartMix: Bool? = nil,
         pitchSemitones: Double? = nil, fadeMs: Int? = nil, smartCrossfade: Bool? = nil, skipSilence: Bool? = nil, volumeLimit: Double? = nil,
         rememberPlaces: String? = nil, followCursor: Bool? = nil, effects: String? = nil, soundPresets: String? = nil,
-        lyricScale: Double? = nil, lyricCentered: Bool? = nil, lyricSpacing: Double? = nil, lyricBlur: Bool? = nil, lyricGlow: Bool? = nil
+        lyricScale: Double? = nil, lyricCentered: Bool? = nil, lyricSpacing: Double? = nil, lyricBlur: Bool? = nil, lyricGlow: Bool? = nil,
+        meterMode: String? = nil, waveformSeek: Bool? = nil, wmpLayout: String? = nil,
+        coverColor: Bool? = nil, customFont: String? = nil, darkMode: Bool? = nil, lowSpecMode: Bool? = nil,
+        songMenu: String? = nil, headsetButtons: String? = nil
     ) {
         self.skin = skin; self.viz = viz; self.language = language
         self.eqEnabled = eqEnabled; self.eqPreamp = eqPreamp; self.eqGains = eqGains
@@ -84,6 +97,9 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.lyricSpacing = lyricSpacing
         self.lyricBlur = lyricBlur
         self.lyricGlow = lyricGlow
+        self.meterMode = meterMode; self.waveformSeek = waveformSeek; self.wmpLayout = wmpLayout
+        self.coverColor = coverColor; self.customFont = customFont; self.darkMode = darkMode; self.lowSpecMode = lowSpecMode
+        self.songMenu = songMenu; self.headsetButtons = headsetButtons
     }
 }
 

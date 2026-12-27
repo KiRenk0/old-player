@@ -27,6 +27,7 @@ verified: e85faa1
 - 列表排序和分组在后台线程做（`Ui.build`），不要在组合时排序。
 - 数据库和文件访问用 `Dispatchers.IO`。
 - 可点击的图形要有无障碍名称（`Press` 的 `name`），截图测试也靠它点击。
+- 第五阶段（`UiStage5`、`Meters.kt`、`Stage5Pages.kt`）：仪表、波形进度条、WMP 布局编辑、可选外观、歌曲菜单管理、耳机按键设置均默认关闭/默认布局，不影响八套皮肤原貌。
 - `consumer-rules.pro` 保留了 `ByteSource` 和 `DecoderException`，C++ 按名字使用它们，不要改名。
 
 ## 检查

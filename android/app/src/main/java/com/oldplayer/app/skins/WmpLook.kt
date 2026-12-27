@@ -27,6 +27,41 @@ class WmpLook(
         )
     }
 
+    fun withAppearance(look: com.oldplayer.core.LookPrefs, pal: com.oldplayer.core.visuals.AccentPalette?): WmpLook {
+        if (!look.darkMode && !(look.coverColor && pal != null)) return this
+        val acc = if (look.coverColor && pal != null) Color(pal.accent.toArgb()) else accent
+        val dark = look.darkMode
+        return WmpLook(
+            frame = if (dark) SolidColor(color(0x14171C)) else frame,
+            tabs = if (dark) SolidColor(color(0x1B1F26)) else tabs,
+            tabOn = if (look.coverColor && pal != null) SolidColor(acc.copy(alpha = 0.28f)) else tabOn,
+            tabOnText = if (dark) Color.White else tabOnText,
+            tabLine = if (look.coverColor && pal != null) acc else tabLine,
+            bar = if (dark) SolidColor(color(0x12151A)) else bar,
+            pill = pill, pillEdge = pillEdge, pillShine = pillShine,
+            text = if (dark) color(0xECF1F7) else text,
+            dim = if (dark) color(0x98A4B3) else dim,
+            back = if (dark) color(0x1A1E25) else back,
+            alt = if (dark) color(0x20252E) else alt,
+            paneText = if (dark) color(0xECF1F7) else paneText,
+            paneDim = if (dark) color(0x98A4B3) else paneDim,
+            line = if (dark) color(0x303845) else line,
+            header = if (dark) SolidColor(color(0x1E232B)) else header,
+            nav = if (dark) SolidColor(color(0x171B22)) else nav,
+            rowOn = if (look.coverColor && pal != null) SolidColor(acc.copy(alpha = 0.22f)) else rowOn,
+            rowEdge = if (look.coverColor && pal != null) acc else rowEdge,
+            accent = acc,
+            track = track, trackEdge = trackEdge,
+            fill = if (look.coverColor && pal != null) SolidColor(acc) else fill,
+            thumb = thumb,
+            field = if (dark) color(0x14171C) else field,
+            fieldText = if (dark) Color.White else fieldText,
+            fieldEdge = if (look.coverColor && pal != null) acc else fieldEdge,
+            rim = rim, bezel = bezel, body = if (look.coverColor && pal != null) SolidColor(acc) else body,
+            glow = glow, now = acc, darkBars = dark || darkBars,
+        )
+    }
+
     companion object {
         val Nine = WmpLook(
             frame = glass(0.0 to 0xE6ECF5, 0.06 to 0xC9D3E2, 0.5 to 0xAEBACD, 1.0 to 0x8C9AB1),

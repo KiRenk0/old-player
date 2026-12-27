@@ -24,6 +24,8 @@ private struct RootSkinHost: View {
         ZStack(alignment: .bottom) {
             if SelfieTest.lyricsOnly {
                 LyricsView().background(Color.black.ignoresSafeArea())
+            } else if store.stage5.look.immersiveMode {
+                ImmersivePlayerView()
             } else if store.isCarModeActive {
                 CarModeView()
                     .id("car-\(settings.skin.rawValue)-\(settings.isEnglish)")

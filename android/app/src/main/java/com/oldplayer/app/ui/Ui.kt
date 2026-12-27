@@ -67,7 +67,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse, ExportLyrics, PickShelf }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse, ExportLyrics, PickShelf, PickBackground }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>, val trash: Boolean = false)
 
@@ -107,6 +107,10 @@ sealed interface Window {
     data object LastFm : Window
     data object SelfieSing : Window
     data object LyricLooks : Window
+    data object Appearance : Window
+    data object WmpLayoutEdit : Window
+    data object SongMenuEdit : Window
+    data object HeadsetButtons : Window
     /** Keeps what was done while the phone is turned or another page lies above. */
     class LyricEdit(val song: Track, start: LyricDocument) : Window {
         val editor = LyricEditor(start)
@@ -168,6 +172,7 @@ class Ui private constructor(val context: Context) {
     val order: Collator = Collator.getInstance(Locale.CHINA).freeze() // frozen, so two threads may sort at once
 
     val shelf = Shelf(this)
+    val stage5 = UiStage5(this)
 
     var skin by mutableStateOf(Skin.entries.firstOrNull { it.id == settings.skin } ?: Skin.Iphone); private set
     var customTheme by mutableStateOf<com.oldplayer.core.plugins.SkinTheme?>(null); private set
@@ -302,7 +307,7 @@ class Ui private constructor(val context: Context) {
             combine(snapshotFlow { Triple(section, group, search) }, snapshotFlow { sort to sortDesc }, snapshotFlow { shelf.how }, music.tracks.filterNotNull(), music.changes) { s, orderBy, how, all, _ -> Triple(s, orderBy, how to all) }
                 .collectLatest { (s, orderBy, from) -> page = withContext(Dispatchers.Default) { build(s.first, s.second, s.third.trim(), from.second.filter(from.first.rules::shows), from.first, orderBy.first, orderBy.second) } }
         }
-        scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { loadLyrics(it) } }
+        scope.launch { player.current.map { it?.track }.distinctUntilChangedBy { it?.uri to it?.cueStartMs }.collectLatest { stage5.onTrackChanged(it); loadLyrics(it) } }
         scope.launch(Dispatchers.IO) { covers.trim() }
         floating.update()
         status.update()
@@ -742,6 +747,9 @@ class Ui private constructor(val context: Context) {
                 rememberPlaces = settings.rememberPlaces, followCursor = settings.followCursor,
                 effects = com.oldplayer.core.audio.EffectBook.write(music.sound.effects), soundPresets = settings.soundPresets.ifEmpty { "[]" },
                 showReading = showReading, showTranslation = showTranslation, smartMix = e.smartMix,
+                meterMode = settings.meterMode, waveformSeek = settings.waveformSeek, wmpLayout = settings.wmpLayoutJson,
+                coverColor = settings.coverColor, customFont = settings.customFont, darkMode = settings.darkMode,
+                lowSpecMode = settings.lowSpecMode, songMenu = settings.songMenuJson, headsetButtons = settings.headsetButtonsJson,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -790,6 +798,19 @@ class Ui private constructor(val context: Context) {
                 s.repeat?.let { n -> RepeatMode.entries.firstOrNull { it.name == n }?.let { player.setRepeat(it) } }
                 s.wheelClicks?.let { settings.wheelClicks = it }
                 s.vizLowRes?.let(::setVizLowRes)
+                s.meterMode?.let { n -> MeterMode.entries.firstOrNull { it.name.equals(n, true) }?.let(stage5::chooseMeterMode) }
+                s.waveformSeek?.let(stage5::chooseWaveformSeek)
+                s.wmpLayout?.let { stage5.updateWmpLayout(WmpLayout.parse(it)) }
+                if (s.coverColor != null || s.customFont != null || s.darkMode != null || s.lowSpecMode != null) {
+                    stage5.updateLook(stage5.look.copy(
+                        coverColor = s.coverColor ?: stage5.look.coverColor,
+                        customFont = s.customFont ?: stage5.look.customFont,
+                        darkMode = s.darkMode ?: stage5.look.darkMode,
+                        lowSpecMode = s.lowSpecMode ?: stage5.look.lowSpecMode,
+                    ))
+                }
+                s.songMenu?.let { stage5.updateSongMenu(SongMenuConfig.parse(it)) }
+                s.headsetButtons?.let { stage5.updateHeadsetButtons(HeadsetButtons.parse(it)) }
             }
             music.reload()
             music.message(t(
@@ -956,20 +977,23 @@ class Ui private constructor(val context: Context) {
 
     fun songMenu(track: Track, list: Group?) {
         val liked = track.rating >= 4
-        menu = Menu(track.displayTitle, listOfNotNull(
-            Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(listOf(track), true) },
-            Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(listOf(track), false) },
-            Action(if (liked) t("取消喜欢", "Unfavorite") else t("喜欢", "Favorite"), Icons.Star) { setRating(listOf(track), if (liked) 0 else 5) }.takeIf { track.id > 0 },
-            Action(t("星级…", "Rating…"), Icons.Star) { ratingMenu(listOf(track)) }.takeIf { track.id > 0 },
-            Action(t("多选…", "Select multiple…"), Icons.Check) { startPick(track) }.takeIf { track.id > 0 },
-            Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
-            Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
-            Action(t("文件工具：转换、查标签、移动…", "File tools: convert, look up, move…"), Icons.Tune) { fileMenu(listOf(track)) },
-            Action(t("歌曲信息…", "Song info…"), Icons.Note) { windows.add(Window.Info(track)) },
-            Action(t("片段循环 (A-B)…", "Repeat a passage (A-B)…"), Icons.Repeat) { loopMenu() }.takeIf { track.id == this.track?.id },
-            Action(t("书签…", "Bookmarks…"), Icons.Tag) { windows.add(Window.Bookmarks) }.takeIf { track.id > 0 && track.id == this.track?.id },
-            list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },
-        ) + commands(listOf(track)))
+        val items = linkedMapOf<String, Action>()
+        items["playNext"] = Action(t("下一首播放", "Play next"), Icons.Next) { player.enqueue(listOf(track), true) }
+        items["addQueue"] = Action(t("加入播放队列", "Add to queue"), Icons.Plus) { player.enqueue(listOf(track), false) }
+        if (track.id > 0) {
+            items["favorite"] = Action(if (liked) t("取消喜欢", "Unfavorite") else t("喜欢", "Favorite"), Icons.Star) { setRating(listOf(track), if (liked) 0 else 5) }
+            items["rating"] = Action(t("星级…", "Rating…"), Icons.Star) { ratingMenu(listOf(track)) }
+            items["select"] = Action(t("多选…", "Select multiple…"), Icons.Check) { startPick(track) }
+        }
+        items["playlist"] = Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) }
+        if (editable(track)) items["tags"] = Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }
+        items["tools"] = Action(t("文件工具：转换、查标签、移动…", "File tools: convert, look up, move…"), Icons.Tune) { fileMenu(listOf(track)) }
+        items["info"] = Action(t("歌曲信息…", "Song info…"), Icons.Note) { windows.add(Window.Info(track)) }
+        if (track.id == this.track?.id) items["loop"] = Action(t("片段循环 (A-B)…", "Repeat a passage (A-B)…"), Icons.Repeat) { loopMenu() }
+        if (track.id > 0 && track.id == this.track?.id) items["bookmarks"] = Action(t("书签…", "Bookmarks…"), Icons.Tag) { windows.add(Window.Bookmarks) }
+        list?.playlist?.let { id -> items["removeFromList"] = Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } }
+        val ordered = stage5.songMenuConfig.resolve(items.keys.toList()).mapNotNull { items[it] }
+        menu = Menu(track.displayTitle, ordered + commands(listOf(track)))
     }
 
     internal fun editable(t: Track) = !t.isNetwork && !t.isCue

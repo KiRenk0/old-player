@@ -32,6 +32,7 @@ public class SkinWindow : Window
         AllowDrop = true;
         Title = "Old Player";
         TaskbarItemInfo = TaskbarButtons();
+        _ = new SkinOverlays(this, Model);
     }
 
     protected override void OnInitialized(EventArgs e)
@@ -114,6 +115,8 @@ public class SkinWindow : Window
             case Key.O when ctrl: OpenFiles(); break;
             case Key.K when ctrl && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift): SelfieSingWindow.Open(Model, this); break;
             case Key.K when ctrl: Model.ToggleSingCommand.Execute(null); break;
+            case Key.P when Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift): new CommandPaletteDialog(Model, this).ShowDialog(); break;
+            case Key.I when Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift): Model.ToggleImmersiveModeCommand.Execute(null); break;
             case Key.M when ctrl: App.ToggleMiniMode(); break;
             case Key.B when ctrl: Model.AddBookmark(); break;
             case Key.OemOpenBrackets when Keyboard.Modifiers == ModifierKeys.None: Model.MarkLoopStart(); break;
@@ -265,6 +268,24 @@ public class SkinWindow : Window
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }
             menu.Items.Add(sub);
         }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Tr("命令面板…", "Command Palette…"), () => new CommandPaletteDialog(Model, this).ShowDialog(), keys: "Ctrl+Shift+P"));
+        var meters = new MenuItem { Header = Tr("仪表", "Meters") };
+        foreach (var (mode, label) in new[]
+        {
+            (Core.MeterMode.Off, Tr("关闭", "Off")),
+            (Core.MeterMode.VuPeak, Tr("VU 与峰值表", "VU & Peak")),
+            (Core.MeterMode.Spectrum, Tr("频谱", "Spectrum")),
+            (Core.MeterMode.Spectrogram, Tr("声谱图", "Spectrogram")),
+            (Core.MeterMode.All, Tr("全部显示", "All meters")),
+        }) meters.Items.Add(Item(label, () => Model.SetMeterMode(mode), Model.MeterMode == mode));
+        meters.Items.Add(new Separator());
+        meters.Items.Add(Item(Tr("波形进度条", "Waveform seek bar"), () => Model.SetWaveformSeek(!Model.WaveformSeek), Model.WaveformSeek));
+        menu.Items.Add(meters);
+        menu.Items.Add(Item(Tr("编辑 WMP 布局…", "Edit WMP layout…"), () => new WmpLayoutDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("沉浸播放", "Immersive mode"), () => Model.ToggleImmersiveModeCommand.Execute(null), Model.ImmersiveMode, "Ctrl+Shift+I"));
+        menu.Items.Add(Item(Tr("任务栏播放器", "Taskbar player"), () => Model.SetTaskbarPlayer(!Model.TaskbarPlayerEnabled), Model.TaskbarPlayerEnabled));
+        menu.Items.Add(Item(Tr("外观与界面…", "Appearance…"), () => new SettingsDialog { Owner = this, StartPage = 11 }.ShowDialog()));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Tr("设置…", "Settings…"), ShowSettings));
         menu.Items.Add(Item(Tr("退出", "Exit"), App.Quit));

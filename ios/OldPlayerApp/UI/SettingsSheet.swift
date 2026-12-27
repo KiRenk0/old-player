@@ -26,6 +26,12 @@ struct SettingsSheet: View {
                         set: { store.settings.isEnglish = $0 }
                     ))
 
+                    NavigationLink {
+                        AppearanceSettingsView()
+                    } label: {
+                        Label(Tr("仪表、布局与可选外观", "Meters, Layout & Appearance"), systemImage: "slider.horizontal.3")
+                    }
+
                     if !store.pluginManager.allThemes.isEmpty {
                         Picker(Tr("插件皮肤主题", "Plugin Skin Theme"), selection: Binding(
                             get: { store.settings.activePluginThemeId },

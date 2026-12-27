@@ -32,7 +32,12 @@ private val LocalLook = staticCompositionLocalOf { WmpLook.Eleven }
 fun WmpSkin(skin: Skin) {
     val ui = LocalUi.current
     val baseLook = when (skin) { Skin.Wmp9 -> WmpLook.Nine; Skin.Wmp10 -> WmpLook.Ten; Skin.Wmp12 -> WmpLook.Twelve; Skin.Winamp -> WmpLook.Winamp; Skin.Zune -> WmpLook.Zune; else -> WmpLook.Eleven }
-    val look = ui.customTheme?.let { baseLook.withTheme(it) } ?: baseLook
+    val themed = ui.customTheme?.let { baseLook.withTheme(it) } ?: baseLook
+    val look = themed.withAppearance(ui.stage5.look, ui.stage5.coverPalette)
+    val layout = ui.stage5.wmpLayout
+    val showMeters = ui.stage5.meterMode != com.oldplayer.core.MeterMode.Off || layout.get(com.oldplayer.core.WmpPanelId.METERS).visible
+    val metersTop = layout.get(com.oldplayer.core.WmpPanelId.METERS).dock == "top"
+    val showNav = layout.get(com.oldplayer.core.WmpPanelId.NAV).visible
     var tab by rememberSaveable { mutableStateOf(Tab.Now) }
     BackHandler(tab == Tab.Library && ui.group != null) { ui.up() }
     BackHandler(tab != Tab.Now && !(tab == Tab.Library && ui.group != null)) { tab = Tab.Now }
@@ -57,15 +62,23 @@ fun WmpSkin(skin: Skin) {
                     }
                 }
                 val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                if (showMeters && metersTop) {
+                    MeterPanel(ui.stage5.meterMode, look.accent, look.back, look.paneDim, look.line, ui.stage5.look.lowSpecMode, Modifier.windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 2.dp))
+                }
                 when {
                     skin == Skin.Wmp9 && wide -> Row(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 4.dp)) {
-                        LeftRailNine(tab) { if (it == Tab.Library && tab == Tab.Library) ui.open(null); tab = it }
-                        Spacer(Modifier.width(5.dp))
+                        if (showNav) {
+                            LeftRailNine(tab) { if (it == Tab.Library && tab == Tab.Library) ui.open(null); tab = it }
+                            Spacer(Modifier.width(5.dp))
+                        }
                         body(Modifier.weight(1f).fillMaxHeight().border(2.dp, glass(0x465877, 0xEEF3FA), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
                     }
                     skin == Skin.Wmp9 -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 3.dp).border(2.dp, glass(0x465877, 0xEEF3FA), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
                     skin == Skin.Wmp10 -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides).padding(horizontal = 6.dp).border(2.dp, glass(0x1B3266, 0xA9C3EC), RoundedCornerShape(4.dp)).padding(2.dp).clip(RoundedCornerShape(2.dp)))
                     else -> body(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(sides))
+                }
+                if (showMeters && !metersTop) {
+                    MeterPanel(ui.stage5.meterMode, look.accent, look.back, look.paneDim, look.line, ui.stage5.look.lowSpecMode, Modifier.windowInsetsPadding(sides).padding(horizontal = 6.dp, vertical = 2.dp))
                 }
                 when (skin) {
                     Skin.Wmp9 -> DeckNine(wide || low)
@@ -487,7 +500,14 @@ private fun StatChip(label: String, active: Boolean, look: WmpLook, onClick: () 
 
 @Composable
 private fun SeekLine(modifier: Modifier) {
+    val ui = LocalUi.current
     val look = LocalLook.current
+    if (ui.stage5.waveformSeek) {
+        val len = ui.player.engine.duration.coerceAtLeast(ui.track?.durationMs?.div(1000.0) ?: 1.0)
+        val share = (ui.position / len).toFloat().coerceIn(0f, 1f)
+        WaveformSeekBar(share, ui.stage5.currentWaveform, look.accent, look.line.copy(alpha = 0.55f), { p -> ui.player.seek(p * len) }, modifier.padding(horizontal = 7.dp))
+        return
+    }
     SeekSlide(modifier.height(28.dp), 7.dp) { share, held ->
         val pad = 7.dp.toPx()
         val h = 6.dp.toPx()

@@ -102,6 +102,7 @@ fun SettingsPage() {
             GoRow(t("可视化效果", "Visualisation"), ui.viz.fullName, onClick = ui::vizMenu)
             PickRow(t("可视化画质", "Visualisation quality"), ui.vizLowRes, listOf(false to t("高清", "High definition (HD)"), true to t("低清（复古 / 省电）", "Low definition (retro / light)"))) { changed { ui.setVizLowRes(it) } }
             PickRow("语言 / Language", s.language, listOf("" to t("跟随手机", "Same as the phone"), "zh" to "中文", "en" to "English")) { changed { ui.speak(it) } }
+            GoRow(t("仪表、布局与可选外观…", "Meters, layout & appearance…")) { ui.windows.add(Window.Appearance) }
         }
         Block(t("车载界面 (CarLife / Android Auto)", "Car interface (CarLife / Android Auto)"),
             t("车载模式不是独立皮肤：连接百度 CarLife、Carlink/CarWith、HiCar、Android Auto 或系统车机模式时，会自动启用与当前所选皮肤风格一致的大按钮车载播放界面。切换皮肤后车载界面同步变换风格。",

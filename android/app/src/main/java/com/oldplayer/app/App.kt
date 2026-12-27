@@ -93,6 +93,9 @@ class MainActivity : ComponentActivity() {
     private val image = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) lifecycleScope.launch { ui.picked = withContext(Dispatchers.IO) { try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: java.io.IOException) { null } } }
     }
+    private val bgImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) ui.stage5.setBackgroundFromStream { contentResolver.openInputStream(uri) }
+    }
 
     private val plugin = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) ui.offerPlugin { contentResolver.openInputStream(uri) } }
 
@@ -238,6 +241,7 @@ class MainActivity : ComponentActivity() {
                     Wish.PickFolder -> pick.launch(ui.folderHint.also { ui.folderHint = null })
                     Wish.PickShelf -> pickShelf.launch(null)
                     Wish.PickImage -> image.launch("image/*")
+                    Wish.PickBackground -> bgImage.launch("image/*")
                     Wish.PickPlugin -> plugin.launch(arrayOf("*/*")) // file managers disagree about the type of a zip
                     Wish.ImportM3u -> importM3u.launch(arrayOf("*/*"))
                     Wish.ExportM3u -> exportM3u.launch(ui.pendingExportName.ifEmpty { "playlist.m3u8" })
@@ -348,6 +352,8 @@ fun Skins() {
     key(ui.english) {
         if (ui.inPip) {
             PipView()
+        } else if (ui.stage5.look.immersiveMode && ui.windows.isEmpty()) {
+            ImmersiveOverlay()
         } else if (ui.inCarMode) {
             Box(Modifier.fillMaxSize()) {
                 CarModeScreen()

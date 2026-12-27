@@ -64,16 +64,18 @@ public partial class App
         var settings = Settings.Load();
         Lang.Choose(e.Args.LastOrDefault(a => a.StartsWith("--lang="))?[7..] ?? settings.Language);
         Model = new MainViewModel(settings);
-        foreach (var a in e.Args.Where(a => a.StartsWith("--"))) ApplyOption(a);
+        foreach (var a in e.Args.Where(a => a.StartsWith("--") && !a.StartsWith("--dialog="))) ApplyOption(a);
         Model.PropertyChanged += (_, p) => { if (p.PropertyName == nameof(MainViewModel.Skin)) ShowSkin(); };
         Controls.SpokenNames.Register();
         FileAssociations.RefreshIfRegistered();
         ShowSkin();
+        foreach (var a in e.Args.Where(a => a.StartsWith("--dialog="))) ApplyOption(a);
         _controls = new SystemControls(Model);
         _hotkeys = new GlobalHotkeyManager(OnGlobalHotkey);
         ApplyGlobalHotkeys();
         DesktopLyrics.Update(Model);
         TaskbarLyrics.Update(Model);
+        TaskbarPlayer.Update(Model);
         Listen();
         Updater.CleanUp();
         if (TakesFocus && Model.Settings.AutoCheckUpdates) _ = CheckUpdatesOnStartupAsync(Model);
@@ -132,6 +134,17 @@ public partial class App
                 break;
             case "desktop": model.Settings.DesktopLyrics = parts[1] == "on"; DesktopLyrics.Update(model); break;
             case "taskbar": model.SetTaskbarLyrics(parts[1] != "off", parts[1] == "right"); break;
+            case "taskbar-player": model.SetTaskbarPlayer(parts[1] != "off", parts[1] == "right"); break;
+            case "meter" when Enum.TryParse<MeterMode>(parts[1], true, out var mm): model.SetMeterMode(mm); break;
+            case "waveform": model.SetWaveformSeek(parts[1] == "on"); break;
+            case "look":
+                var flag = parts[1].ToLowerInvariant();
+                if (flag == "dark") model.UpdateLook(model.Look with { DarkMode = true });
+                else if (flag == "cover") model.UpdateLook(model.Look with { CoverColor = true });
+                else if (flag == "immersive") model.UpdateLook(model.Look with { ImmersiveMode = true });
+                else if (flag == "lowspec") model.UpdateLook(model.Look with { LowSpecMode = true });
+                else if (flag == "reset") model.UpdateLook(new LookPrefs());
+                break;
             case "search": model.Search = parts[1]; break;
             case "loop": if (parts[1] == "start") model.MarkLoopStart(); else if (parts[1] == "end") model.MarkLoopEnd(); else model.ClearLoop(); break;
             case "bookmark": model.AddBookmark(parts[1]); break;
@@ -151,6 +164,9 @@ public partial class App
                     "convert" => new Dialogs.ConvertDialog(model, songs), "tagtools" => new Dialogs.TagToolsDialog(model, songs), "move" => new Dialogs.FileJobsDialog(model, songs), "check" => new Dialogs.CheckDialog(model, songs),
                     "compare" => new Dialogs.CompareDialog(model, songs[0], songs[1]), "lookup" => new Dialogs.LookupDialog(model, songs), "cd" => new Dialogs.CdDialog(model),
                     "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "lyrics" => new Dialogs.LyricEditorDialog(model, model.Current!), "card" => new Dialogs.LyricCardDialog(model, model.Current!), "smart" => new Dialogs.SmartPlaylistDialog(model),
+                    "appearance" => new Dialogs.SettingsDialog { StartPage = 11 },
+                    "layout" => new Dialogs.WmpLayoutDialog(model),
+                    "palette" => new Dialogs.CommandPaletteDialog(model, Shell),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };
                 dialog.Owner = Shell;
@@ -196,6 +212,7 @@ public partial class App
             dict["Bar.Back"] = Brush(pluginTheme.BarBack);
         }
         Resources.MergedDictionaries[0] = dict;
+        ApplyAppearance(dict, Model);
         SkinWindow next = effective switch
         {
             "wmp9" => new Wmp9Window(),
@@ -212,6 +229,77 @@ public partial class App
         MainWindow = next;
         next.Show();
         old?.CloseForGood();
+    }
+
+    public static void RefreshAppearanceResources(MainViewModel model)
+    {
+        if (Current is not App app) return;
+        var pluginTheme = model.Plugins.Themes.FirstOrDefault(t => t.Id == model.Skin);
+        var effective = pluginTheme?.Base ?? model.Skin;
+        var theme = effective switch
+        {
+            "wmp9" => "Wmp9", "wmp10" => "Wmp10", "wmp11" => "Wmp11",
+            "winamp" => "Winamp", "zune" => "Zune", _ => "Wmp12",
+        };
+        var dict = new ResourceDictionary { Source = new Uri($"/OldPlayer;component/Themes/{theme}.xaml", UriKind.Relative) };
+        if (pluginTheme != null)
+        {
+            static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
+            dict["Accent"] = Brush(pluginTheme.Accent);
+            dict["Frame"] = Brush(pluginTheme.Frame);
+            dict["Pane.Back"] = Brush(pluginTheme.PaneBack);
+            dict["Pane.Text"] = Brush(pluginTheme.PaneText);
+            dict["Pane.Dim"] = Brush(pluginTheme.PaneDim);
+            dict["Bar.Back"] = Brush(pluginTheme.BarBack);
+        }
+        ApplyAppearance(dict, model);
+        app.Resources.MergedDictionaries[0] = dict;
+    }
+
+    private static void ApplyAppearance(ResourceDictionary dict, MainViewModel model)
+    {
+        var look = model.Look;
+        if (look.DarkMode)
+        {
+            static SolidColorBrush S(byte r, byte g, byte b) => new(Color.FromRgb(r, g, b));
+            dict["Frame"] = S(0x14, 0x17, 0x1C);
+            dict["Frame.Edge"] = S(0x2A, 0x31, 0x3C);
+            dict["Title.Back"] = S(0x16, 0x1A, 0x21);
+            dict["Tabs.Back"] = S(0x1B, 0x1F, 0x27);
+            dict["Tab.On"] = S(0x28, 0x34, 0x44);
+            dict["Tab.Hover"] = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+            dict["Pane.Back"] = S(0x1A, 0x1E, 0x25);
+            dict["Pane.Alt"] = S(0x20, 0x25, 0x2E);
+            dict["Pane.Text"] = S(0xEC, 0xF1, 0xF7);
+            dict["Pane.Dim"] = S(0x9A, 0xA6, 0xB5);
+            dict["Pane.Line"] = S(0x30, 0x38, 0x45);
+            dict["Header.Back"] = S(0x1E, 0x23, 0x2C);
+            dict["Nav.Back"] = S(0x17, 0x1B, 0x22);
+            dict["Side.Back"] = S(0x17, 0x1B, 0x22);
+            dict["Side.Text"] = S(0xD8, 0xE1, 0xEC);
+            dict["Side.Hover"] = S(0x26, 0x2E, 0x3A);
+            dict["Row.Hover"] = S(0x24, 0x2C, 0x38);
+            dict["Row.HoverEdge"] = S(0x38, 0x46, 0x58);
+            dict["Row.On"] = S(0x24, 0x3A, 0x52);
+            dict["Row.OnEdge"] = S(0x46, 0x76, 0xA8);
+            dict["Bar.Back"] = S(0x12, 0x15, 0x1A);
+            dict["Pill.Back"] = S(0x22, 0x27, 0x30);
+            dict["Pill.Edge"] = S(0x3A, 0x43, 0x52);
+            dict["Chrome.Text"] = S(0xEE, 0xF3, 0xF9);
+            dict["Chrome.Dim"] = S(0xA2, 0xAE, 0xBD);
+            dict["Button.Hover"] = new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
+            dict["Field.Back"] = S(0x12, 0x16, 0x1C);
+            dict["Field.Text"] = S(0xEC, 0xF1, 0xF7);
+            dict["Field.Edge"] = S(0x3C, 0x47, 0x57);
+            dict["Scroll.Back"] = S(0x17, 0x1B, 0x22);
+            dict["Scroll.Thumb"] = S(0x3A, 0x45, 0x54);
+        }
+        if (look.CoverColor && model.CoverPalette is { } pal)
+        {
+            var c = Color.FromRgb(pal.Accent.R, pal.Accent.G, pal.Accent.B);
+            dict["Accent"] = new SolidColorBrush(c);
+            dict["Seek.Fill"] = new SolidColorBrush(c);
+        }
     }
 
     public static void ToggleMiniMode()

@@ -292,6 +292,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var cancel = (_trackLoad = new CancellationTokenSource()).Token;
         Current = t;
         LyricOffsetMs = t.LyricOffsetMs;
+        OnTrackStage5(t);
         OnPropertyChanged(nameof(HasTrack));
         OnPropertyChanged(nameof(FormatText));
         OutputText = Player.Engine.OutputDescription;
@@ -938,7 +939,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PitchSemitones: Settings.Engine.PitchSemitones, FadeMs: Settings.Engine.FadeMs, SmartCrossfade: Settings.Engine.SmartCrossfade, SkipSilence: Settings.Engine.SkipSilence,
         VolumeLimit: Settings.Engine.VolumeLimit, RememberPlaces: Settings.RememberPlaces.ToString(), FollowCursor: Settings.FollowCursor,
         Effects: EffectBook.Write(Effects), SoundPresets: Settings.SoundPresets,
-        LyricScale: LyricLook.Scale, LyricCentered: LyricLook.Centered, LyricSpacing: LyricLook.Spacing, LyricBlur: LyricLook.Blur, LyricGlow: LyricLook.Glow);
+        LyricScale: LyricLook.Scale, LyricCentered: LyricLook.Centered, LyricSpacing: LyricLook.Spacing, LyricBlur: LyricLook.Blur, LyricGlow: LyricLook.Glow,
+        MeterMode: Settings.MeterMode, WaveformSeek: Settings.WaveformSeek, WmpLayout: Settings.WmpLayout,
+        CoverColor: Settings.Look.CoverColor, CustomFont: Settings.Look.CustomFont, DarkMode: Settings.Look.DarkMode, LowSpecMode: Settings.Look.LowSpecMode);
 
     public void ExportBackup(string path)
     {
@@ -999,6 +1002,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (Enum.TryParse<RepeatMode>(s.Repeat, out var rep)) Repeat = rep;
             if (s.WheelClicks != null) Settings.WheelClicks = s.WheelClicks.Value;
             if (s.VizLowRes != null) VizLowRes = s.VizLowRes.Value;
+            if (s.MeterMode != null && Enum.TryParse<MeterMode>(s.MeterMode, true, out var mm)) SetMeterMode(mm);
+            if (s.WaveformSeek != null) SetWaveformSeek(s.WaveformSeek.Value);
+            if (s.WmpLayout != null) UpdateWmpLayout(WmpLayout.Parse(s.WmpLayout));
+            if (s.CoverColor != null || s.CustomFont != null || s.DarkMode != null || s.LowSpecMode != null)
+                UpdateLook(Look with
+                {
+                    CoverColor = s.CoverColor ?? Look.CoverColor,
+                    CustomFont = s.CustomFont ?? Look.CustomFont,
+                    DarkMode = s.DarkMode ?? Look.DarkMode,
+                    LowSpecMode = s.LowSpecMode ?? Look.LowSpecMode,
+                });
             Settings.Save();
 
             var res = Backup.Restore(Library, data);

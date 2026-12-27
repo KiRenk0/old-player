@@ -9,7 +9,8 @@ verified: e85faa1
 ## 事实
 
 - 全局入口：`App.Model`（`MainViewModel`）和 `App.Shell`（当前皮肤窗口）。
-- 五个窗口继承 `SkinWindow`：快捷键、拖放、菜单、窗口位置、任务栏按钮都在那里。
+- 五个窗口继承 `SkinWindow`：快捷键、拖放、菜单、窗口位置、任务栏按钮都在那里。`SkinOverlays` 负责可选的第五阶段功能（仪表栏、波形进度条、WMP 面板布局、自定义背景、沉浸播放、深色模式、封面取色、自定义字体）；全部默认关闭时不改视觉树。
+- 快捷工具：`Ctrl+Shift+P` 命令面板（`CommandPaletteDialog`），`Ctrl+Shift+I` 沉浸播放，`TaskbarPlayer` 任务栏播放器（默认关闭，与 `TaskbarLyrics` 共存时自动错开）。
 - 换皮肤 = `App.ShowSkin`：替换 `MergedDictionaries[0]`，新建窗口，旧窗口 `CloseForGood()`。
 - 四个 WMP 窗口（`wmp9`/`10`/`11`/`12`）共用 `NowPlayingPane`、`LibraryPane`、`LyricsPane`、`QueuePane`。样式在 `Themes/Wmp.xaml`，颜色在 `Wmp9/10/11/12.xaml`。
 - 筛选和分组只在有歌曲表格的皮肤里生效：`LibraryPane` 载入时把自己写进 `MainViewModel.SongTable`，卸载时只清掉自己的。

@@ -148,6 +148,22 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
+    // Stage 5 UI features: all off / classic defaults.
+    @Published var meterMode: String {
+        didSet { defaults.set(meterMode, forKey: "op.meterMode") }
+    }
+    @Published var waveformSeek: Bool {
+        didSet { defaults.set(waveformSeek, forKey: "op.waveformSeek") }
+    }
+    @Published var wmpLayoutJson: String {
+        didSet { defaults.set(wmpLayoutJson, forKey: "op.wmpLayoutJson") }
+    }
+    @Published var lookPrefsJson: String {
+        didSet { defaults.set(lookPrefsJson, forKey: "op.lookPrefsJson") }
+    }
+    @Published var songMenuJson: String {
+        didSet { defaults.set(songMenuJson, forKey: "op.songMenuJson") }
+    }
     @Published var showReading: Bool {
         didSet { defaults.set(showReading, forKey: "op.showReading") }
     }
@@ -386,6 +402,11 @@ final class AppSettings: ObservableObject {
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
+        self.meterMode = defaults.string(forKey: "op.meterMode") ?? MeterMode.off.rawValue
+        self.waveformSeek = defaults.bool(forKey: "op.waveformSeek")
+        self.wmpLayoutJson = defaults.string(forKey: "op.wmpLayoutJson") ?? ""
+        self.lookPrefsJson = defaults.string(forKey: "op.lookPrefsJson") ?? ""
+        self.songMenuJson = defaults.string(forKey: "op.songMenuJson") ?? ""
         self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? (defaults.object(forKey: "op.lyricRoman") as? Bool ?? true)
         self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? (defaults.object(forKey: "op.lyricTranslation") as? Bool ?? true)
         self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english

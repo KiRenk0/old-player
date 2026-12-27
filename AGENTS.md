@@ -14,6 +14,12 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 当前状态（2026-12-27，分支 `library-query`，已并入 `main` 的 1.13.0）
 
+- **第五阶段（1.17 界面功能）已完成本地实现与验证（分支 `library-query`，未提交）**：
+  - 共用标准答案 `shared/testdata/ui-features.json`（波形峰值、VU/Peak、封面取色、WMP 布局、歌曲菜单、耳机多击/长按、命令搜索），三端内核平行实现（`Meters`、`CoverAccent`、`UiPrefs`）并扩展可选 `BackupSettings` 字段。
+  - **Windows**：新增 `MainViewModel.UiFeatures.cs`、`WaveformSeekBar.cs`、`MeterViews.cs`（跟随 `Bar.Back`/`Chrome.Dim`）、`WmpLayoutDialog.cs`、`CommandPaletteDialog.cs`（`Ctrl+Shift+P`）、`TaskbarPlayer.cs`（与任务栏歌词自动错开）、`SettingsDialog.Appearance.cs` 与 `SkinOverlays.cs`（默认全关时不改视觉树）；补全 `ApplyAppearance` 深色模式全部浅色皮肤资源键。`OldPlayer.App` 编译 0 警告 0 错误，全套测试 **277/277 通过**（含 `UiFeaturesTests` 8 项），8 张实拍截图目检通过。
+  - **Android**：新增 `UiStage5.kt`（真实 `Decoder` 波形峰值）、`Meters.kt`、`Stage5Pages.kt`（外观/WMP 布局/歌曲菜单管理/耳机按键/沉浸播放）及 `PlaybackService.kt` 耳机多击/长按处理（`AudioManager.adjustStreamVolume`）；`:core` **116 项无失败（1 项 `SmbTest` 跳过，含 `UiFeaturesTest` 8 项）**、`:app` **34 项无失败（含 `Stage5Shots` 2 项）**，重编 `app-debug.apk` 成功；9 张手机/平板中英文截图目检，修正 `WmpLayoutPage` 中“上移/下移”横向溢出并复验。
+  - **iOS**：新增 `Meters.swift`、`CoverAccent.swift`、`UiPrefs.swift`、`UiFeaturesTests.swift`、`UiStage5.swift`、`MetersView.swift`（真实 `audioTap.read`）、`Stage5Views.swift`（含 `CommandPaletteView`），接入 `PlayerStore.swift`、`AppSettings.swift`、`SettingsSheet.swift`、`OldPlayerApp.swift`、`WmpSkin.swift`。待推送 GitHub Actions macOS CI 编译与测试。
+  - **待真机验证**：Android 线控/蓝牙耳机自定义按键、多显示器任务栏播放器、长曲目波形解码耗时与 iOS 端运行效果。
 - **`main`（1.13.0，`f3aaf31`）已并入 `library-query`（`65246f0`）**，`main` 本身没有改动。下面的“1.13、1.14、1.15、1.16”是本分支四个阶段的计划编号，不是已发布的版本；分支内容还没有发布。
   - 歌词只留一行读音和一组开关：文件自带的音译优先，没有时在本机生成。见 [lyrics](docs/cards/lyrics.md)。
   - 智能过渡与本分支的变调、片段循环、续播、淡入淡出、SoX 重采样一起工作的规则见 [playback](docs/cards/playback.md)。
@@ -76,7 +82,7 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 第四阶段已交付，等用户检查，同意后开始第五阶段（界面功能）。
+1. 等用户检查第五阶段（界面功能）后，决定是否提交推送至 `library-query`（并触发 GitHub Actions macOS CI 验证 iOS 第五阶段），同意后开始第六阶段（网络与互联）。
 2. 把 `library-query` 合并到 `main` 和发布都要用户明确指示。发布时版本号用 1.14.0 或更高（`VERSION`，以及 `ios/project.yml` 里主程序和扩展的两处）。
 3. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
 4. 在 Windows / Android / iPhone 真机实测 `v1.13.0` 的歌词、读音、智能过渡、唱歌（速度、听感、耗电）和 Selfie Sing 录制。

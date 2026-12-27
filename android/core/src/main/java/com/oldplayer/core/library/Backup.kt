@@ -18,6 +18,9 @@ data class BackupSettings(
     val pitchSemitones: Double? = null, val fadeMs: Int? = null, val smartCrossfade: Boolean? = null, val skipSilence: Boolean? = null, val volumeLimit: Double? = null,
     val rememberPlaces: String? = null, val followCursor: Boolean? = null, val effects: String? = null, val soundPresets: String? = null,
     val lyricScale: Double? = null, val lyricCentered: Boolean? = null, val lyricSpacing: Double? = null, val lyricBlur: Boolean? = null, val lyricGlow: Boolean? = null,
+    val meterMode: String? = null, val waveformSeek: Boolean? = null, val wmpLayout: String? = null,
+    val coverColor: Boolean? = null, val customFont: String? = null, val darkMode: Boolean? = null, val lowSpecMode: Boolean? = null,
+    val songMenu: String? = null, val headsetButtons: String? = null,
 )
 
 data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: String, val title: String, val artist: String, val album: String, val durationMs: Long) {
@@ -143,6 +146,15 @@ object Backup {
                 settings.lyricSpacing?.let { put("lyricSpacing", it) }
                 settings.lyricBlur?.let { put("lyricBlur", it) }
                 settings.lyricGlow?.let { put("lyricGlow", it) }
+                settings.meterMode?.let { put("meterMode", it) }
+                settings.waveformSeek?.let { put("waveformSeek", it) }
+                settings.wmpLayout?.let { put("wmpLayout", it) }
+                settings.coverColor?.let { put("coverColor", it) }
+                settings.customFont?.let { put("customFont", it) }
+                settings.darkMode?.let { put("darkMode", it) }
+                settings.lowSpecMode?.let { put("lowSpecMode", it) }
+                settings.songMenu?.let { put("songMenu", it) }
+                settings.headsetButtons?.let { put("headsetButtons", it) }
             })
             val (playlists, smart) = lists(db)
             put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
@@ -216,6 +228,15 @@ object Backup {
             lyricSpacing = if (s.has("lyricSpacing") && !s.isNull("lyricSpacing")) s.getDouble("lyricSpacing") else null,
             lyricBlur = if (s.has("lyricBlur") && !s.isNull("lyricBlur")) s.getBoolean("lyricBlur") else null,
             lyricGlow = if (s.has("lyricGlow") && !s.isNull("lyricGlow")) s.getBoolean("lyricGlow") else null,
+            meterMode = if (s.has("meterMode") && !s.isNull("meterMode")) s.getString("meterMode") else null,
+            waveformSeek = if (s.has("waveformSeek") && !s.isNull("waveformSeek")) s.getBoolean("waveformSeek") else null,
+            wmpLayout = if (s.has("wmpLayout") && !s.isNull("wmpLayout")) s.getString("wmpLayout") else null,
+            coverColor = if (s.has("coverColor") && !s.isNull("coverColor")) s.getBoolean("coverColor") else null,
+            customFont = if (s.has("customFont") && !s.isNull("customFont")) s.getString("customFont") else null,
+            darkMode = if (s.has("darkMode") && !s.isNull("darkMode")) s.getBoolean("darkMode") else null,
+            lowSpecMode = if (s.has("lowSpecMode") && !s.isNull("lowSpecMode")) s.getBoolean("lowSpecMode") else null,
+            songMenu = if (s.has("songMenu") && !s.isNull("songMenu")) s.getString("songMenu") else null,
+            headsetButtons = if (s.has("headsetButtons") && !s.isNull("headsetButtons")) s.getString("headsetButtons") else null,
         )
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()

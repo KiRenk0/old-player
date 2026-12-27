@@ -88,5 +88,8 @@ verified: e85faa1
 | 系统媒体控制 | `WA/Services/SystemControls.cs` | `AC/PlaybackService.kt` |
 | 音频焦点、拔耳机 | 无 | `AC/FocusKeeper.kt` |
 | 桌面/悬浮歌词 | `WA/Views/DesktopLyrics.cs` | `AA/ui/FloatingLyrics.kt` |
+| 仪表、波形进度条、封面取色 | `WC/Visuals/Meters.cs`、`CoverAccent.cs`、`WA/Controls/MeterViews.cs`、`WaveformSeekBar.cs` | `AC/visuals/Meters.kt`、`CoverAccent.kt`、`AA/ui/Meters.kt`（iOS：`Meters.swift`、`CoverAccent.swift`、`UI/MetersView.swift`） |
+| WMP 布局编辑、可选外观、菜单/耳机按键、命令面板 | `WC/UiPrefs.cs`、`WA/ViewModels/MainViewModel.UiFeatures.cs`、`WA/Views/SkinOverlays.cs`、`WA/Dialogs/WmpLayoutDialog.cs`、`CommandPaletteDialog.cs`、`SettingsDialog.Appearance.cs` | `AC/UiPrefs.kt`、`AA/ui/UiStage5.kt`、`AA/skins/Stage5Pages.kt`（iOS：`UiPrefs.swift`、`Engine/UiStage5.swift`、`UI/Stage5Views.swift`） |
+| 任务栏播放器 | `WA/Views/TaskbarPlayer.cs` | 无 |
 | 界面语言 | `WC/Lang.cs`、`WA/Controls/TrExtension.cs` | `AC/Lang.kt` |
 | adb 测试入口 | 命令行参数 | `android/app/src/debug/java/com/oldplayer/app/TestReceiver.kt` |
