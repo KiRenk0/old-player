@@ -12,19 +12,47 @@ on:
     paths:
       - "ios/**"
       - "shared/**"
+      - "native/build-media-ios.sh"
+      - "native/codecs.sh"
+      - "native/lame/**"
       - ".github/workflows/ios.yml"
   pull_request:
     branches: [main]
     paths:
       - "ios/**"
       - "shared/**"
+      - "native/build-media-ios.sh"
+      - "native/codecs.sh"
+      - "native/lame/**"
       - ".github/workflows/ios.yml"
 
 jobs:
+  # FFmpeg and TagLib take a while and hardly ever change, so the result is kept.
+  media:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: ios/OldPlayerCore/Frameworks
+          key: media-${{ hashFiles('native/build-media-ios.sh', 'native/codecs.sh', 'native/lame/*') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          which ninja || brew install ninja
+          bash native/build-media-ios.sh "$RUNNER_TEMP/media"
+
   ios:
+    needs: media
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - &media
+        uses: actions/cache/restore@v4
+        with:
+          path: ios/OldPlayerCore/Frameworks
+          key: media-${{ hashFiles('native/build-media-ios.sh', 'native/codecs.sh', 'native/lame/*') }}
+          fail-on-cache-miss: true
 
       - name: Run OldPlayerCore unit tests
         run: swift test --package-path ios/OldPlayerCore
@@ -80,9 +108,11 @@ jobs:
   # Plays a made-up song in a simulator, without camera and microphone. gh workflow run ios.yml --ref BRANCH -f look=true
   look:
     if: github.event_name == 'workflow_dispatch' && inputs.look
+    needs: media
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - *media
       - run: brew install xcodegen
       - run: python3 native/ios-look-song.py "$RUNNER_TEMP/song"
       - name: Draw the lyrics

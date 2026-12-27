@@ -15,3 +15,5 @@ local.properties
 windows/ffmpeg/
 android/core/src/main/jniLibs/
 native/out/
+ios/OldPlayerCore/Frameworks/
+ios/.media/
