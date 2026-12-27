@@ -33,6 +33,11 @@ class Music private constructor(val context: Context) {
     val files = SongFiles(context, sources)
     val tags = TagWriter(context, files)
     private val scanner = LibraryScanner(context, db, files)
+    val tools = Toolbox(context, this)
+
+    internal fun refresh(uri: String) = scanner.refresh(uri)
+    /** Takes in files a job has just made. For use inside of [work]. */
+    internal suspend fun lookAgain() { scanner.scan(settings.folders, settings.useIndex && mayReadIndex, settings.rules) { _, _ -> } }
 
     private val _tracks = MutableStateFlow<List<Track>?>(null)
     private val _scanning = MutableStateFlow<String?>(null)
@@ -257,7 +262,7 @@ class Music private constructor(val context: Context) {
     val mayReadIndex get() = context.checkSelfPermission(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /** One long job at a time: a scan, a loudness measurement or a batch of edits. False if one is running. */
-    private fun work(text: String, act: suspend CoroutineScope.() -> Unit): Boolean = synchronized(this) {
+    internal fun work(text: String, act: suspend CoroutineScope.() -> Unit): Boolean = synchronized(this) {
         if (job?.isActive == true) return false
         stopped = AtomicBoolean()
         _scanning.value = text
@@ -274,7 +279,7 @@ class Music private constructor(val context: Context) {
     fun stopWork() { stopped.set(true); job?.cancel() }
 
     private var lastWord = 0L
-    private fun say(text: String, always: Boolean) { val now = System.nanoTime(); if (always || now - lastWord > 100_000_000) { lastWord = now; _scanning.value = text } }
+    internal fun say(text: String, always: Boolean) { val now = System.nanoTime(); if (always || now - lastWord > 100_000_000) { lastWord = now; _scanning.value = text } }
 
     /** @param byHand the scan at start-up only speaks when something changed, and leaves servers alone: it may be on mobile data. */
     fun rescan(byHand: Boolean) = work(t("正在查找音乐…", "Looking for music…")) {
@@ -303,7 +308,7 @@ class Music private constructor(val context: Context) {
         reload()
     }
 
-    /** Measures loudness and keeps the ReplayGain in the library. The files themselves are not touched. */
+    /** Measures loudness and keeps the ReplayGain in the library, and in the files as well if the settings say so; those must be open for writing then. */
     fun measureGain(songs: List<Track>): Boolean {
         val local = songs.filter { !it.isNetwork }
         if (local.isEmpty()) { message(t("网络歌曲不能在这里计算响度", "Loudness of network songs cannot be measured")); return true }
@@ -323,6 +328,14 @@ class Music private constructor(val context: Context) {
                 // An album figure only makes sense when the whole album was measured.
                 if (album[0].album.isNotEmpty() && meters.size == tracks.value.orEmpty().count { it.albumKey == key })
                     LoudnessMeter.integrated(meters)?.let { db.setAlbumGain(album.map { s -> s.id }, LoudnessMeter.TARGET_LUFS - it, meters.maxOf { m -> m.peak }) }
+            }
+            if (settings.gainInFiles) {
+                val ids = local.filter { !it.isCue }.map { it.id }.toSet()
+                for (s in db.allTracks().filter { it.id in ids && it.trackGain != null }) {
+                    ensureActive()
+                    say(t("正在写入响度标签…", "Writing loudness tags…"), true)
+                    try { tags.write(s.uri, TagEdit(TagEdit.gainTags(s.gain))); scanner.refresh(s.uri) } catch (e: IOException) { ErrorLog.write("gain", "${s.uri}: ${e.message}", e); failed.incrementAndGet() }
+                }
             }
             message(t("已计算 ${done.get() - failed.get()} 首的响度", "Measured ${done.get() - failed.get()} songs") + if (failed.get() > 0) t("，${failed.get()} 首失败", ", ${failed.get()} failed") else "")
         }

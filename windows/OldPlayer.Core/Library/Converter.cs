@@ -78,7 +78,7 @@ public sealed record ConvertPreset(string Name)
     /// <summary>Whether the music comes out exactly as it went in.</summary>
     public bool IsExact(SourceInfo source, bool changesSound) => !changesSound && Gain == ReplayGainMode.Off && source.IsLossless && !source.IsDsd && SpecFor(source) is var s
         && AudioFormats.IsLossless(Format) && s.Rate == source.SampleRate && s.Channels == source.Channels && s.Bits >= source.BitDepth
-        && (source.BitDepth <= 24 || source.Codec.StartsWith("pcm_f32", StringComparison.Ordinal)); // whole numbers of 32 bits do not fit into the floats everything passes through
+        && source.BitDepth > 0 && source.FitsFloat;
 }
 
 public sealed record ConvertItem(Track Track, string To, string? Problem = null);
@@ -99,16 +99,18 @@ public static class Converter
     {
         exists ??= File.Exists;
         var format = TitleFormat.Parse(preset.Merge ? "$if3([%album artist% - ]%album%,%title%)" : preset.Pattern);
-        var sources = songs.Select(t => t.Uri).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = songs.Where(t => !t.IsNetwork && !CdDrive.IsCd(t.Uri)).Select(t => Path.GetFullPath(t.Uri)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool BlockedCue(string path) => preset.Merge && (exists(Path.ChangeExtension(path, ".cue")) || Directory.Exists(Path.ChangeExtension(path, ".cue")));
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var items = new List<ConvertItem>();
         for (var i = 0; i < (preset.Merge ? Math.Min(1, songs.Count) : songs.Count); i++)
         {
             var name = FileNames.Build(songs[i], format, new Dictionary<string, string> { ["list_index"] = (i + 1).ToString(songs.Count > 99 ? "000" : "00") });
-            var to = Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)) + AudioFormats.EndingOf(preset.Format);
+            var to = Path.GetFullPath(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)) + AudioFormats.EndingOf(preset.Format));
             string? problem = null;
             if (name.Length == 0) problem = Tr("文件名为空", "The name is empty");
-            else if (preset.Exists == WhenExists.Number) to = FileNames.Free(to, p => taken.Contains(p) || exists(p));
+            else if (preset.Exists == WhenExists.Number) to = FileNames.Free(to, p => taken.Contains(p) || sources.Contains(p) || exists(p) || BlockedCue(p));
+            else if (BlockedCue(to)) problem = Tr("同名 CUE 已存在，请选择加编号", "CUE already exists. Choose numbering.");
             else if (taken.Contains(to)) problem = Tr("与另一首重名", "Same name as another song");
             else if (sources.Contains(to)) problem = Tr("会覆盖原来的歌曲", "Would replace one of the songs themselves");
             else if (preset.Exists == WhenExists.Skip && exists(to)) problem = Tr("目标已存在", "The file already exists");
@@ -120,7 +122,7 @@ public static class Converter
 
     /// <param name="progress">From 0 to 1.</param>
     public static ConvertResult One(ConvertItem item, ConvertPreset preset, ConvertScene scene, IProgress<double>? progress = null, CancellationToken cancel = default) =>
-        Make(item.To, [item.Track], preset, scene, progress, cancel);
+        item.Problem == null ? Make(item.To, [item.Track], preset, scene, progress, cancel) : throw new IOException(item.Problem);
 
     /// <summary>All songs one after the other in one file, with a CUE sheet next to it.</summary>
     public static ConvertResult Merge(string to, IReadOnlyList<Track> songs, ConvertPreset preset, ConvertScene scene, IProgress<double>? progress = null, CancellationToken cancel = default) =>
@@ -128,6 +130,15 @@ public static class Converter
 
     private static ConvertResult Make(string to, IReadOnlyList<Track> songs, ConvertPreset preset, ConvertScene scene, IProgress<double>? progress, CancellationToken cancel)
     {
+        cancel.ThrowIfCancellationRequested();
+        to = Path.GetFullPath(to);
+        if (songs.Count == 0 || songs.Any(t => !t.IsNetwork && !CdDrive.IsCd(t.Uri) && string.Equals(to, Path.GetFullPath(t.Uri), StringComparison.OrdinalIgnoreCase)))
+            throw new IOException(Tr("不能覆盖源文件", "Cannot replace a source file"));
+        var cue = songs.Count > 1 || preset.Merge ? Path.ChangeExtension(to, ".cue") : null;
+        if (cue != null && File.Exists(cue)) throw new IOException(Tr("CUE 已存在", "CUE already exists"));
+        FileStamp? previous = preset.Exists == WhenExists.Replace && File.Exists(to) ? FileStamp.Read(to) : null;
+        if (previous is { } target && songs.Any(t => !t.IsNetwork && !CdDrive.IsCd(t.Uri) && target.SameFile(FileStamp.Read(t.Uri))))
+            throw new IOException(Tr("不能覆盖源文件", "Cannot replace a source file"));
         var folder = Path.GetDirectoryName(to)!;
         Directory.CreateDirectory(folder);
         var temp = Path.Combine(folder, $".{Guid.NewGuid():N}{AudioFormats.EndingOf(preset.Format)}");
@@ -161,8 +172,16 @@ public static class Converter
 
             TagService.WriteNew(temp, TagsFor(songs, preset, scene, sound != null || preset.Gain != ReplayGainMode.Off));
             Check(temp, spec, frames, sent, cancel);
-            if (songs.Count > 1 || preset.Merge) WriteCue(to, songs, starts, preset.Exists == WhenExists.Replace);
-            File.Move(temp, to, preset.Exists == WhenExists.Replace);
+            cancel.ThrowIfCancellationRequested();
+            previous?.RequireUnchanged(to);
+            if (cue != null) WriteCue(to, cue, songs, starts);
+            try { File.Move(temp, to, previous.HasValue); }
+            catch
+            {
+                // A conflict, locked destination or full disk must not leave a sheet pointing to a different recording.
+                if (cue != null) File.Delete(cue);
+                throw;
+            }
             progress?.Report(1);
             return new ConvertResult(to, exact);
         }
@@ -178,11 +197,8 @@ public static class Converter
         var (rate, channels) = (encoder.Spec.Rate, encoder.Spec.Channels);
         decoder.BestResampling = true;
         if (decoder.OutputRate != rate || decoder.OutputChannels != channels) decoder.ConfigureOutput(rate, channels);
-        var start = TimeSpan.FromMilliseconds(song.CueStartMs);
-        if (start > TimeSpan.Zero) decoder.Seek(start);
-        var length = (song.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : decoder.Info.Duration) - start;
-        var left = song.CueEndMs is null ? long.MaxValue : (long)Math.Round(length.TotalSeconds * rate);
-        var total = Math.Max(1, length.TotalSeconds * rate);
+        using var music = new CheckedPcm(decoder, song);
+        var total = Math.Max(1, music.Expected);
 
         var gain = song.Gain.LinearGain(preset.Gain, 0);
         EffectChain? chain = null;
@@ -202,11 +218,10 @@ public static class Converter
         var noise = new Noise();
 
         var buffer = new float[8192 * channels];
-        long done = 0;
-        while (left > 0)
+        while (true)
         {
             cancel.ThrowIfCancellationRequested();
-            var got = decoder.Read(buffer.AsSpan(0, (int)Math.Min(left, 8192) * channels));
+            var got = music.Read(buffer);
             if (got <= 0) break;
             var piece = buffer.AsSpan(0, got * channels);
             if (gain != 1) for (var i = 0; i < piece.Length; i++) piece[i] *= gain;
@@ -216,11 +231,9 @@ public static class Converter
                 piece[i] = (scale > 0 ? (float)(Math.Clamp(Math.Round(piece[i] * scale + (dither ? noise.Next() - noise.Next() : 0)), -scale, scale - 1) / scale) : piece[i]) + 0f; // never minus zero
             encoder.Write(piece);
             hash.AppendData(MemoryMarshal.AsBytes(piece));
-            left -= got;
-            done += got;
-            progress(Math.Min(1, done / total));
+            progress(Math.Min(1, music.Frames / total));
         }
-        if (done == 0) throw new DecoderException(Tr("没有解码出声音", "No sound came out of this song"));
+        music.EnsureValid();
     }
 
     private struct Noise
@@ -245,7 +258,7 @@ public static class Converter
         }
         var good = AudioFormats.IsLossless(spec.Format) ? got == frames && hash.GetHashAndReset().AsSpan().SequenceEqual(sent)
             : decoder.Damage == 0 && Math.Abs(got / (double)decoder.OutputRate - frames / (double)spec.Rate) < 0.2;
-        if (!good) throw new InvalidDataException(Tr("转换后的文件没有通过校验，已删除", "The converted file did not verify and was removed"));
+        if (!good || decoder.Damage != 0 || got == 0 || decoder.OutputRate != spec.Rate || decoder.OutputChannels != spec.Channels) throw new InvalidDataException(Tr("转换后的文件没有通过校验，已删除", "The converted file did not verify and was removed"));
     }
 
     private static TagEdit TagsFor(IReadOnlyList<Track> songs, ConvertPreset preset, ConvertScene scene, bool changed)
@@ -272,10 +285,17 @@ public static class Converter
         return TagEdit.From(tags) with { Cover = preset.Cover && scene.Cover(first) is { Length: > 0 } cover ? cover : null };
     }
 
-    private static void WriteCue(string to, IReadOnlyList<Track> songs, IReadOnlyList<TimeSpan> starts, bool replace)
+    private static void WriteCue(string to, string cue, IReadOnlyList<Track> songs, IReadOnlyList<TimeSpan> starts)
     {
         var first = songs[0];
         var text = CueSheet.Write(Path.GetFileName(to), first.Album, first.GroupArtist, first.Genre, first.Year, [.. songs.Select((t, i) => (t.DisplayTitle, t.Artist, starts[i]))]);
-        File.WriteAllText(FileNames.Free(Path.ChangeExtension(to, ".cue"), p => !replace && File.Exists(p)), text, new System.Text.UTF8Encoding(true));
+        var temp = Path.Combine(Path.GetDirectoryName(cue)!, $".{Guid.NewGuid():N}.part");
+        try
+        {
+            File.WriteAllText(temp, text, new System.Text.UTF8Encoding(true));
+            if (File.ReadAllText(temp) != text) throw new IOException(Tr("CUE 校验失败", "CUE verification failed"));
+            File.Move(temp, cue, false);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

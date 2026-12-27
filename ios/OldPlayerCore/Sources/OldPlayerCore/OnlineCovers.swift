@@ -83,7 +83,7 @@ public final class OnlineCovers: @unchecked Sendable {
         return nil
     }
 
-    private func waitForRateLimit() async {
+    func waitForRateLimit() async {
         let delay: TimeInterval = {
             rateLock.lock()
             defer { rateLock.unlock() }
@@ -116,7 +116,7 @@ public final class OnlineCovers: @unchecked Sendable {
         guard let mbUrl = comps?.url else { return nil }
         var mbReq = URLRequest(url: mbUrl)
         mbReq.timeoutInterval = 15
-        mbReq.setValue("OldPlayer/1.9 (https://github.com/KiRenk0/old-player)", forHTTPHeaderField: "User-Agent")
+        mbReq.setValue("LocalAudioClient/1.0", forHTTPHeaderField: "User-Agent")
 
         guard let (mbData, mbResp) = try? await URLSession.shared.data(for: mbReq),
               let mbHttp = mbResp as? HTTPURLResponse, (200...299).contains(mbHttp.statusCode),
@@ -127,7 +127,7 @@ public final class OnlineCovers: @unchecked Sendable {
 
         var artReq = URLRequest(url: artUrl)
         artReq.timeoutInterval = 15
-        artReq.setValue("OldPlayer/1.9 (https://github.com/KiRenk0/old-player)", forHTTPHeaderField: "User-Agent")
+        artReq.setValue("LocalAudioClient/1.0", forHTTPHeaderField: "User-Agent")
 
         guard let (artData, artResp) = try? await URLSession.shared.data(for: artReq),
               let artHttp = artResp as? HTTPURLResponse, (200...299).contains(artHttp.statusCode),
@@ -137,7 +137,7 @@ public final class OnlineCovers: @unchecked Sendable {
         return artData
     }
 
-    private static func escapeQuery(_ s: String) -> String {
+    static func escapeQuery(_ s: String) -> String {
         s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
     }
 }

@@ -17,43 +17,96 @@ public static class FileCheck
         catch (Exception e) when (e is DecoderException or IOException or UnauthorizedAccessException) { return new CheckResult(CheckVerdict.Unreadable, e.Message); }
         using (decoder)
         {
-            var info = decoder.Info;
-            var sum = decoder.StreamInfo is { Length: 34 } about ? about[18..] : null;
-            var hash = sum != null && sum.Any(b => b != 0) && info.BitDepth is > 0 and <= 24 ? IncrementalHash.CreateHash(HashAlgorithmName.MD5) : null;
+            using var music = new CheckedPcm(decoder);
             var buffer = new float[16384 * decoder.OutputChannels];
-            byte[] raw = [];
-            var width = (info.BitDepth + 7) / 8;
-            var scale = (double)(1L << Math.Max(0, info.BitDepth - 1));
-            long frames = 0;
-            var expected = info.Duration.TotalSeconds;
             try
             {
-                for (int n; (n = decoder.Read(buffer)) > 0; frames += n)
+                while (music.Read(buffer) > 0)
                 {
                     cancel.ThrowIfCancellationRequested();
-                    if (expected > 0) progress?.Report(Math.Min(1, frames / (double)decoder.OutputRate / expected));
-                    if (hash is null) continue;
-                    var samples = n * decoder.OutputChannels;
-                    if (raw.Length < samples * width) raw = new byte[samples * width];
-                    for (var i = 0; i < samples; i++)
-                    {
-                        var v = (int)Math.Round(buffer[i] * scale);
-                        for (var b = 0; b < width; b++) raw[i * width + b] = (byte)(v >> (8 * b));
-                    }
-                    hash.AppendData(raw, 0, samples * width);
+                    if (music.Expected > 0) progress?.Report(Math.Min(1, music.Frames / music.Expected));
                 }
+                return music.Result();
             }
             catch (Exception e) when (e is DecoderException or IOException) { return new CheckResult(CheckVerdict.Damaged, e.Message); }
-            var seconds = frames / (double)decoder.OutputRate;
-            if (decoder.Damage > 0) return new CheckResult(CheckVerdict.Damaged, Tr($"{decoder.Damage} 处无法解码", $"{Lang.Many(decoder.Damage, "place")} did not decode"));
-            if (frames == 0) return new CheckResult(CheckVerdict.Unreadable, Tr("没有声音数据", "There is no sound in it"));
-            // Some containers round their length; a second is more than any of them is off by.
-            if (expected - seconds > 1) return new CheckResult(CheckVerdict.Short, Tr($"应有 {expected:0.0} 秒，实际只有 {seconds:0.0} 秒", $"{seconds:0.0} of {expected:0.0} seconds are there"));
-            if (hash is null) return new CheckResult(CheckVerdict.Good, "");
-            return hash.GetHashAndReset().AsSpan().SequenceEqual(sum) ? new CheckResult(CheckVerdict.Good, Tr("与文件内的 MD5 一致", "Matches the MD5 in the file"), true)
-                : new CheckResult(CheckVerdict.Damaged, Tr("与文件内的 MD5 不一致", "Does not match the MD5 in the file"));
         }
     }
+}
+
+/// <summary>A bounded CUE range for offline work. Verify before DSP, including samples skipped when aligning two files.</summary>
+internal sealed class CheckedPcm : IDisposable
+{
+    private readonly FFmpegDecoder _decoder;
+    private readonly long? _limit, _declared;
+    private readonly byte[]? _sum;
+    private readonly IncrementalHash? _hash;
+    private byte[] _raw = [];
+    public long Frames { get; private set; }
+    public double Expected { get; }
+    public int Channels => _decoder.OutputChannels;
+
+    public CheckedPcm(FFmpegDecoder decoder, Library.Track? song = null)
+    {
+        _decoder = decoder;
+        decoder.RequireCleanInput();
+        var start = song?.CueStartMs ?? 0;
+        var rate = decoder.OutputRate;
+        if (start > 0) decoder.Seek(TimeSpan.FromMilliseconds(start));
+        // The scanner stores the last track's end in whole milliseconds. Read through EOF to keep its fractional tail.
+        if (song?.CueEndMs is { } end && Math.Abs(end - decoder.Info.Duration.TotalMilliseconds) >= 1)
+            _limit = (long)Math.Round(end * (rate / 1000.0)) - (long)Math.Round(start * (rate / 1000.0));
+        Expected = _limit ?? ((decoder.Info.Duration.TotalSeconds - start / 1000.0) * rate);
+        if (song?.IsCue == true || decoder.StreamInfo is not { Length: 34 } about) return;
+        var count = System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(about.AsSpan(10)) & 0xfffffffffUL;
+        if (count != 0 && rate == decoder.Info.SampleRate) _declared = (long)count;
+        if (rate == decoder.Info.SampleRate && Channels == decoder.Info.Channels && decoder.Info.BitDepth is > 0 and <= 24 && about[18..].Any(b => b != 0))
+        {
+            _sum = about[18..];
+            _hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        }
+    }
+
+    public int Read(Span<float> buffer)
+    {
+        if (_limit is { } limit)
+        {
+            if (Frames >= limit) return 0;
+            buffer = buffer[..((int)Math.Min(buffer.Length / Channels, limit - Frames) * Channels)];
+        }
+        var n = _decoder.Read(buffer);
+        Frames += n;
+        if (_hash == null || n == 0) return n;
+        var bits = _decoder.Info.BitDepth;
+        var width = (bits + 7) / 8;
+        var scale = (double)(1L << (bits - 1));
+        var samples = n * Channels;
+        if (_raw.Length < samples * width) _raw = new byte[samples * width];
+        for (var i = 0; i < samples; i++)
+        {
+            var v = (int)Math.Round(buffer[i] * scale);
+            for (var b = 0; b < width; b++) _raw[i * width + b] = (byte)(v >> (8 * b));
+        }
+        _hash.AppendData(_raw, 0, samples * width);
+        return n;
+    }
+
+    public CheckResult Result()
+    {
+        if (_decoder.Damage > 0) return new CheckResult(CheckVerdict.Damaged, Tr($"{_decoder.Damage} 处无法解码", $"{Lang.Many(_decoder.Damage, "place")} could not be decoded"));
+        if (Frames == 0) return new CheckResult(CheckVerdict.Unreadable, Tr("没有声音数据", "No audio data"));
+        if ((_limit ?? _declared) is { } count ? count != Frames : Expected - Frames > _decoder.OutputRate)
+            return new CheckResult(CheckVerdict.Short, Tr("音频长度与声明不符", "Decoded length differs from the declared length"));
+        if (_hash == null) return new CheckResult(CheckVerdict.Good, "");
+        return _hash.GetHashAndReset().AsSpan().SequenceEqual(_sum) ? new CheckResult(CheckVerdict.Good, Tr("与文件内的 MD5 一致", "Matches the MD5 in the file"), true)
+            : new CheckResult(CheckVerdict.Damaged, Tr("与文件内的 MD5 不一致", "Does not match the MD5 in the file"));
+    }
+
+    public void EnsureValid()
+    {
+        if (Result() is { Verdict: not CheckVerdict.Good } result) throw new InvalidDataException(result.Detail);
+    }
+
+    public void Dispose() => _hash?.Dispose();
 }
 
 /// <summary>How two songs differ, sample by sample.</summary>
@@ -63,7 +116,7 @@ public static class FileCheck
 public sealed record CompareResult(long FramesA, long FramesB, long Offset, long Compared, long Different, double? FirstAt, double Peak, string? Problem = null)
 {
     /// <summary>Every sample of both is the same.</summary>
-    public bool Same => Problem is null && Different == 0 && Offset == 0 && FramesA == FramesB;
+    public bool Same => Problem is null && Compared > 0 && Different == 0 && Offset == 0 && FramesA == FramesB;
     /// <summary>The music is the same, but one has something before or after it.</summary>
     public bool SameMusic => Problem is null && Different == 0 && Compared > 0;
 }
@@ -73,7 +126,7 @@ public static class BitCompare
 {
     private const int Marker = 256; // frames that have to agree for an offset to be believed
 
-    public static CompareResult Run(Func<FFmpegDecoder> openA, Func<FFmpegDecoder> openB, IProgress<double>? progress = null, CancellationToken cancel = default)
+    public static CompareResult Run(Func<FFmpegDecoder> openA, Func<FFmpegDecoder> openB, IProgress<double>? progress = null, CancellationToken cancel = default, Library.Track? songA = null, Library.Track? songB = null)
     {
         long offset;
         using (var a = openA())
@@ -81,22 +134,26 @@ public static class BitCompare
         {
             if (a.Info.SampleRate != b.Info.SampleRate || a.Info.Channels != b.Info.Channels)
                 return new CompareResult(0, 0, 0, 0, 0, null, 0, Tr("采样率或声道数不同，不能逐位比较", "Different sample rates or channels cannot be compared bit by bit"));
-            var (x, y) = (Start(a, 6), Start(b, 6));
+            if (!a.Info.FitsFloat || !b.Info.FitsFloat)
+                return new CompareResult(0, 0, 0, 0, 0, null, 0, Tr("此格式超出逐位比较精度", "This source exceeds the precision of the bit comparison"));
+            var (x, y) = (Start(a, songA), Start(b, songB));
             offset = FindOffset(x, y, a.OutputChannels, a.OutputRate) ?? 0;
         }
         using var one = openA();
         using var two = openB();
+        using var left = new CheckedPcm(one, songA);
+        using var right = new CheckedPcm(two, songB);
         var channels = one.OutputChannels;
-        long lengthA = Skip(one, Math.Max(0, -offset)), lengthB = Skip(two, Math.Max(0, offset));
+        long lengthA = Skip(left, Math.Max(0, -offset)), lengthB = Skip(right, Math.Max(0, offset));
         var (p, q) = (new float[8192 * channels], new float[8192 * channels]);
         long compared = 0, different = 0;
         double? first = null;
         double peak = 0;
-        var total = Math.Max(1, one.Info.Duration.TotalSeconds * one.OutputRate);
+        var total = Math.Max(1, left.Expected);
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
-            var (n, m) = (Full(one, p), Full(two, q));
+            var (n, m) = (left.Read(p), right.Read(q));
             (lengthA, lengthB) = (lengthA + n, lengthB + m);
             var both = Math.Min(n, m) * channels;
             for (var i = 0; i < both; i++)
@@ -109,7 +166,12 @@ public static class BitCompare
             }
             compared += both;
             progress?.Report(Math.Min(1, lengthA / total));
-            if (n == 0 && m == 0) return new CompareResult(lengthA, lengthB, offset, compared, different, first, peak);
+            if (n == 0 && m == 0)
+            {
+                left.EnsureValid();
+                right.EnsureValid();
+                return new CompareResult(lengthA, lengthB, offset, compared, different, first, peak);
+            }
         }
     }
 
@@ -125,30 +187,27 @@ public static class BitCompare
             if (mark.ToArray().Distinct().Take(17).Count() < 17) continue;
             tries++;
             for (var d = 0; d <= most; d++)
-                foreach (var at in d == 0 ? [from] : new[] { from + d, from - d })
-                    if (at >= 0 && at + Marker <= framesB && b.Slice(at * channels, Marker * channels).SequenceEqual(mark)) return at - from;
+            {
+                if (from + d + Marker <= framesB && b.Slice((from + d) * channels, Marker * channels).SequenceEqual(mark)) return d;
+                if (d != 0 && from >= d && from - d + Marker <= framesB && b.Slice((from - d) * channels, Marker * channels).SequenceEqual(mark)) return -d;
+            }
         }
         return null;
     }
 
-    private static float[] Start(FFmpegDecoder d, int seconds)
+    private static float[] Start(FFmpegDecoder d, Library.Track? song)
     {
-        var buffer = new float[d.OutputRate * d.OutputChannels * seconds];
-        return buffer[..(Full(d, buffer) * d.OutputChannels)];
+        using var range = new CheckedPcm(d, song);
+        var buffer = new float[(int)Math.Min((long)d.OutputRate * 6, 4_000_000 / d.OutputChannels) * d.OutputChannels];
+        var count = range.Read(buffer) * d.OutputChannels;
+        return count == buffer.Length ? buffer : buffer[..count];
     }
 
-    private static long Skip(FFmpegDecoder d, long frames)
+    private static long Skip(CheckedPcm d, long frames)
     {
-        var buffer = new float[4096 * d.OutputChannels];
+        var buffer = new float[4096 * d.Channels];
         long done = 0;
-        while (done < frames && d.Read(buffer.AsSpan(0, (int)Math.Min(4096, frames - done) * d.OutputChannels)) is > 0 and var n) done += n;
-        return done;
-    }
-
-    private static int Full(FFmpegDecoder d, Span<float> buffer)
-    {
-        var done = 0;
-        while (done * d.OutputChannels < buffer.Length && d.Read(buffer[(done * d.OutputChannels)..]) is > 0 and var n) done += n;
+        while (done < frames && d.Read(buffer.AsSpan(0, (int)Math.Min(4096, frames - done) * d.Channels)) is > 0 and var n) done += n;
         return done;
     }
 }

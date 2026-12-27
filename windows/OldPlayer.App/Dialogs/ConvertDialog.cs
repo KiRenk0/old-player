@@ -109,8 +109,8 @@ public sealed class ConvertDialog : ToolDialog
         _rows.Clear();
         if (_folder.Length == 0 || !Path.IsPathFullyQualified(_folder)) { _plan = []; Status = Tr("请选择保存的文件夹", "Choose a folder to save in"); return; }
         try { _plan = Converter.Plan(_songs, _preset, _folder); }
-        catch (FormatException e) { _plan = []; Status = e.Message; return; }
-        foreach (var p in _plan) _rows.Add(new Line(_preset.Merge ? Tr($"{_songs.Count} 首歌曲", Lang.Many(_songs.Count, "song")) : $"{p.Track.DisplayTitle} – {p.Track.DisplayArtist}", Path.GetRelativePath(_folder, p.To), p.Problem ?? ""));
+        catch (Exception e) when (e is FormatException or ArgumentException or IOException or NotSupportedException) { _plan = []; Status = e.Message; return; }
+        foreach (var p in _plan) _rows.Add(new Line(_preset.Merge ? Tr($"{_songs.Count} 首歌曲", Lang.Many(_songs.Count, "song")) : $"{p.Track.DisplayTitle} – {p.Track.DisplayArtist}", Path.GetRelativePath(_folder, p.To) + (_preset.Merge ? " + .cue" : ""), p.Problem ?? (_preset.Exists == WhenExists.Replace && File.Exists(p.To) ? Tr("替换现有文件", "Replace existing file") : "")));
         var ready = _plan.Count(p => p.Problem is null);
         Status = Tr($"将生成 {ready} 个文件", $"{Lang.Many(ready, "file")} to make") + (ready < _plan.Count ? Tr($"，跳过 {_plan.Count - ready} 个", $", {_plan.Count - ready} skipped") : "");
     }
@@ -120,6 +120,8 @@ public sealed class ConvertDialog : ToolDialog
         if (_done) Preview();
         var todo = _plan.Select((item, i) => (item, row: _rows[i])).Where(x => x.item.Problem is null).ToList();
         if (todo.Count == 0) return;
+        var replacing = todo.Where(x => _preset.Exists == WhenExists.Replace && File.Exists(x.item.To)).Select(x => x.item.To).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (replacing.Count > 0 && !ConfirmFiles(this, Tr("确认替换这些文件？", "Replace these files?"), replacing.ToList())) return;
         Model.Settings.ConvertFolder = _folder;
         Model.Settings.Save();
         var (preset, scene) = (_preset, Model.SceneForConverting(_rip));
@@ -136,9 +138,10 @@ public sealed class ConvertDialog : ToolDialog
                 {
                     var before = (_rip?.Repeated ?? 0, _rip?.Doubtful ?? 0);
                     var sink = new Direct(Report);
-                    var r = preset.Merge ? Converter.Merge(x.item.To, _songs, preset, scene, sink, cancel) : Converter.One(x.item, preset, scene, sink, cancel);
+                    var write = replacing.Contains(x.item.To) ? preset : preset with { Exists = WhenExists.Skip };
+                    var r = write.Merge ? Converter.Merge(x.item.To, _songs, write, scene, sink, cancel) : Converter.One(x.item, write, scene, sink, cancel);
                     made.Add(r.To);
-                    var state = r.Exact ? Tr("完成，逐位一致", "Done, bit for bit") : Tr("完成", "Done");
+                    var state = r.Exact && _rip == null ? Tr("完成，逐位一致", "Done, bit for bit") : Tr("完成", "Done");
                     if (_rip != null && (_rip.Repeated - before.Item1, _rip.Doubtful - before.Item2) is var (again, doubt) && again > 0)
                         state += doubt > 0 ? Tr($"；{doubt} 处读取不稳定", $"; {Lang.Many(doubt, "place")} read differently every time") : Tr($"；重读 {again} 处", $"; read {Lang.Many(again, "place")} again");
                     Ui(() => x.row.State = state);

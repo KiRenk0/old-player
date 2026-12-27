@@ -66,13 +66,15 @@ public sealed class CdDrive : ICdReader, IDisposable
         bool ok;
         fixed (byte* p = toc) ok = DeviceIoControl(_drive, ReadToc, null, 0, p, toc.Length, out _, 0);
         if (!ok) { _drive.Dispose(); throw new IOException(Tr("光驱里没有 CD", "There is no CD in the drive")); }
-        Contents = ReadContents(toc);
+        try { Contents = ReadContents(toc); } catch { _drive.Dispose(); throw; }
         if (!Contents.Tracks.Any(t => t.IsAudio)) { _drive.Dispose(); throw new IOException(Tr("这不是音乐 CD", "This is not a music CD")); }
     }
 
     /// <summary>Two bytes of length, first and last number, then eight bytes a track: control bits, number and the place in minutes, seconds and frames.</summary>
     internal static CdContents ReadContents(byte[] toc)
     {
+        if (toc.Length < 4 || toc[2] is < 1 or > 99 || toc[3] < toc[2] || toc[3] > 99 || toc.Length < 4 + (toc[3] - toc[2] + 2) * 8)
+            throw new InvalidDataException(Tr("CD 目录无效", "Invalid CD table of contents"));
         var count = toc[3] - toc[2] + 1;
         int Place(int i) => (toc[4 + i * 8 + 5] * 60 + toc[4 + i * 8 + 6]) * 75 + toc[4 + i * 8 + 7] - 150;
         return new CdContents([.. Enumerable.Range(0, count).Select(i => new CdTrack(toc[4 + i * 8 + 2], Place(i), Place(i + 1) - Place(i), (toc[4 + i * 8 + 1] & 4) == 0))], Place(count));
@@ -83,6 +85,8 @@ public sealed class CdDrive : ICdReader, IDisposable
 
     public unsafe void Read(int sector, int count, Span<byte> target)
     {
+        if (sector < 0 || count <= 0 || count > target.Length / SectorSize || (long)sector + count > Contents.LeadOut)
+            throw new IOException(Tr("CD 读取范围无效", "Invalid CD read range"));
         var info = new RawReadInfo { Offset = sector * 2048L, Count = count, Mode = 2 }; // the offset is counted in data sectors, whatever is read
         lock (_lock)
             fixed (byte* p = target)
@@ -139,7 +143,7 @@ public sealed class CdStream : Stream
     private readonly long _shift;
     private readonly byte[] _header = new byte[Header];
     private readonly byte[] _piece = new byte[Piece * CdDrive.SectorSize];
-    private long _pieceAt = -1, _at;
+    private long _pieceAt = long.MinValue, _at;
 
     /// <param name="offset">Samples the drive is off by; read that much later.</param>
     public CdStream(ICdReader disc, CdTrack track, RipReport? report = null, int offset = 0, IDisposable? owned = null)
@@ -193,7 +197,7 @@ public sealed class CdStream : Stream
     /// <summary>What lies before or behind the music is silence.</summary>
     private void Fetch(int sector)
     {
-        _pieceAt = -1;
+        _pieceAt = long.MinValue;
         Array.Clear(_piece);
         var from = Math.Max(0, sector);
         var to = Math.Min(sector + Piece, _disc.Contents.LeadOut);
@@ -218,7 +222,7 @@ public sealed class CdStream : Stream
         }
         _report.Repeated++;
         _report.Doubtful++;
-        readings[^1].CopyTo(target);
+        throw new IOException(Tr("CD 重复读取结果不一致，已停止抓取此轨", "CD readings disagree. This track was not saved."));
     }
 
     /// <summary>Drives remember what they read last. Reading far away makes them look at the disc again.</summary>

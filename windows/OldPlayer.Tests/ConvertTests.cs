@@ -137,6 +137,40 @@ public sealed class ConvertTests : IDisposable
     }
 
     [Fact]
+    public void Comparison_respects_both_cue_ranges()
+    {
+        var path = Song("whole.wav", 16, seconds: 6);
+        var first = new Track { Uri = path, CueEndMs = 1000 };
+        var second = first with { CueStartMs = 1000, CueEndMs = 2000 };
+        CompareResult Parts(Track a, Track b) => BitCompare.Run(() => Open(path), () => Open(path), songA: a, songB: b);
+        var identical = Parts(second, second);
+        Assert.True(identical.Same);
+        Assert.Equal(44100, identical.FramesA);
+        Assert.False(Parts(first, second).Same);
+        Assert.Throws<InvalidDataException>(() => Parts(first, second with { CueEndMs = 10000 }));
+    }
+
+    [Fact]
+    public void Merge_keeps_existing_audio_and_cue_on_failure()
+    {
+        var song = TagService.Read(Song("song.wav", 16)) with { Album = "Whole" };
+        var preset = new ConvertPreset("x") { Merge = true, Exists = WhenExists.Replace };
+        var dest = Path.Combine(_dir, "Whole.flac");
+        var cue = Path.ChangeExtension(dest, ".cue");
+        File.WriteAllText(dest, "audio");
+        Assert.Throws<IOException>(() => Converter.Merge(dest, [song], preset with { Exists = WhenExists.Skip }, Scene));
+        Assert.False(File.Exists(cue));
+        File.WriteAllText(cue, "existing");
+        Assert.Throws<IOException>(() => Converter.Merge(dest, [song], preset, Scene));
+        Assert.NotNull(Converter.Plan([song], preset, _dir).Single().Problem);
+        Assert.Equal(Path.Combine(_dir, "Whole (2).flac"), Converter.Plan([song], preset with { Exists = WhenExists.Number }, _dir).Single().To);
+        Assert.Equal("existing", File.ReadAllText(cue));
+        Assert.Equal("audio", File.ReadAllText(dest));
+        Assert.Throws<IOException>(() => Converter.Merge(Path.Combine(_dir, "sub", "..", "song.wav"), [song], preset, Scene));
+        Assert.Empty(Directory.GetFiles(_dir, ".*"));
+    }
+
+    [Fact]
     public void Plans_never_touch_what_is_there()
     {
         var a = TagService.Read(Song("a.wav", 16)) with { Title = "same" };
@@ -190,6 +224,12 @@ public sealed class ConvertTests : IDisposable
         broken[4 + 4 + 18] ^= 1;
         File.WriteAllBytes(hurt, broken);
         Assert.Equal(CheckVerdict.Damaged, Look(hurt).Verdict);
+        Assert.Throws<InvalidDataException>(() => Compare(hurt, hurt));
+        var output = Path.Combine(_dir, "reject.wav");
+        Assert.Throws<InvalidDataException>(() => Converter.One(new ConvertItem(TagService.Read(hurt), output), new ConvertPreset("x") { Format = AudioFormat.Wav }, Scene));
+        Assert.False(File.Exists(output));
+        Assert.Throws<InvalidDataException>(() => TagService.Write(hurt, new TagEdit { Title = "bad checksum" }));
+        Assert.Equal(broken, File.ReadAllBytes(hurt));
         Assert.Equal(CheckVerdict.Good, Look(Make(AudioFormat.Mp3)).Verdict);
     }
 
@@ -230,48 +270,97 @@ public sealed class ConvertTests : IDisposable
     }
 
     [Fact]
-    public void Files_move_with_what_belongs_to_them_and_come_back()
+    public void Moves_and_copies_affect_only_the_preview_and_undo_checks_contents()
     {
-        var old = Path.Combine(_dir, "old");
-        Directory.CreateDirectory(old);
-        var song = Path.Combine(old, "x.wav");
-        File.Move(Song("x.wav", 16), song);
-        File.WriteAllText(Path.Combine(old, "x.lrc"), "la");
-        File.WriteAllText(Path.Combine(old, "cover.jpg"), "pic");
-        var t = TagService.Read(song) with { Title = "T/1", Artist = "Art", Album = "Alb" };
-        var plan = FileJobs.Plan([t, t with { Uri = Path.Combine(old, "y.wav") }], "%artist%/%album%/%title%", _dir);
-        Assert.Equal(Path.Combine(_dir, "Art", "Alb", "T_1.wav"), plan[0].To);
+        var source = Song("x.wav", 16);
+        var original = File.ReadAllBytes(source);
+        foreach (var extra in new[] { "x.lrc", "x.txt", "cover.jpg" }) File.WriteAllText(Path.Combine(_dir, extra), "keep");
+        var t = TagService.Read(source) with { Title = "T/1", Artist = "Art", Album = "Alb" };
+        var plan = FileJobs.Plan([t, t with { Uri = Path.Combine(_dir, "y.wav") }], "%artist%/%album%/%title%", _dir);
+        var target = Path.Combine(_dir, "Art", "Alb", "T_1.wav");
+        Assert.Equal(target, plan[0].To);
         Assert.NotNull(plan[1].Problem);
-        var before = SHA256.HashData(File.ReadAllBytes(song));
-
-        var done = FileJobs.Apply(plan[0], false);
-        Assert.Equal(["T_1.lrc", "T_1.wav", "cover.jpg"], Directory.GetFiles(Path.Combine(_dir, "Art", "Alb")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
-        Assert.Empty(Directory.GetFiles(old));
-        FileJobs.RemoveEmpty([old], [_dir]);
-        Assert.False(Directory.Exists(old));
-        foreach (var d in done) FileJobs.Undo(d, File.Delete);
-        FileJobs.RemoveEmpty([Path.Combine(_dir, "Art", "Alb")], [_dir]);
-        Assert.False(Directory.Exists(Path.Combine(_dir, "Art")));
-        Assert.True(Directory.Exists(_dir));
-        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(song)));
-        Assert.Equal(3, Directory.GetFiles(old).Length);
-
-        // Copies go away again, unless somebody has worked on them.
-        done = FileJobs.Apply(plan[0], true);
-        Assert.True(File.Exists(song));
-        Assert.True(done.All(d => d.Copied));
-        File.AppendAllText(Path.Combine(_dir, "Art", "Alb", "T_1.lrc"), "more");
-        var kept = 0;
-        foreach (var d in done) try { FileJobs.Undo(d, File.Delete); } catch (IOException) { kept++; }
-        Assert.Equal(1, kept);
-        Assert.Equal(["T_1.lrc"], Directory.GetFiles(Path.Combine(_dir, "Art", "Alb")).Select(Path.GetFileName));
+        foreach (var copy in new[] { false, true })
+        {
+            var done = Assert.Single(FileJobs.Apply(plan[0], copy));
+            Assert.Equal(copy, File.Exists(source));
+            Assert.Equal(original, File.ReadAllBytes(target));
+            Assert.Single(Directory.GetFiles(Path.GetDirectoryName(target)!));
+            foreach (var extra in new[] { "x.lrc", "x.txt", "cover.jpg" }) Assert.Equal("keep", File.ReadAllText(Path.Combine(_dir, extra)));
+            var stamp = File.GetLastWriteTimeUtc(target);
+            var edited = (byte[])original.Clone();
+            edited[^1] ^= 1;
+            File.WriteAllBytes(target, edited);
+            File.SetLastWriteTimeUtc(target, stamp);
+            Assert.Throws<IOException>(() => FileJobs.Undo(done, File.Delete));
+            Assert.Equal(edited, File.ReadAllBytes(target));
+            File.WriteAllBytes(target, original);
+            FileJobs.Undo(done, File.Delete);
+            Assert.Equal(original, File.ReadAllBytes(source));
+            Assert.False(File.Exists(target));
+            Assert.True(Directory.Exists(Path.GetDirectoryName(target)));
+        }
+        Assert.Throws<OperationCanceledException>(() => FileJobs.Apply(plan[0], false, new CancellationToken(true)));
+        Assert.Equal(original, File.ReadAllBytes(source));
     }
 
     [Fact]
-    public void Deleted_files_go_to_the_recycle_bin()
+    public void Cross_volume_transfer_keeps_the_source_until_verified()
+    {
+        var source = Song("transfer.wav", 16);
+        var target = Path.Combine(_dir, "target.wav");
+        var before = File.ReadAllBytes(source);
+        var digest = Convert.ToHexString(SHA256.HashData(before));
+        Assert.Throws<IOException>(() => FileJobs.CopyVerified(source, target, false, default, "stale"));
+        Assert.Equal(before, File.ReadAllBytes(source));
+        Assert.False(File.Exists(target));
+        Assert.Throws<OperationCanceledException>(() => FileJobs.CopyVerified(source, target, false, new CancellationToken(true), digest));
+        Assert.Single(Directory.GetFiles(_dir));
+        var done = FileJobs.CopyVerified(source, target, false, default, digest);
+        Assert.Equal(digest, done.Digest);
+        Assert.False(File.Exists(source));
+        Assert.Equal(before, File.ReadAllBytes(target));
+        Assert.Single(Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void Last_cue_part_keeps_fractional_milliseconds()
+    {
+        var source = Song("tail.wav", 16, seconds: 2.0005);
+        var part = new Track { Uri = source, CueStartMs = 1000, CueEndMs = 2000 };
+        var result = BitCompare.Run(() => Open(source), () => Open(source), songA: part, songB: part);
+        Assert.True(result.Same);
+        Assert.Equal((new FileInfo(source).Length - 44) / 4 - 44100, result.FramesA);
+    }
+
+    [Fact]
+    public void Veto_permanent_deletion()
     {
         Assert.True(FileJobs.HasRecycleBin(@"C:\x"));
         Assert.False(FileJobs.HasRecycleBin(@"\\server\share\x"));
+        Assert.Throws<IOException>(() => FileJobs.Recycle(@"\\server\share\x"));
+        var guard = new RecycleBin.RecycleOnly();
+        var pointer = System.Runtime.InteropServices.Marshal.GetComInterfaceForObject(guard, typeof(RecycleBin.IFileOperationProgressSink));
+        System.Runtime.InteropServices.Marshal.Release(pointer);
+        Assert.True(guard.PreDeleteItem(0, 0) < 0);
+        Assert.True(guard.PreDeleteItem(0x80, 0) == 0);
+    }
+
+    [Fact]
+    public void Stale_previews_cannot_overwrite_later_edits()
+    {
+        var path = Song("changed.wav", 16);
+        var preview = TagService.Read(path);
+        TagService.Write(path, new TagEdit { Artist = "another editor" }, preview);
+        var after = File.ReadAllBytes(path);
+        Assert.Throws<IOException>(() => TagService.Write(path, new TagEdit { Artist = "stale" }, preview));
+        Assert.Equal(after, File.ReadAllBytes(path));
+        var destination = Path.Combine(_dir, "target.flac");
+        File.WriteAllText(destination, "old");
+        var scene = Scene with { Cover = _ => { File.WriteAllText(destination, "another editor"); return null; } };
+        Assert.Throws<IOException>(() => Converter.One(new ConvertItem(TagService.Read(path), destination), new ConvertPreset("x") { Exists = WhenExists.Replace }, scene));
+        Assert.Equal("another editor", File.ReadAllText(destination));
+        Assert.Empty(Directory.GetFiles(_dir, ".*"));
     }
 
     [Fact]
@@ -348,8 +437,8 @@ public sealed class ConvertTests : IDisposable
         Assert.Equal(right, Rip(new PretendDisc(contents, 1) { Bad = 40 }, report));
         Assert.True(report is { Repeated: > 0, Doubtful: 0 }, $"{report.Repeated} {report.Doubtful}");
         report = new RipReport();
-        Rip(new PretendDisc(contents, 1) { AlwaysBad = true }, report);
-        Assert.True(report.Doubtful > 10);
+        Assert.Throws<IOException>(() => Rip(new PretendDisc(contents, 1) { AlwaysBad = true }, report));
+        Assert.Equal(1, report.Doubtful);
         // A drive that is 30 samples off; the end of the disc is silence.
         var shifted = Rip(new PretendDisc(contents, 1), new RipReport(), 30);
         Assert.Equal(right[120..], shifted[..^120]);

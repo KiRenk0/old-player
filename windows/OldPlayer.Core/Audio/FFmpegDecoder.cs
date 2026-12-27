@@ -8,7 +8,12 @@ public sealed class DecoderException(string message) : Exception(message);
 /// <summary>What the file itself contains, before any conversion.</summary>
 public sealed record SourceInfo(
     string Codec, string Container, int SampleRate, int Channels, int BitDepth,
-    long BitRate, TimeSpan Duration, bool IsDsd, bool IsLossless);
+    long BitRate, TimeSpan Duration, bool IsDsd, bool IsLossless)
+{
+    // WavPack can hold either 32-bit integers or IEEE floats. Only the latter survive a float pipeline unchanged.
+    public bool Float32 { get; init; }
+    public bool FitsFloat => !IsDsd && (BitDepth <= 24 || BitDepth == 32 && (Float32 || Codec.StartsWith("pcm_f32", StringComparison.Ordinal)));
+}
 
 /// <summary>
 /// Demuxes and decodes one audio stream to interleaved float. Float carries 24-bit integers exactly,
@@ -63,7 +68,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
     }
 
     /// <summary>Looks at every checksum there is, to find damage rather than to play over it.</summary>
-    private readonly bool _strict;
+    private bool _strict;
     /// <summary>Pieces that did not decode.</summary>
     public int Damage => _damage + _unread;
 
@@ -102,7 +107,10 @@ public sealed unsafe class FFmpegDecoder : IDisposable
                 Marshal.PtrToStringUTF8((nint)_fmt->iformat->name) ?? "",
                 rate, par->ch_layout.nb_channels, bits,
                 par->bit_rate > 0 ? par->bit_rate : _fmt->bit_rate,
-                TimeSpan.FromSeconds(seconds), isDsd, isDsd || IsLosslessCodec(par->codec_id));
+                TimeSpan.FromSeconds(seconds), isDsd, isDsd || IsLosslessCodec(par->codec_id))
+            {
+                Float32 = ffmpeg.av_get_packed_sample_fmt(_codec->sample_fmt) == AVSampleFormat.AV_SAMPLE_FMT_FLT,
+            };
 
             if (_dop) (OutputRate, OutputChannels) = (rate / 16, par->ch_layout.nb_channels);
             else ConfigureOutput(isDsd ? 176400 : rate, par->ch_layout.nb_channels);
@@ -150,7 +158,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         Check(ffmpeg.avcodec_parameters_to_context(_codec, _stream->codecpar), Tr("解码参数无效", "Invalid decoder parameters"));
         // Needed for the decoder to trim encoder delay and padding, which is what makes MP3/AAC gapless.
         _codec->pkt_timebase = _stream->time_base;
-        if (_strict) _codec->err_recognition = ffmpeg.AV_EF_CRCCHECK | ffmpeg.AV_EF_BITSTREAM | ffmpeg.AV_EF_BUFFER | ffmpeg.AV_EF_EXPLODE;
+        if (_strict) RequireCleanInput();
         Check(ffmpeg.avcodec_open2(_codec, decoder, null), Tr("解码器打开失败", "Cannot open the decoder"));
 
         _packet = ffmpeg.av_packet_alloc();
@@ -258,6 +266,12 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         _dropBefore = target;
     }
 
+    internal void RequireCleanInput()
+    {
+        _strict = true;
+        _codec->err_recognition = ffmpeg.AV_EF_CRCCHECK | ffmpeg.AV_EF_BITSTREAM | ffmpeg.AV_EF_BUFFER | ffmpeg.AV_EF_EXPLODE;
+    }
+
     private bool FillDecoded()
     {
         while (true)
@@ -267,6 +281,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
             var r = ffmpeg.avcodec_receive_frame(_codec, _frame);
             if (r == 0)
             {
+                if (_strict && ((_frame->flags & ffmpeg.AV_FRAME_FLAG_CORRUPT) != 0 || _frame->decode_error_flags != 0)) _unread++;
                 var got = Convert(_frame);
                 ffmpeg.av_frame_unref(_frame);
                 if (got) return true;
@@ -280,7 +295,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
             if (r < 0)
             {
                 _inputEof = true;
-                ffmpeg.avcodec_send_packet(_codec, null);
+                if (ffmpeg.avcodec_send_packet(_codec, null) is < 0 and var flush && flush != ffmpeg.AVERROR_EOF) _unread++;
                 continue;
             }
             // A damaged packet is dropped so one bad frame does not end the song.
@@ -304,8 +319,17 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         while (true)
         {
             var r = ffmpeg.av_read_frame(_fmt, _packet);
-            if (r < 0) { ThrowInputError(); return r; }
-            if (_packet->stream_index == _stream->index) return 0;
+            if (r < 0)
+            {
+                ThrowInputError();
+                if (_strict && (r != ffmpeg.AVERROR_EOF || _fmt->pb != null && _fmt->pb->error < 0 && _fmt->pb->error != ffmpeg.AVERROR_EOF)) _unread++;
+                return r;
+            }
+            if (_packet->stream_index == _stream->index)
+            {
+                if (_strict && (_packet->flags & ffmpeg.AV_PKT_FLAG_CORRUPT) != 0) _unread++;
+                return 0;
+            }
             ffmpeg.av_packet_unref(_packet);
         }
     }

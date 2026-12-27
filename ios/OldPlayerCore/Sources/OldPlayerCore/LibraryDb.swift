@@ -476,6 +476,14 @@ public final class LibraryDb {
         }
     }
 
+    /// A move must not replace a different library entry and its history.
+    public func relocate(from: String, to: String) throws {
+        try run("UPDATE tracks SET uri=? WHERE uri=?;") { stmt in
+            bindText(stmt, 1, to)
+            bindText(stmt, 2, from)
+        }
+    }
+
     public func remove(uris: [String]) throws {
         guard !uris.isEmpty else { return }
         try inTransaction {

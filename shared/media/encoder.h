@@ -194,6 +194,7 @@ inline std::string fingerprint(Decoder& decoder, double start) {
     uint8_t* text;
     auto size = avio_close_dyn_buf(out.fmt->pb, &text);
     out.fmt->pb = nullptr;
+    if (size <= 0 || !text) { av_free(text); ok(AVERROR_INVALIDDATA); }
     std::string all(reinterpret_cast<char*>(text), size);
     av_free(text);
     while (!all.empty() && (all.back() == '\n' || all.back() == '\0')) all.pop_back();

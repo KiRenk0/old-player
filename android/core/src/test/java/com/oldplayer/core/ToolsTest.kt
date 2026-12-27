@@ -210,4 +210,61 @@ class ToolsTest {
         assertEquals(-100, BitCompare.run({ Pcm(late) }, { Pcm(music) })!!.offset)
         assertNotNull(BitCompare.run({ Pcm(music) }, { Pcm(music, 48000) })!!.problem)
     }
+
+    @Test fun interruptedTagWritesRestoreOriginalAndNeverClobberLaterEdits() {
+        val target = folder.newFile("music").apply { writeText("original song") }
+        val copy = folder.newFolder().resolve("copy")
+        val journal = TagJournal(copy)
+        journal.begin { target.inputStream() }
+        copy.writeText("edited song")
+        assertThrows(IOException::class.java) {
+            journal.commit(target.path, { target.inputStream() }) { file ->
+                if (file == copy) { target.writeText("edit"); throw IOException("interrupted") }
+                file.copyTo(target, overwrite = true)
+            }
+        }
+        assertEquals("original song", target.readText())
+        journal.clean()
+        assertFalse(copy.exists())
+        journal.begin { target.inputStream() }
+        copy.writeText("second version")
+        assertThrows(IOException::class.java) { journal.commit(target.path, { target.inputStream() }) { target.writeText(""); throw IOException("offline") } }
+        journal.clean()
+        assertTrue(copy.exists())
+        target.writeText("another editor")
+        journal.recover({ target.inputStream() }) { fail("unsafe recovery") }
+        assertEquals("another editor", target.readText())
+    }
+
+    @Test fun copyPreviewUndoAndCueCollisions() {
+        val shelf = FolderShelf(folder.newFolder("destination"))
+        val source = folder.newFile("source.mp3").apply { writeText("song") }
+        val song = Track(uri = source.path, title = "One", album = "Album")
+        val plan = FileMover.copyPlan(listOf(song, song.copy(uri = "other.mp3")), "%title%", shelf)
+        assertEquals(listOf(false, true), plan.map { it.problem != null })
+        val uri = shelf.put(plan.first().to, source, false)
+        assertThrows(IOException::class.java) { shelf.put(plan.first().to, source, true) }
+        assertThrows(IOException::class.java) { shelf.put("../escaped", source, false) }
+        val receipt = CopyReceipt(shelf, plan.first().to, uri, source.inputStream().checksum())
+        File(uri).writeText("edit")
+        assertThrows(IOException::class.java) { receipt.undo() }
+        assertEquals("edit", File(uri).readText())
+        File(uri).writeText("song")
+        receipt.undo()
+        assertFalse(File(uri).exists())
+        assertTrue(source.exists())
+        val preset = ConvertPreset("merge", merge = true, exists = WhenExists.Replace)
+        assertNotNull(Converter.plan(listOf(song), preset, { it == "Album.cue" }).single().problem)
+        assertEquals("Album (2).flac", Converter.plan(listOf(song), preset.copy(exists = WhenExists.Number), { it == "Album.cue" }).single().to)
+    }
+
+    @Test fun cuePartsDoNotPlayOrCompareOutsideTheirBounds() {
+        val whole = noise(3.0)
+        val part = { Passage(Pcm(whole), 1000, 2000) }
+        val result = BitCompare.run(part, { Pcm(whole.copyOfRange(88200, 176400)) })!!
+        assertTrue(result.same)
+        assertEquals(44100L, result.framesA)
+        assertFalse(BitCompare.run(part, { Passage(Pcm(whole), 0, 1000) })!!.same)
+        assertFalse(BitCompare.run({ Pcm(whole, damage = 1) }, { Pcm(whole) })!!.same)
+    }
 }

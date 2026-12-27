@@ -114,6 +114,22 @@ class Settings(context: Context) {
     var onlineLyrics by flag(false)
     /** Sends album and artist names to MusicBrainz / Cover Art Archive, so it stays off until asked for. */
     var onlineCovers by flag(false)
+    /** Sends names to MusicBrainz or a fingerprint to AcoustID when the user looks tags up, so it stays off until asked for. */
+    var tagLookup by flag(false)
+    /** The user's own key from acoustid.org. */
+    var acoustIdKey by text("")
+    /** Writes measured loudness into the files as well, for other players. */
+    var gainInFiles by flag(false)
+    /** As ConvertPreset.write has them, the name of the one used last, and the folder the user picked. */
+    var convertPresets by text("[]")
+    var convertPreset by text("")
+    var convertFolder by text("")
+    private var tagScriptText by text("{}")
+    /** Tag scripts by name, as TagScript.write has them. */
+    var tagScripts: Map<String, String>
+        get() = try { org.json.JSONObject(tagScriptText).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } } catch (_: org.json.JSONException) { emptyMap() }
+        set(v) { tagScriptText = org.json.JSONObject(v).toString() }
+    var movePattern by text("%album artist%/[%album%/][%discnumber%-][%tracknumber% ]%title%")
     /** Sends played song metadata to ws.audioscrobbler.com, so it stays off until asked for. */
     var lastFmEnabled by flag(false)
     var lastFmNowPlaying by flag(true)

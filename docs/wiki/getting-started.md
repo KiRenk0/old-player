@@ -25,13 +25,14 @@ cd "/f/old player"
 source env.sh
 native/fetch-tools.sh             # 下载并校验工具链
 native/copy-ffmpeg.sh             # 把 4 个 FFmpeg DLL 放进 windows/ffmpeg/
-native/build-ffmpeg-android.sh    # 编译 Android 版 FFmpeg，要在 MSYS2 里运行
+native/build-ffmpeg-android.sh    # 编译 Android 版 FFmpeg，使用 MSYS2 MINGW64、gcc 和 make
 native/make-samples.sh            # 生成测试用的音频样本
 ```
 
 - `fetch-tools.sh` 下载的都是固定版本。MSYS2、libopenmpt、Windows 版 FFmpeg、NDK 和 CMake 会核对校验值，.NET SDK 和 FFmpeg 源码包目前不核对。
 - `make-samples.sh` 和 `DecoderTests.cs` 里写死了一个本机 ffmpeg 程序的路径（`F:\ffmpeg-2026-07-27-…`），在别的电脑上要先改。
 - 有几个测试样本没有脚本能生成，换电脑时要从旧环境复制，见[测试与调试](testing.md#测试样本从哪里来)。
+- 移动端的 `native/codecs.sh` 按固定校验和获取编码库和 Chromaprint。iOS 在 Mac 上先运行 `bash native/build-media-ios.sh`，见 [iOS 卡片](../cards/ios.md)。
 - 只做 Windows 版时可以跳过 `build-ffmpeg-android.sh`。
 
 ## 日常构建与运行

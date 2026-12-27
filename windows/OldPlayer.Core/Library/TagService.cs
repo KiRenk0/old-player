@@ -180,18 +180,21 @@ public static class TagService
     }
 
     /// <summary>
-    /// Edits a copy next to the original, checks that the copy still opens with the same audio length, then swaps
+    /// Edits a copy next to the original, compares every decoded sample, then swaps
     /// it in. The original is untouched if anything fails.
     /// </summary>
-    public static void Write(string path, TagEdit edit)
+    public static void Write(string path, TagEdit edit, Track? expected = null)
     {
         var temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}{Path.GetExtension(path)}");
         try
         {
+            using var original = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var stamp = FileStamp.Read(original.SafeFileHandle);
+            if (expected != null && (expected.Size > 0 && expected.Size != original.Length || expected.ModifiedAt > 0 &&
+                expected.ModifiedAt != new DateTimeOffset(File.GetLastWriteTimeUtc(original.SafeFileHandle)).ToUnixTimeMilliseconds()))
+                throw new IOException(Tr("预览后文件有变动，请刷新后重试", "The file has changed since the preview. Refresh and try again."));
             File.Copy(path, temp);
             File.SetAttributes(temp, FileAttributes.Normal);
-            TimeSpan before;
-            using (var d = new FFmpegDecoder(path)) before = d.Info.Duration;
 
             TagLib.File file;
             try
@@ -206,11 +209,26 @@ public static class TagService
                 file.Save();
             }
 
-            using (var d = new FFmpegDecoder(temp))
+            // A bad edit can leave the first packet and the reported duration intact while cutting off the end.
+            using (var before = new FFmpegDecoder(path, strict: true))
+            using (var after = new FFmpegDecoder(temp, strict: true))
+            using (var a = new CheckedPcm(before))
+            using (var b = new CheckedPcm(after))
             {
-                if (Math.Abs((d.Info.Duration - before).TotalSeconds) > 0.5 || d.Read(new float[4096 * d.OutputChannels]) == 0)
-                    throw new InvalidDataException(Tr("写入标签后音频校验未通过，已保留原文件", "The audio did not verify after writing the tags; the original file was kept"));
+                static InvalidDataException Failed() => new(Tr("写入标签后音频校验未通过，已保留原文件", "Audio verification failed after the tag edit. Original kept."));
+                if (before.Info.Codec != after.Info.Codec || before.OutputChannels != after.OutputChannels || before.OutputRate != after.OutputRate || before.Info.BitDepth != after.Info.BitDepth) throw Failed();
+                var left = new float[8192 * a.Channels];
+                var right = new float[left.Length];
+                while (true)
+                {
+                    var n = a.Read(left);
+                    if (b.Read(right) != n || !left.AsSpan(0, n * a.Channels).SequenceEqual(right.AsSpan(0, n * b.Channels))) throw Failed();
+                    if (n == 0) break;
+                }
+                a.EnsureValid();
+                b.EnsureValid();
             }
+            stamp.RequireUnchanged(path);
             File.Replace(temp, path, null);
         }
         finally

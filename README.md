@@ -20,6 +20,7 @@
 - **五套皮肤**，两端都有，播放中可以随时切换：WMP 9/10 XP 蓝、WMP 11 黑玻璃、WMP 12 浅蓝、老 iPhone 音乐、iPod 转盘。全部用代码绘制，不含微软或苹果的原始素材。
 - **可视化效果**：炼金术、波形、条形、海雾、火焰风暴、环境、电池，共 14 个，两端共用同一套着色器。
 - **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
+- **[文件工具](docs/wiki/file-tools.md)** 支持 FLAC、ALAC、WAV、WavPack、MP3、AAC、Opus、Vorbis 转换，CUE 分轨与合并，批量标签脚本，完整性检查、逐位比较和 ABX 盲听。联网查标签默认关闭。iOS 构建与 Windows 真实光驱仍待验证。
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；可排序的音效链（耳机串音、混响、回声、压缩、卷积房间校正等）和随输出设备切换的音效预设；变速、变调、跳过静音、片段循环、书签、从上次的位置接着播放；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
 - **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词。三端都按 Apple Music 的方式显示：大字滚动，逐字扫光，长音发光，对唱分左右，和声用小字，间奏显示三个点。Windows 有桌面歌词，Android 有悬浮歌词。在线查找（LRCLIB）默认关闭。可以显示翻译和音译，调整字体、字号和对齐，自己逐行或逐字打轴，做成分享图；还能显示在 Windows 任务栏、Android 状态栏、锁屏和蓝牙车机上。
 - **唱歌**：边播放边用神经网络把人声从歌曲里分离出来，人声音量从 0% 到 100% 随时调节，伴奏不受影响。全部在本机计算，不联网。

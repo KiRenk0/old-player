@@ -67,9 +67,9 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse, ExportLyrics }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse, ExportLyrics, PickShelf }
 /** Files the user must agree to have changed, and where to put the answer. */
-class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
+class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>, val trash: Boolean = false)
 
 /** Pages that lie on top of any skin. */
 sealed interface Window {
@@ -83,7 +83,14 @@ sealed interface Window {
     class AboutPlugin(val id: String) : Window
     /** Asks before anything of the plugin is kept. */
     class InstallPlugin(val zip: ByteArray, val manifest: PluginManifest, val hasScript: Boolean) : Window
-    class Tags(val songs: List<Track>) : Window
+    class Tags(val songs: List<Track>) : Window {
+        val edits = mutableStateMapOf<String, String>()
+        val extras = mutableStateListOf<String>().apply {
+            addAll(songs.flatMap { it.tags.items.map { field -> field.key } }.filter { it != "DATE" }.distinct().sorted())
+        }
+        var noCover by mutableStateOf(false)
+        var opened = false
+    }
     class Rename(val songs: List<Track>) : Window
     /** Asks for a line of text. [check] says what is wrong with it. */
     class Name(val title: String, val text: String, val label: String? = null, val note: String? = null, val check: ((String) -> String?)? = null, val tall: Boolean = false, val done: (String) -> Unit) : Window
@@ -128,6 +135,8 @@ class Ui private constructor(val context: Context) {
     var pendingExportName = ""
     /** Where the folder picker opens next, null for where it was last. */
     var folderHint: Uri? = null
+    /** Who asked for a folder to put files in. */
+    var onShelf: ((String) -> Unit)? = null
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
@@ -146,7 +155,7 @@ class Ui private constructor(val context: Context) {
     val book = VizBook.load(context.assets.open("viz-presets.json").use { it.readBytes().decodeToString() })
     /** Work that should outlast the screen that asked for it. Has a frame clock, because Cover Flow moves in it. */
     val forever = CoroutineScope(SupervisorJob() + androidx.compose.ui.platform.AndroidUiDispatcher.Main)
-    private val scope = forever
+    internal val scope = forever
     private val inTurn = Dispatchers.IO.limitedParallelism(1)
     val floating = FloatingLyrics(this)
     val status = StatusLyrics(this)
@@ -508,6 +517,7 @@ class Ui private constructor(val context: Context) {
             Action(t("星级…", "Rating…"), Icons.Star) { ratingMenu(chosen); clearPick() },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(own)); clearPick() }.takeIf { own.isNotEmpty() },
             Action(t("按标签改文件名…", "Rename files from tags…"), Icons.Lyrics) { windows.add(Window.Rename(own)); clearPick() }.takeIf { own.isNotEmpty() },
+            Action(t("文件工具：转换、查标签、移动…", "File tools: convert, look up, move…"), Icons.Tune) { fileMenu(chosen); clearPick() },
             Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(chosen); clearPick() },
             list?.playlist?.let { id ->
                 Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) {
@@ -914,6 +924,7 @@ class Ui private constructor(val context: Context) {
             Action(t("多选…", "Select multiple…"), Icons.Check) { startPick(track) }.takeIf { track.id > 0 },
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
+            Action(t("文件工具：转换、查标签、移动…", "File tools: convert, look up, move…"), Icons.Tune) { fileMenu(listOf(track)) },
             Action(t("歌曲信息…", "Song info…"), Icons.Note) { windows.add(Window.Info(track)) },
             Action(t("片段循环 (A-B)…", "Repeat a passage (A-B)…"), Icons.Repeat) { loopMenu() }.takeIf { track.id == this.track?.id },
             Action(t("书签…", "Bookmarks…"), Icons.Tag) { windows.add(Window.Bookmarks) }.takeIf { track.id > 0 && track.id == this.track?.id },
@@ -933,6 +944,7 @@ class Ui private constructor(val context: Context) {
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(g.tracks) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(own)) }.takeIf { own.isNotEmpty() },
             Action(t("按标签改文件名…", "Rename files from tags…"), Icons.Lyrics) { windows.add(Window.Rename(own)) }.takeIf { own.isNotEmpty() },
+            Action(t("文件工具：转换、查标签、移动…", "File tools: convert, look up, move…"), Icons.Tune) { fileMenu(g.tracks) },
             Action(t("计算响度", "Measure loudness"), Icons.Volume) { measure(g.tracks) },
             g.smartPlaylist?.let { id -> Action(t("编辑智能规则…", "Edit smart rules…"), Icons.Tune) { windows.add(Window.SmartPlaylistEdit(id)) } },
             g.smartPlaylist?.let { id -> Action(t("删除智能列表", "Delete smart playlist"), Icons.Close, danger = true) { edit { music.db.deleteSmartPlaylist(id) } } },
@@ -942,15 +954,21 @@ class Ui private constructor(val context: Context) {
         ) + shelf.folderActions(g) + commands(g.tracks))
     }
 
-    private fun busy(started: Boolean) { if (!started) music.message(t("请等当前的工作结束", "Please wait for the current job to finish")) }
-    fun measure(songs: List<Track>) = busy(music.measureGain(songs))
+    internal fun busy(started: Boolean) { if (!started) music.message(t("请等当前的工作结束", "Please wait for the current job to finish")) }
+    fun measure(songs: List<Track>) { scope.launch { if (!settings.gainInFiles || mayWrite(songs.filter(::editable))) busy(music.measureGain(songs)) } }
 
     /** Asks for the right to change these files where the system wants the user to agree. */
-    private suspend fun mayWrite(songs: List<Track>): Boolean {
+    internal suspend fun mayWrite(songs: List<Track>): Boolean {
         val paths = songs.map { it.uri }.filter { !it.startsWith("content:") }.distinct()
         if (paths.isEmpty()) return true
         val uris = if (Build.VERSION.SDK_INT >= 30) withContext(Dispatchers.IO) { paths.mapNotNull { music.tags.storeUri(it) } } else emptyList()
-        return CompletableDeferred<Boolean>().also { writeAsks.emit(WriteAsk(uris, it)) }.await()
+        if (Build.VERSION.SDK_INT >= 30 && uris.size != paths.size) {
+            music.message(t("有文件不在系统媒体库中，请先添加所在文件夹", "Files are missing from the system library. Add their folder first."))
+            return false
+        }
+        val batches = if (uris.isEmpty()) listOf(emptyList()) else uris.chunked(1000)
+        for (batch in batches) if (!CompletableDeferred<Boolean>().also { writeAsks.emit(WriteAsk(batch, it)) }.await()) return false
+        return true
     }
     fun saveTags(songs: List<Track>, edit: TagEdit) = scope.launch { if (mayWrite(songs)) { busy(music.editTags(songs, edit)); covers.forget() } }
     fun rename(songs: List<Track>, steps: List<RenameStep>) = scope.launch {

@@ -138,3 +138,28 @@ public struct CueSheet: Equatable, Sendable {
         return Double(parts[0] * 60 + parts[1]) + Double(parts[2]) / 75.0
     }
 }
+
+extension CueSheet {
+    /// Locations refer to actual encoded frames, not the input's estimated duration.
+    public static func write(file: String, album: String, albumArtist: String, genre: String, year: Int,
+                             tracks: [(title: String, artist: String, start: Double)]) -> String {
+        func quoted(_ s: String) -> String {
+            let safe = s.replacingOccurrences(of: "\"", with: "'").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+            return "\"\(safe)\""
+        }
+        var lines: [String] = []
+        if !genre.isEmpty { lines.append("REM GENRE \(quoted(genre))") }
+        if year > 0 { lines.append("REM DATE \(year)") }
+        if !albumArtist.isEmpty { lines.append("PERFORMER \(quoted(albumArtist))") }
+        if !album.isEmpty { lines.append("TITLE \(quoted(album))") }
+        lines.append("FILE \(quoted(file)) WAVE")
+        for (i, track) in tracks.enumerated() {
+            lines.append(String(format: "  TRACK %02d AUDIO", i + 1))
+            if !track.title.isEmpty { lines.append("    TITLE \(quoted(track.title))") }
+            if !track.artist.isEmpty { lines.append("    PERFORMER \(quoted(track.artist))") }
+            let frames = Int((track.start * 75).rounded(.toNearestOrEven))
+            lines.append(String(format: "    INDEX 01 %02d:%02d:%02d", frames / 4500, frames / 75 % 60, frames % 75))
+        }
+        return lines.joined(separator: "\r\n") + "\r\n"
+    }
+}

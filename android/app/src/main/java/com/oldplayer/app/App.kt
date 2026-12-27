@@ -81,6 +81,15 @@ class MainActivity : ComponentActivity() {
         ui.music.rescan(true)
     }
 
+    private val pickShelf = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        val then = ui.onShelf.also { ui.onShelf = null }
+        if (folder == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            then?.invoke(folder.toString())
+        } catch (_: SecurityException) { ui.music.message(com.oldplayer.core.t("无法写入这个文件夹", "Cannot write to this folder")) }
+    }
+
     private val image = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) lifecycleScope.launch { ui.picked = withContext(Dispatchers.IO) { try { contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: java.io.IOException) { null } } }
     }
@@ -169,6 +178,7 @@ class MainActivity : ComponentActivity() {
     private val changeOld = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asking?.answer?.complete(it) }
     private fun askToWrite(ask: WriteAsk) {
         asking = ask
+        if (ask.trash && Build.VERSION.SDK_INT >= 30) { change.launch(IntentSenderRequest.Builder(MediaStore.createTrashRequest(contentResolver, ask.uris, true).intentSender).build()); return }
         if (Build.VERSION.SDK_INT < 30) { changeOld.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE); return }
         val closed = ask.uris.filter { checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if (closed.isEmpty()) ask.answer.complete(true)
@@ -194,6 +204,7 @@ class MainActivity : ComponentActivity() {
             ui.wishes.collect {
                 when (it) {
                     Wish.PickFolder -> pick.launch(ui.folderHint.also { ui.folderHint = null })
+                    Wish.PickShelf -> pickShelf.launch(null)
                     Wish.PickImage -> image.launch("image/*")
                     Wish.PickPlugin -> plugin.launch(arrayOf("*/*")) // file managers disagree about the type of a zip
                     Wish.ImportM3u -> importM3u.launch(arrayOf("*/*"))

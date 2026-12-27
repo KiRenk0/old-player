@@ -12,7 +12,7 @@ public static class SongMenu
 {
     public static ContextMenu Build(Window? owner, MainViewModel model, IReadOnlyList<Track> tracks)
     {
-        var files = tracks.Where(t => !t.IsNetwork && !t.IsCue).ToList();
+        var files = tracks.Where(t => !t.IsNetwork && !t.IsCue && !Core.Audio.CdDrive.IsCd(t.Uri)).DistinctBy(t => t.Uri, StringComparer.OrdinalIgnoreCase).ToList();
         var menu = new ContextMenu();
         MenuItem Item(string text, Action action, bool enabled = true)
         {

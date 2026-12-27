@@ -20,35 +20,35 @@ import kotlinx.coroutines.withContext
 
 /** Edits one or many files. Only fields the user touched are written. */
 @Composable
-fun TagsPage(songs: List<Track>) {
+fun TagsPage(w: Window.Tags) {
+    val songs = w.songs
     val ui = LocalUi.current
     val d = LocalDress.current
-    val touched = remember { mutableStateMapOf<String, String>() }
-    var noCover by remember { mutableStateOf(false) }
+    val touched = w.edits
     var lyrics by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        ui.picked = null
+        if (!w.opened) { ui.picked = null; w.opened = true }
         if (songs.size == 1) lyrics = withContext(Dispatchers.IO) { ui.music.files.lyrics(songs[0]) } ?: ""
     }
     val new = ui.picked
     val image = remember(new) { new?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size, BitmapFactory.Options().apply { inSampleSize = if (b.size > 2_000_000) 4 else 1 }) }?.asImageBitmap() }
-    val ready = touched.isNotEmpty() || image != null || noCover
+    val ready = touched.isNotEmpty() || image != null || w.noCover
     PageFrame(t("编辑标签", "Edit tags"), if (ready) t("保存", "Save") to {
-        ui.saveTags(songs, TagEdit(touched.toMap(), if (noCover) ByteArray(0) else if (image != null) new else null))
+        ui.saveTags(songs, TagEdit(touched.toMap(), if (w.noCover) ByteArray(0) else if (image != null) new else null))
         ui.back()
     } else null) {
         Block(note = if (songs.size == 1) Track.nameOf(songs[0].uri) else t("${songs.size} 个文件。没有改动的项目会保持各文件原来的值。", "${songs.size} files. Fields you leave alone keep each file's own value.")) {
             Row(Modifier.fillMaxWidth().underline(d.line).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(96.dp).border(1.dp, 38.dark)) {
-                    if (image != null || noCover) Canvas(Modifier.fillMaxSize()) { sleeve(image, Offset.Zero, size) } else Cover(songs[0], Covers.MIDDLE, Modifier.fillMaxSize())
+                    if (image != null || w.noCover) Canvas(Modifier.fillMaxSize()) { sleeve(image, Offset.Zero, size) } else Cover(songs[0], Covers.MIDDLE, Modifier.fillMaxSize())
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    BigButton(t("选择封面…", "Choose a cover…")) { noCover = false; ui.wish(Wish.PickImage) }
-                    BigButton(t("去掉封面", "Remove the cover"), danger = true) { ui.picked = null; noCover = true }
+                    BigButton(t("选择封面…", "Choose a cover…")) { w.noCover = false; ui.wish(Wish.PickImage) }
+                    BigButton(t("去掉封面", "Remove the cover"), danger = true) { ui.picked = null; w.noCover = true }
                 }
             }
             @Composable fun field(key: String, label: String, keys: KeyboardType = KeyboardType.Text, value: (Track) -> String) {
-                val values = remember { songs.map(value).distinct().take(2) }
+                val values = remember(key) { songs.map(value).distinct().take(2) }
                 FieldRow(label, touched[key] ?: values.singleOrNull() ?: "", if (values.size > 1 && key !in touched) t("各文件不同", "different in each file") else "", keys = keys) { touched[key] = it }
             }
             val number = KeyboardType.Number
@@ -58,9 +58,21 @@ fun TagsPage(songs: List<Track>) {
             field(TagEdit.ALBUM_ARTIST, t("专辑艺术家", "Album artist")) { it.albumArtist }
             field(TagEdit.GENRE, t("流派", "Genre")) { it.genre }
             field(TagEdit.COMPOSER, t("作曲", "Composer")) { it.composer }
-            field(TagEdit.YEAR, t("年份", "Year"), number) { if (it.year > 0) "${it.year}" else "" }
+            field(TagEdit.YEAR, t("日期", "Date")) { it.tags["DATE"] ?: if (it.year > 0) "${it.year}" else "" }
             field(TagEdit.TRACK, t("音轨号", "Track"), number) { if (it.trackNo > 0) "${it.trackNo}" else "" }
             field(TagEdit.DISC, t("碟号", "Disc"), number) { if (it.discNo > 0) "${it.discNo}" else "" }
+            for (name in w.extras) field(name, name) { it.tags[name].orEmpty() }
+            GoRow(t("添加自定义字段…", "Add a custom field…")) {
+                val used = w.extras + listOf(TagEdit.TITLE, TagEdit.ARTIST, TagEdit.ALBUM, TagEdit.ALBUM_ARTIST, TagEdit.YEAR, TagEdit.TRACK, TagEdit.DISC, TagEdit.COMPOSER, TagEdit.GENRE, TagEdit.LYRICS)
+                ui.windows.add(Window.Name(t("添加字段", "Add a field"), "", t("字段名", "Field"), "MOOD, LABEL, COMMENT…", check = { text ->
+                    val key = TagFields.nameOf(text)
+                    when {
+                        key in used -> t("字段已存在", "That field already exists")
+                        !TagFields.valid(key) -> t("字段名只能使用字母、数字、空格、下划线和连字符", "Use letters, digits, spaces, underscores and hyphens")
+                        else -> null
+                    }
+                }) { w.extras.add(TagFields.nameOf(it)) })
+            }
             if (songs.size == 1) FieldRow(t("歌词", "Lyrics"), touched[TagEdit.LYRICS] ?: lyrics, tall = true) { touched[TagEdit.LYRICS] = it }
         }
         Words(t("多个艺术家之间用“ / ”隔开。修改先写进副本，确认还能播放后才替换原文件。", "Separate several artists with \" / \". Changes go into a copy first, which replaces the file only once it is known to play."), d.note, 12.sp, Modifier.padding(horizontal = 8.dp), lines = 4)

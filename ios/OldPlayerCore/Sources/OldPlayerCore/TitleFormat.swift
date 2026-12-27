@@ -5,10 +5,18 @@ import Foundation
 public struct FormatScene: Sendable {
     public var zone: TimeZone?
     public var extra: [String: String]
+    /// A slash in an artist's name must not create a folder.
+    public var names: Bool
 
-    public init(zone: TimeZone? = nil, extra: [String: String] = [:]) {
+    public init(zone: TimeZone? = nil, extra: [String: String] = [:], names: Bool = false) {
         self.zone = zone
         self.extra = extra
+        self.names = names
+    }
+
+    fileprivate func field(_ name: String, _ value: String) -> String {
+        guard names, name != "path", name != "__path" else { return value }
+        return value.replacingOccurrences(of: " / ", with: ", ").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "\\", with: "_")
     }
 
     public static let plain = FormatScene()
@@ -109,7 +117,7 @@ public final class TitleFormat {
                     let name = try until("%").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     parts.append({ run in
                         guard let v = TitleFields.find(run.track, name, run.scene) else { return .unknown }
-                        return Value(text: v, found: true)
+                        return Value(text: run.scene.field(name, v), found: true)
                     })
                 case "[":
                     close()
@@ -373,7 +381,7 @@ public final class TitleFormat {
 
         // several values in one tag, and variables
         add("meta", 1, 2) { run, a in
-            let parts = TitleFields.values(run.track, a[0](run).text)
+            let parts = TitleFields.values(run.track, a[0](run).text).map { run.scene.field("", $0) }
             if a.count == 1 { return parts.isEmpty ? .unknown : Value(text: parts.joined(separator: ", "), found: true) }
             let i = int(a[1](run).text)
             return i >= 0 && i < Int64(parts.count) ? Value(text: parts[Int(i)], found: true) : .unknown
@@ -383,7 +391,7 @@ public final class TitleFormat {
             return Value(text: String(n), found: n > 0)
         }
         add("meta_sep", 2, 3) { run, a in
-            let parts = TitleFields.values(run.track, a[0](run).text)
+            let parts = TitleFields.values(run.track, a[0](run).text).map { run.scene.field("", $0) }
             let between = a[1](run).text
             if parts.isEmpty { return .unknown }
             if a.count < 3 || parts.count < 2 { return Value(text: parts.joined(separator: between), found: true) }
@@ -393,7 +401,7 @@ public final class TitleFormat {
         add("info", 1, 1) { run, a in
             let name = a[0](run).text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard let v = TitleFields.find(run.track, name, run.scene) else { return .unknown }
-            return Value(text: v, found: true)
+            return Value(text: run.scene.field(name, v), found: true)
         }
         add("put", 2, 2) { run, a in
             let name = a[0](run).text
@@ -445,7 +453,7 @@ public final class TitleFormat {
         return String(repeating: "0", count: max(0, width - s.count)) + s
     }
 
-    private static func caps(_ s: String, lowerRest: Bool) -> String {
+    static func caps(_ s: String, lowerRest: Bool) -> String {
         let breaks = Set(" /\\()[]{}-_.,;:!?\"&+".unicodeScalars)
         var text = ""
         var inWord = false

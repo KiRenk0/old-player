@@ -66,6 +66,12 @@ fun SettingsPage() {
             PickRow(t("人声音量", "Volume of the vocals"), (ui.vocalLevel * 20).roundToInt() * 5, (0..100 step 5).map { it to "$it%" }) { ui.setSing(ui.singEnabled, it / 100f) }
             GoRow(t("Selfie Sing：对着镜头唱，录成短片…", "Selfie Sing: sing to the camera and record a clip…")) { ui.openSelfieSing() }
         }
+        Block(t("文件和标签", "Files and tags"), t("联网查找标签时，把艺术家、专辑和歌名发送到 musicbrainz.org；声纹识别把声纹和时长发送到 acoustid.org，密钥要自己申请。", "Looking up tags sends artist, album and song names to musicbrainz.org; recognising by sound sends a fingerprint and the length to acoustid.org and needs a key of your own.")) {
+            SwitchRow(t("允许联网查找标签", "Allow looking up tags online"), s.tagLookup) { v -> changed { s.tagLookup = v } }
+            FieldRow(t("AcoustID 密钥", "AcoustID key"), s.acoustIdKey) { v -> changed { s.acoustIdKey = v.trim() } }
+            SwitchRow(t("计算响度后也写入文件标签", "Write measured loudness into the files as well"), s.gainInFiles) { v -> changed { s.gainInFiles = v } }
+            GoRow(t("检查全部本地文件…", "Check all files on the phone…")) { ui.windows.add(CheckWork(ui.tracks.filter { !it.isNetwork }.distinctBy { it.uri })) }
+        }
         Block(t("音乐文件夹", "Music folders"), t("自己选的文件夹能读到更多内容，例如歌词文件、CUE 和少见的格式。点一下可以移除，里面的文件不会被删除。", "Folders you pick give access to more, such as lyric files, CUE sheets and rare formats. Tap one to remove it from the library; its files stay.")) {
             SwitchRow(t("使用系统的音乐列表", "Use the system's music list"), s.useIndex) { v -> changed { s.useIndex = v; ui.music.rescan(true) } }
             for (f in remember(changes, ui.scanning) { s.folders }) {

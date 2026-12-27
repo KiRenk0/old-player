@@ -786,6 +786,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var cancel = _scan.Token;
         IsScanning = true;
         int done = 0, failed = 0;
+        var measured = new ConcurrentDictionary<long, bool>();
         try
         {
             foreach (var album in local.GroupBy(t => t.AlbumKey))
@@ -799,7 +800,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         var end = t.CueEndMs is { } ms ? TimeSpan.FromMilliseconds(ms) : (TimeSpan?)null;
                         var meter = LoudnessMeter.Measure(decoder, TimeSpan.FromMilliseconds(t.CueStartMs), end, stop);
                         meters.Add((t, meter));
-                        if (LoudnessMeter.Integrated(meter) is { } lufs) Library.SetGain(t.Id, LoudnessMeter.TargetLufs - lufs, meter.Peak);
+                        if (LoudnessMeter.Integrated(meter) is { } lufs)
+                        {
+                            Library.SetGain(t.Id, LoudnessMeter.TargetLufs - lufs, meter.Peak);
+                            measured[t.Id] = false;
+                        }
                     }
                     catch (Exception e) when (e is DecoderException or IOException) { Interlocked.Increment(ref failed); }
                     var n = Interlocked.Increment(ref done);
@@ -809,13 +814,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 // An album figure only makes sense when the whole album was measured.
                 if (album.First().Album.Length > 0 && meters.Count == _all.Count(t => t.AlbumKey == album.Key)
                     && LoudnessMeter.Integrated(meters.Select(m => m.Meter)) is { } whole)
+                {
                     Library.SetAlbumGain(meters.Select(m => m.Track.Id), LoudnessMeter.TargetLufs - whole, meters.Max(m => m.Meter.Peak));
+                    foreach (var m in meters) measured.TryUpdate(m.Track.Id, true, false);
+                }
             }
             if (Settings.GainInFiles)
             {
                 ScanText = Tr("正在写入响度标签…", "Writing loudness tags…");
-                var ids = local.Select(t => t.Id).ToHashSet();
-                failed += await Task.Run(() => WriteGains(Library.AllTracks().Where(t => ids.Contains(t.Id)), cancel));
+                failed += await Task.Run(() => WriteGains(Library.AllTracks().Where(t => measured.ContainsKey(t.Id))
+                    .Select(t => measured[t.Id] ? t : t with { AlbumGain = null, AlbumPeak = null }), cancel));
             }
             ShowMessage(Tr($"已计算 {done - failed} 首的响度", $"Loudness measured for {Lang.Many(done - failed, "song")}") + (failed > 0 ? Tr($"，{failed} 首失败", $", {failed} failed") : ""));
         }

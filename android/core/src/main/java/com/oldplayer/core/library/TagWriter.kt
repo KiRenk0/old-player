@@ -18,7 +18,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 
 /** Null fields are left as they are; empty ones are removed. An empty cover array removes the cover. */
 class TagEdit(val fields: Map<String, String>, val cover: ByteArray? = null) {
@@ -62,24 +61,41 @@ class TagWriter(private val context: Context, private val files: SongFiles) {
     private val desk = File(context.filesDir, "tagwork")
 
     /** Blocks. */
-    fun write(uri: String, edit: TagEdit) {
+    @Synchronized fun write(uri: String, edit: TagEdit) {
         desk.mkdirs()
         val copy = File(desk, "${UUID.randomUUID()}.${Track.nameOf(uri).substringAfterLast('.')}")
-        val note = File(copy.path + ".for")
+        val journal = TagJournal(copy)
         try {
-            input(uri).use { from -> copy.outputStream().use { from.copyTo(it) } }
-            val before = files.open(uri).use { it.info.seconds }
+            journal.begin { input(uri) }
             change(copy, edit)
-            Decoder(ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY), copy.name).use { d ->
-                if (abs(d.info.seconds - before) > 0.5 || d.read(FloatArray(4096 * d.outputChannels)) <= 0) throw IOException(t("写入标签后音频校验未通过，已保留原文件", "The song no longer played after the edit, so the file was left alone"))
+            files.openStrict(uri).use { source ->
+                Decoder(ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY), copy.name, true).use { edited ->
+                    verifySamples(source, edited)
+                }
             }
             // Ask for the way in before leaving the note: without permission nothing has been touched and nothing needs finishing.
             files.descriptor(target(uri), "rw")?.close() ?: throw IOException(t("没有写入这个文件的权限", "No permission to change this file"))
-            note.writeText(uri)
-            replace(uri, copy)
-            note.delete()
+            journal.commit(uri, { input(uri) }) { replace(uri, it) }
         } catch (e: SecurityException) { throw IOException(t("没有写入这个文件的权限", "No permission to change this file"), e) }
-        finally { if (!note.exists()) copy.delete() }
+        finally { journal.clean() }
+    }
+
+    /** A valid first frame alone would miss edits that truncated the end of a song. */
+    private fun verifySamples(source: Decoder, edited: Decoder) {
+        fun failed(): Nothing = throw IOException(t("写入标签后音频校验未通过，已保留原文件", "Audio verification failed. The original was kept."))
+        if (source.info.codec != edited.info.codec || source.outputChannels != edited.outputChannels ||
+            source.outputRate != edited.outputRate || source.info.bitDepth != edited.info.bitDepth) failed()
+        val a = FloatArray(8192 * source.outputChannels)
+        val b = FloatArray(a.size)
+        var any = false
+        while (true) {
+            val n = source.read(a)
+            if (n != edited.read(b) || source.damage != 0 || edited.damage != 0) failed()
+            if (n == 0) break
+            for (i in 0 until n) if (a[i] != b[i]) failed()
+            any = true
+        }
+        if (!any) failed()
     }
 
     /** Tags for a file that was just made and that nobody has yet. No copy is needed for those. */
@@ -123,10 +139,15 @@ class TagWriter(private val context: Context, private val files: SongFiles) {
     }
 
     /** Finishes what an earlier run could not. */
-    fun recover() {
+    @Synchronized fun recover() {
         for (note in desk.listFiles { f -> f.name.endsWith(".for") }.orEmpty()) {
             val copy = File(note.path.removeSuffix(".for"))
-            try { if (copy.isFile) replace(note.readText(), copy); note.delete(); copy.delete() } catch (_: IOException) { } catch (_: SecurityException) { }
+            try {
+                val journal = TagJournal(copy)
+                val uri = note.readText()
+                journal.recover({ input(uri) }) { replace(uri, it) }
+                journal.clean()
+            } catch (_: IOException) { } catch (_: SecurityException) { } catch (_: IllegalArgumentException) { }
         }
     }
 

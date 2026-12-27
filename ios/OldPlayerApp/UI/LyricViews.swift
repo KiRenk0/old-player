@@ -133,6 +133,7 @@ struct LyricEditView: View {
     var body: some View {
         VStack(spacing: 0) {
             controls.padding()
+            ToolStatus(desk: store.fileDesk)
             Divider()
             ScrollViewReader { scroll in
                 List {
@@ -242,6 +243,12 @@ struct LyricEditView: View {
             Button { pasted = ""; pasting = true } label: { Label(Tr("粘贴歌词…", "Paste Lyrics…"), systemImage: "doc.on.clipboard") }
             ForEach([-500, -100, 100, 500], id: \.self) { by in
                 Button(by < 0 ? Tr("全部提前 \(-by) 毫秒", "All \(-by) ms Earlier") : Tr("全部推后 \(by) 毫秒", "All \(by) ms Later")) { change { $0.moveAll(by: by) } }
+            }
+            if editor.canSave, song.uri.hasPrefix("file://"), !song.isCue {
+                Button(Tr("写入歌曲标签", "Write to Song Tags")) {
+                    let text = LyricDesk.lrc(editor.document(), of: song)
+                    store.fileDesk.write([(song, ["LYRICS": text])], savedLyrics: text)
+                }.disabled(store.fileDesk.busy)
             }
             if editor.canSave, let url = LyricDesk.file(editor.document(), of: song) {
                 ShareLink(item: url) { Label(Tr("导出 .lrc…", "Export .lrc…"), systemImage: "square.and.arrow.up") }

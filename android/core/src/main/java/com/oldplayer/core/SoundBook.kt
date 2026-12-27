@@ -149,7 +149,7 @@ class SoundBook internal constructor(private val music: Music) {
     fun hasImpulse(name: String) = impulseFile(name).isFile
 
     /** Ten seconds at the most. */
-    private fun impulse(name: String, rate: Int): Array<FloatArray>? {
+    internal fun impulse(name: String, rate: Int): Array<FloatArray>? {
         val file = impulseFile(name)
         if (!file.isFile) return null
         return try {

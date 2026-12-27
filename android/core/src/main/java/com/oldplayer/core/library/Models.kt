@@ -30,7 +30,7 @@ data class Track(
 
     companion object {
         /** Document uris encode the path inside their last segment. */
-        internal fun plain(uri: String) = if (uri.startsWith("content:")) java.net.URLDecoder.decode(uri.replace("+", "%2B"), "UTF-8") else uri
+        fun plain(uri: String) = if (uri.startsWith("content:")) java.net.URLDecoder.decode(uri.replace("+", "%2B"), "UTF-8") else uri
         fun nameOf(uri: String) = plain(uri).substringAfterLast('/')
         fun folderOf(uri: String) = plain(uri).substringBeforeLast('/', "")
         fun formatTime(ms: Long): String {

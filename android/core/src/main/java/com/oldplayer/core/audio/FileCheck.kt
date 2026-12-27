@@ -55,13 +55,33 @@ object FileCheck {
     }
 }
 
+/** Reopens and seeks to one CUE part each time the comparison or listening test needs it. */
+class Passage(private val source: PcmSource, private val startMs: Long, private val endMs: Long?) : PcmSource by source {
+    override val info = source.info.copy(seconds = ((endMs?.toDouble() ?: (source.info.seconds * 1000)) - startMs).coerceAtLeast(0.0) / 1000)
+    private var left = 0L
+    init { try { seek(0.0) } catch (e: IOException) { source.close(); throw e } }
+    override fun configure(rate: Int, channels: Int) { source.configure(rate, channels); seek(0.0) }
+    override fun seek(seconds: Double) {
+        val position = startMs / 1000.0 + seconds
+        if (position > 0) source.seek(position)
+        left = if (endMs == null) Long.MAX_VALUE else Math.round((info.seconds - seconds).coerceAtLeast(0.0) * source.outputRate)
+    }
+    override fun read(target: FloatArray, samples: Int): Int {
+        val count = minOf(left, (samples / source.outputChannels).toLong()).toInt() * source.outputChannels
+        if (count == 0) return 0
+        val n = source.read(target, count)
+        left -= n / source.outputChannels
+        return n
+    }
+}
+
 /**
  * How two songs differ, sample by sample. [offset] is how many frames later (or earlier, below zero) the second one starts,
  * [firstAt] where the first difference is in seconds, [peak] the largest one; 1 is full scale.
  */
 data class CompareResult(val framesA: Long, val framesB: Long, val offset: Int, val compared: Long, val different: Long, val firstAt: Double?, val peak: Double, val problem: String? = null) {
     /** Every sample of both is the same. */
-    val same get() = problem == null && different == 0L && offset == 0 && framesA == framesB
+    val same get() = problem == null && compared > 0 && different == 0L && offset == 0 && framesA == framesB
     /** The music is the same, but one has something before or after it. */
     val sameMusic get() = problem == null && different == 0L && compared > 0
 }
@@ -75,6 +95,8 @@ object BitCompare {
         val offset = openA().use { a -> openB().use { b ->
             if (a.info.sampleRate != b.info.sampleRate || a.info.channels != b.info.channels)
                 return CompareResult(0, 0, 0, 0, 0, null, 0.0, t("采样率或声道数不同，不能逐位比较", "Different sample rates or channels cannot be compared bit by bit"))
+            if (listOf(a, b).any { it.info.isDsd || it.info.bitDepth > 24 && !it.info.codec.startsWith("pcm_f32") })
+                return CompareResult(0, 0, 0, 0, 0, null, 0.0, t("不能逐位比较 DSD 或超过 24 位的整数音频", "Cannot compare DSD or integer PCM above 24 bits exactly"))
             findOffset(start(a, 6), start(b, 6), a.outputChannels, a.outputRate) ?: 0
         } }
         openA().use { one -> openB().use { two ->
@@ -100,7 +122,8 @@ object BitCompare {
                 lengthB += m / channels
                 compared += minOf(n, m)
                 progress(minOf(1.0, lengthA / total))
-                if (n == 0 && m == 0) return CompareResult(lengthA, lengthB, offset, compared, different, first, peak)
+                if (n == 0 && m == 0) return CompareResult(lengthA, lengthB, offset, compared, different, first, peak,
+                    if (one.damage + two.damage > 0 || compared == 0L) t("音频不完整或损坏", "Audio is incomplete or damaged") else null)
             }
         } }
     }
@@ -119,12 +142,19 @@ object BitCompare {
             for (i in 0 until size) { seen.add(a[from * channels + i]); if (seen.size > 16) break }
             if (seen.size < 17) continue
             tries++
-            for (d in 0..most) for (at in if (d == 0) intArrayOf(from) else intArrayOf(from + d, from - d)) if (at >= 0 && at + MARKER <= framesB && equal(from, at)) return at - from
+            for (d in 0..most) {
+                if (from + d + MARKER <= framesB && equal(from, from + d)) return d
+                if (d > 0 && from >= d && from - d + MARKER <= framesB && equal(from, from - d)) return -d
+            }
         }
         return null
     }
 
-    private fun start(d: PcmSource, seconds: Int) = FloatArray(d.outputRate * d.outputChannels * seconds).let { it.copyOf(full(d, it)) }
+    private fun start(d: PcmSource, seconds: Int): FloatArray {
+        val buffer = FloatArray(minOf(d.outputRate * seconds, 1_048_576 / d.outputChannels) * d.outputChannels)
+        val size = full(d, buffer)
+        return if (size == buffer.size) buffer else buffer.copyOf(size)
+    }
 
     private fun skip(d: PcmSource, frames: Int): Long {
         val buffer = FloatArray(4096 * d.outputChannels)
@@ -137,7 +167,9 @@ object BitCompare {
     private fun full(d: PcmSource, buffer: FloatArray): Int {
         var done = d.read(buffer)
         if (done <= 0) return 0
-        while (done < buffer.size) { val more = FloatArray(buffer.size - done); val n = d.read(more); if (n <= 0) break; more.copyInto(buffer, done, 0, n); done += n }
+        if (done == buffer.size) return done
+        val more = FloatArray(minOf(buffer.size - done, 8192 * d.outputChannels))
+        while (done < buffer.size) { val n = d.read(more, minOf(more.size, buffer.size - done)); if (n <= 0) break; more.copyInto(buffer, done, 0, n); done += n }
         return done
     }
 }

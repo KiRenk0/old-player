@@ -4,6 +4,30 @@ import MediaPlayer
 import OldPlayerCore
 import UIKit
 
+/// Keep the original Core Audio path for formats it plays. FFmpeg supplies the same interleaved stereo contract for the rest.
+private final class ExtendedFileSource: PcmSource {
+    private let file: MediaFile
+    private var seekError: Error?
+
+    static func open(url: URL, rate: Int) throws -> PcmSource {
+        if let native = try? FileSource(url: url, rate: rate) { return native }
+        return try ExtendedFileSource(url: url, rate: rate)
+    }
+
+    private init(url: URL, rate: Int) throws {
+        file = try MediaFile(url)
+        file.configure(rate: rate, channels: 2)
+    }
+    var seconds: Double { file.seconds }
+    func seek(to seconds: Double) {
+        do { try file.seek(seconds); seekError = nil } catch { seekError = error }
+    }
+    func read(into buffer: UnsafeMutablePointer<Float>, frames: Int) throws -> Int {
+        if let seekError { throw seekError }
+        return try file.read(into: buffer, count: frames * 2) / 2
+    }
+}
+
 /// A file on this device, converted to the rate of the stream.
 private final class FileSource: PcmSource {
     private let file: AVAudioFile
@@ -265,9 +289,9 @@ final class AudioEngineController {
     }
     private nonisolated static let setting = DispatchQueue(label: "com.oldplayer.effects", qos: .userInitiated)
 
-    private nonisolated static func impulse(_ file: String, rate: Int) -> [[Float]]? {
+    nonisolated static func impulse(_ file: String, rate: Int) -> [[Float]]? {
         let url = SoundBook.impulseUrl(file)
-        guard let source = try? FileSource(url: url, rate: rate) else { return nil }
+        guard let source = try? ExtendedFileSource.open(url: url, rate: rate) else { return nil }
         let most = rate * 10
         var stereo = [Float](repeating: 0, count: 4096 * 2), left: [Float] = [], right: [Float] = []
         while left.count < most {
@@ -412,7 +436,7 @@ final class AudioEngineController {
             gain: gain(of: track),
             follows: after.map { track.continues($0) } ?? false,
             from: after == nil ? 0 : onPlaceQuery?(track) ?? 0
-        ) { rate in try FileSource(url: url, rate: rate) }
+        ) { rate in try ExtendedFileSource.open(url: url, rate: rate) }
     }
 
     /// Only files that are here already; anything else is started when this one has ended.

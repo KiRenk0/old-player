@@ -212,7 +212,7 @@ private:
     }
 
     void openInput() {
-        input_->seek(0, SEEK_SET);
+        if (input_->local()) input_->seek(0, SEEK_SET);
         auto buffer = static_cast<uint8_t*>(av_malloc(kBuffer));
         io_ = avio_alloc_context(buffer, kBuffer, 0, input_.get(), onRead, nullptr, onSeek);
         fmt_ = avformat_alloc_context();
@@ -285,9 +285,13 @@ private:
             auto r = av_read_frame(fmt_, packet_);
             if (r < 0) {
                 if (input_->broken()) throw Failure{};
+                if (strict_ && r != AVERROR_EOF) throw failure(r, "读取音频失败", "Audio read failed");
                 return r;
             }
-            if (packet_->stream_index == st_->index) return 0;
+            if (packet_->stream_index == st_->index) {
+                if (strict_ && (packet_->flags & AV_PKT_FLAG_CORRUPT)) unread_++;
+                return 0;
+            }
             av_packet_unref(packet_);
         }
     }

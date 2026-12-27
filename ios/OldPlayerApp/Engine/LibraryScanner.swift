@@ -7,7 +7,10 @@ import UIKit
 /// Uses modern async `AVURLAsset.load(...)` APIs (zero deprecated synchronous metadata reads).
 actor LibraryScanner {
     static let audioExtensions: Set<String> = [
-        "mp3", "m4a", "aac", "alac", "flac", "wav", "aiff", "aif", "caf", "ogg", "opus"
+        "mp3", "mp2", "mp1", "aac", "m4a", "m4b", "alac", "flac", "wav", "w64", "rf64", "aif", "aiff", "aifc", "au", "snd", "caf",
+        "ogg", "oga", "opus", "spx", "wma", "asf", "ape", "wv", "tta", "tak", "mpc", "mp+", "mpp", "dsf", "dff", "dts", "dtshd",
+        "ac3", "eac3", "ec3", "thd", "mlp", "amr", "awb", "ra", "rm", "mka", "shn", "voc", "gsm", "at3", "oma", "aa3",
+        "mod", "xm", "it", "s3m", "mptm", "stm", "mtm", "med", "okt", "mo3", "umx", "ult", "far", "mdl", "dbm", "amf", "ptm", "psm", "669"
     ]
 
     struct ScanReport: Sendable {
@@ -37,9 +40,10 @@ actor LibraryScanner {
         var foundCues: [URL] = []
         var locked: [String: String] = [:] // by path, because imported folders may lie inside each other
 
+        // CUE parsing and tag reads below still need the grants used during enumeration.
+        let scoped = roots.filter { $0.startAccessingSecurityScopedResource() }
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
         for root in roots {
-            let scoped = root.startAccessingSecurityScopedResource()
-            defer { if scoped { root.stopAccessingSecurityScopedResource() } }
 
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir) else { continue }
@@ -183,7 +187,15 @@ actor LibraryScanner {
         var bitRate: Int = 0
     }
 
-    private func readTechnicalInfo(url: URL) async -> TechInfo {
+    private func technicalInfo(_ file: MediaFile, url: URL) -> TechInfo {
+        let ext = url.pathExtension.uppercased()
+        let name = ["M4A", "M4B", "MKA", ""].contains(ext) ? file.codec.uppercased() : ext
+        return TechInfo(durationMs: Int64((file.seconds * 1000).rounded()), codec: name, sampleRate: file.sampleRate,
+                        bitDepth: file.bitDepth, channels: file.channels, bitRate: file.bitRate / 1000)
+    }
+
+    private func readTechnicalInfo(url: URL, useMedia: Bool = true) async -> TechInfo {
+        if useMedia, let file = try? MediaFile(url) { return technicalInfo(file, url: url) }
         var info = TechInfo()
         info.codec = url.pathExtension.uppercased()
         let asset = AVURLAsset(url: url)
@@ -208,7 +220,23 @@ actor LibraryScanner {
 
     private func readTrack(url: URL, size: Int64, modifiedAt: Int64) async -> Track {
         let asset = AVURLAsset(url: url)
-        let tech = await readTechnicalInfo(url: url)
+        // Read the same property map the editor writes, including arbitrary fields and ReplayGain.
+        if let file = try? MediaFile(url) {
+            let tech = technicalInfo(file, url: url)
+            let tags = file.tags
+            func gain(_ key: String) -> Double? {
+                guard let text = tags[key]?.split(separator: " ").first, let value = Double(text), value.isFinite else { return nil }
+                return value
+            }
+            var track = TagFields.put(Track(uri: url.absoluteString, durationMs: tech.durationMs, codec: tech.codec,
+                sampleRate: tech.sampleRate, bitDepth: tech.bitDepth, channels: tech.channels, bitRate: tech.bitRate,
+                trackGain: gain("REPLAYGAIN_TRACK_GAIN"), trackPeak: gain("REPLAYGAIN_TRACK_PEAK"),
+                albumGain: gain("REPLAYGAIN_ALBUM_GAIN"), albumPeak: gain("REPLAYGAIN_ALBUM_PEAK"),
+                size: size, modifiedAt: modifiedAt), tags)
+            if track.title.isEmpty { track.title = track.fileName }
+            return track
+        }
+        let tech = await readTechnicalInfo(url: url, useMedia: false)
 
         var title = ""
         var artist = ""
@@ -355,6 +383,7 @@ final class ArtworkCache {
                     }
                 }
             }
+            if let data = (try? MediaFile(url))?.cover, let img = UIImage(data: data) { return img }
             // 2. Folder cover image
             let dir = url.deletingLastPathComponent()
             for candidate in ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "front.png"] {
@@ -405,6 +434,9 @@ enum LyricsLoader {
             if let lyrics = try? await asset.load(.lyrics), !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let doc = LyricParser.parse(lyrics)
                 if !doc.lines.isEmpty { return doc }
+            }
+            if let tags = (try? MediaFile(url))?.tags, let words = tags["LYRICS"] ?? tags["UNSYNCEDLYRICS"] ?? tags["UNSYNCED LYRICS"] {
+                return LyricParser.parse(words)
             }
             return .empty
         }.value

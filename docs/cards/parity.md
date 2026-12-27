@@ -8,11 +8,12 @@ verified: e85faa1
 
 ## 事实
 
-- 两端是手写的平行实现。没有代码生成，没有共用的库。
-- 真正共用的只有 `shared/`：着色器、预设、`plugin-api.js`、`testdata/`。改这里两端同时生效。
+- 三端的界面和业务逻辑各自实现。Android 和 iOS 共享 `shared/media` 的 C++ 解码、编码和声纹逻辑。
+- `shared/` 还包含着色器、预设、`plugin-api.js`、`sing/` 和 `testdata/`。
 - `core.json` 是标准答案，覆盖 13 段歌词、歌词动画的逐帧轨迹（`motion`）、1 份 CUE、3 种编码，以及均衡器、限幅、响度和峰值。由 Windows 计算，两端测试都比较。
 
 - `query.json`（查询和标题格式化）和 `views.json`（分组、拆分、隐藏、文件夹树）同样由 Windows 计算，Kotlin 和 Swift 测试比较。
+- `tools.json` 用 `query.json` 中的曲目核对路径、标签脚本、转换预设、CUE、ABX 概率和查询结果。由 Windows 的 `ToolsTests` 写出。
 - `lyric-edit.json`（音译、写出 LRC、打轴步骤）由 Windows 计算，Kotlin 和 Swift 测试比较。
 - `effects.json`（音效）由 Windows 计算；`sound-presets.json`（音效预设的读写）是手写的，三端都比较。
 

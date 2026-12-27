@@ -13,7 +13,7 @@ export SIMCTL_CHILD_OP_TEST_SONG=$song
 SIMCTL_CHILD_OP_TEST_PAGE=lyrics xcrun simctl launch --terminate-running-process --stdout="$out/lyrics.txt" --stderr="$out/lyrics.txt" "$id" "$bundle"
 for i in $(seq 1 12); do sleep 2; xcrun simctl io "$id" screenshot "$out/lyrics-$i.png" 2>/dev/null; done
 
-for page in edit card look settings effects playback bookmarks rules; do
+for page in edit card look settings effects playback bookmarks rules tools convert files tags lookup check compare; do
     SIMCTL_CHILD_OP_TEST_PAGE=$page xcrun simctl launch --terminate-running-process --stdout="$out/$page.txt" --stderr="$out/$page.txt" "$id" "$bundle"
     sleep 14; xcrun simctl io "$id" screenshot "$out/page-$page.png" 2>/dev/null
 done

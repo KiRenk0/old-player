@@ -25,7 +25,7 @@ public abstract class ToolDialog : DialogWindow
         _close = Button(Tr("关闭", "Close"), () => { if (_work is null) Close(); else _work.Cancel(); });
         _status.SetBinding(ToolTipProperty, new Binding(nameof(TextBlock.Text)) { Source = _status });
         _bar.SetResourceReference(ForegroundProperty, "Accent");
-        Closing += (_, _) => _work?.Cancel();
+        Closing += (_, e) => { if (_work != null) { e.Cancel = true; _work.Cancel(); } };
         // Escape would close the window under running work.
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape && _work != null) { _work.Cancel(); e.Handled = true; } };
     }
@@ -64,7 +64,7 @@ public abstract class ToolDialog : DialogWindow
         var progress = new Progress<double>(v => _bar.Value = v); // made here, so that it reports here
         try { await Task.Run(() => run(progress, source.Token)); }
         catch (OperationCanceledException) { Status = Tr("已停止", "Stopped"); }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or Core.Audio.DecoderException or System.Net.Http.HttpRequestException or System.IO.InvalidDataException or TaskCanceledException) { Status = e.Message; }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or Core.Audio.DecoderException or System.Net.Http.HttpRequestException or System.IO.InvalidDataException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException or NAudio.MmException) { Status = e.Message; }
         finally
         {
             _work = null;
@@ -158,6 +158,23 @@ public abstract class ToolDialog : DialogWindow
         list.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "SongRow");
         VirtualizingPanel.SetIsVirtualizing(list, true);
         return list;
+    }
+
+    /// <summary>Large batches must be inspectable down to the last path, with Cancel as the default.</summary>
+    internal static bool ConfirmFiles(Window? owner, string question, IReadOnlyList<string> files)
+    {
+        var dialog = new DialogWindow { Title = question, Owner = owner, Width = 670, Height = 390, MinWidth = 380, MinHeight = 220 };
+        var ok = Button(Tr("确认", "Confirm"), () => dialog.DialogResult = true);
+        var cancel = Button(Tr("取消", "Cancel"), () => dialog.DialogResult = false);
+        cancel.IsDefault = true;
+        var buttons = Row(ok, cancel);
+        buttons.HorizontalAlignment = HorizontalAlignment.Right;
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        var list = new ListBox { ItemsSource = files, Margin = new Thickness(0, 0, 0, 12) };
+        list.SetResourceReference(StyleProperty, "PlainList");
+        list.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "GlassRow");
+        dialog.Content = new DockPanel { Margin = new Thickness(16), Children = { buttons, list } };
+        return dialog.ShowDialog() == true;
     }
 
     protected static string? AskFolder(Window owner, string at)

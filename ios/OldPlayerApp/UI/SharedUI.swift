@@ -337,6 +337,11 @@ struct TrackContextMenuContent: View {
         } label: {
             Label(Tr("歌曲信息", "Track Info"), systemImage: "info.circle")
         }
+        if track.uri.hasPrefix("file://") {
+            Button { store.toolSelection = ToolSelection(songs: [track]) } label: {
+                Label(Tr("文件工具", "File Tools"), systemImage: "folder")
+            }
+        }
         if track.id == store.currentTrack?.id {
             Menu(Tr("歌词", "Lyrics")) { LyricMenuItems(desk: store.desk) }
             Menu(Tr("片段循环 (A-B)", "Repeat a Passage (A-B)")) { LoopMenu(sound: store.sound) }
@@ -581,6 +586,13 @@ struct BatchSelectionBar: View {
             Button(Tr("全选", "All")) { onSelectAll() }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(accentColor)
+
+            Button {
+                store.toolSelection = ToolSelection(songs: selectedTracks)
+                onCancel()
+            } label: { Image(systemName: "folder").foregroundStyle(accentColor) }
+            .accessibilityLabel(Tr("文件工具", "File Tools"))
+            .disabled(selectedTracks.isEmpty)
 
             Spacer(minLength: 4)
 

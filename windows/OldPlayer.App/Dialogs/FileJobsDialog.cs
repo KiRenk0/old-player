@@ -26,7 +26,7 @@ public sealed class FileJobsDialog : ToolDialog
         Compose(Stack(
             Wide(Text(Tr("目标文件夹", "Into folder"), 80), _folder, Button(Tr("浏览…", "Browse…"), () => { if (AskFolder(this, _folder.Text) is { } to) _folder.Text = to; })),
             Wide(Text(Tr("路径格式", "Path pattern"), 80), _pattern),
-            Hint(Tr("标题格式，“/”分出文件夹。同名歌词和文件夹里的封面会一起走。跨磁盘移动时，先核对副本再删除原文件。", "Title formatting; “/” makes folders. Lyrics of the same name and the folder's pictures come along. Between drives the copy is checked before the original goes.")),
+            Hint(Tr("标题格式，“/”分出文件夹。只处理预览中的文件，歌词和图片留在原处。跨磁盘移动时，先核对副本再删除原文件。", "Use “/” for folders. Only files in the preview are affected. Lyrics and pictures stay in place. Between drives the copy is checked before the original goes.")),
             Row(_copy)), _table, Button(Tr("撤销上次", "Undo last"), () => _ = Undo()), Button(Tr("执行", "Go"), () => _ = Apply()));
         Preview();
     }
@@ -35,7 +35,7 @@ public sealed class FileJobsDialog : ToolDialog
     {
         if (!Path.IsPathFullyQualified(_folder.Text.Trim())) { (_plan, _table.ItemsSource, Status) = ([], null, Tr("请选择目标文件夹", "Choose a folder")); return; }
         try { _plan = FileJobs.Plan(_songs, _pattern.Text, _folder.Text.Trim()); }
-        catch (FormatException e) { (_plan, _table.ItemsSource, Status) = ([], null, e.Message); return; }
+        catch (Exception e) when (e is FormatException or ArgumentException or IOException or NotSupportedException) { (_plan, _table.ItemsSource, Status) = ([], null, e.Message); return; }
         _table.ItemsSource = _plan.Select(s => new Line(Short(s.From), Short(s.To), s.Problem)).ToList();
         var ready = _plan.Count(s => s.Problem is null);
         Status = _plan.Count == 0 ? Tr("文件已经在该在的位置", "The files are where they should be") : Tr($"{ready} 个文件", Lang.Many(ready, "file")) + (ready < _plan.Count ? Tr($"，跳过 {_plan.Count - ready} 个", $", {_plan.Count - ready} skipped") : "");
@@ -61,10 +61,9 @@ public sealed class FileJobsDialog : ToolDialog
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"{Path.GetFileName(steps[i].From)}: {Why(e)}"; }
                 progress.Report((i + 1.0) / steps.Count);
             }
-            if (!copy) FileJobs.RemoveEmpty(done.Select(d => Path.GetDirectoryName(d.From)!), Model.Settings.Folders);
             return Task.CompletedTask;
         });
-        _undo = done;
+        if (done.Count > 0) _undo = done;
         var songs = done.Count(d => AudioFiles.IsAudio(d.To));
         Finish(done, false);
         Status = (copy ? Tr($"已复制 {songs} 首", $"Copied {Lang.Many(songs, "song")}") : Tr($"已移动 {songs} 首", $"Moved {Lang.Many(songs, "song")}")) + (problem is null ? "" : Tr($"；失败：{problem}", $"; failed: {problem}"));
@@ -79,11 +78,10 @@ public sealed class FileJobsDialog : ToolDialog
         {
             for (var i = 0; i < _undo.Count && !cancel.IsCancellationRequested; i++)
             {
-                try { FileJobs.Undo(_undo[i], FileJobs.Recycle); back.Add(_undo[i]); }
+                try { FileJobs.Undo(_undo[i], path => Dispatcher.Invoke(() => FileJobs.Recycle(path))); back.Add(_undo[i]); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { problem = $"{Path.GetFileName(_undo[i].To)}: {Why(e)}"; }
                 progress.Report((i + 1.0) / _undo.Count);
             }
-            FileJobs.RemoveEmpty(back.Select(d => Path.GetDirectoryName(d.To)!), Model.Settings.Folders);
             return Task.CompletedTask;
         });
         _undo = [.. _undo.Except(back)];

@@ -79,8 +79,10 @@ class ConvertResult(val uri: String, val exact: Boolean)
 /** Where finished files go: a folder of the media library or one the user picked. Paths are relative, with "/". */
 interface Shelf {
     fun has(path: String): Boolean
-    /** Moves [file] there and returns its uri. An existing one is only replaced with [replace]. */
+    /** [replace] is retained for preset compatibility. Android providers cannot replace safely. */
     fun put(path: String, file: File, replace: Boolean): String
+    fun discard(path: String, uri: String, digest: ByteArray): Boolean = false
+    val supportsCue: Boolean get() = true
 }
 
 /** What a conversion needs from around it. */
@@ -112,6 +114,10 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
     fun merge(to: String, songs: List<Track>, preset: ConvertPreset, progress: (Double) -> Unit = {}, goOn: () -> Boolean = { true }) = make(to, songs, preset, progress, goOn)
 
     private fun make(to: String, songs: List<Track>, preset: ConvertPreset, progress: (Double) -> Unit, goOn: () -> Boolean): ConvertResult {
+        validatePath(to)
+        val cue = to.substringBeforeLast('.') + ".cue"
+        if (preset.merge && !shelf.supportsCue) throw IOException(t("保存 CUE 需要选择文件夹", "Choose a folder to save a CUE sheet"))
+        if (shelf.has(to) || preset.merge && shelf.has(cue)) throw IOException(t("目标已存在", "The file already exists"))
         desk.mkdirs()
         val temp = File(desk, "${UUID.randomUUID()}${preset.format.ending}")
         val sound = if (preset.effects) scene.sound else null
@@ -136,9 +142,13 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
             sink = null
             scene.write(temp, tagsFor(songs, preset, sound != null || preset.gain != ReplayGainMode.Off))
             check(temp, spec!!, frames, hash.digest(), goOn)
-            val replace = preset.exists == WhenExists.Replace
-            val uri = shelf.put(to, temp, replace)
-            if (preset.merge) writeCue(to, songs, starts, replace)
+            if (!goOn()) throw Stopped()
+            val uri = shelf.put(to, temp, false)
+            if (preset.merge) try { writeCue(to, songs, starts) } catch (failure: IOException) {
+                val undone = try { shelf.discard(to, uri, temp.inputStream().checksum()) } catch (_: IOException) { false }
+                if (!undone) throw IOException(t("音频已保存，CUE 写入失败", "Audio saved, but the CUE sheet could not be written"), failure)
+                throw failure
+            }
             progress(1.0)
             return ConvertResult(uri, exact)
         } finally {
@@ -187,6 +197,7 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
             done += n / channels
             progress(minOf(1.0, done / total))
         }
+        if (source.damage > 0 || song.cueEndMs != null && left > rate / 10) throw IOException(t("源音频损坏或不完整", "Damaged or incomplete source audio"))
         if (done == 0L) throw IOException(t("没有解码出声音", "No sound came out of this song"))
         return done
     }
@@ -213,7 +224,7 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
             got += n / d.outputChannels
         }
         val good = if (spec.format.isLossless) got == frames && hash.digest().contentEquals(sent) else d.damage == 0 && abs(got / d.outputRate.toDouble() - frames / spec.rate.toDouble()) < 0.2
-        if (!good) throw IOException(t("转换后的文件没有通过校验，已删除", "The converted file did not verify and was removed"))
+        if (!good || d.damage > 0 || d.outputChannels != spec.channels || d.outputRate != spec.rate) throw IOException(t("转换后的文件没有通过校验，已删除", "The converted file did not verify and was removed"))
     }
 
     private fun tagsFor(songs: List<Track>, preset: ConvertPreset, changed: Boolean): TagEdit {
@@ -234,13 +245,13 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
         return TagEdit(tags, if (preset.cover) scene.cover(first)?.takeIf { it.isNotEmpty() } else null)
     }
 
-    private fun writeCue(to: String, songs: List<Track>, starts: List<Double>, replace: Boolean) {
+    private fun writeCue(to: String, songs: List<Track>, starts: List<Double>) {
         val first = songs[0]
         val text = CueSheet.write(to.substringAfterLast('/'), first.album, first.groupArtist, first.genre, first.year, songs.mapIndexed { i, t -> CueSheet.Part(t.displayTitle, t.artist, starts[i]) })
         val file = File(desk, "${UUID.randomUUID()}.cue")
         try {
             file.writeText("\uFEFF$text")
-            shelf.put(FileNames.free(to.substringBeforeLast('.') + ".cue") { !replace && shelf.has(it) }, file, replace)
+            shelf.put(to.substringBeforeLast('.') + ".cue", file, false)
         } finally { file.delete() }
     }
 
@@ -252,13 +263,14 @@ class Converter(private val scene: ConvertScene, private val desk: File, private
             return (if (preset.merge) songs.take(1) else songs).mapIndexed { i, song ->
                 val name = FileNames.build(song, format, mapOf("list_index" to "${i + 1}".padStart(if (songs.size > 99) 3 else 2, '0')))
                 var to = name + preset.format.ending
+                fun blocked(path: String) = exists(path) || (preset.merge && exists(path.substringBeforeLast('.') + ".cue"))
                 var problem: String? = null
                 when {
                     name.isEmpty() -> problem = t("文件名为空", "The name is empty")
-                    preset.exists == WhenExists.Number -> to = FileNames.free(to) { it.lowercase() in taken || exists(it) }
+                    preset.exists == WhenExists.Number -> to = FileNames.free(to) { it.lowercase() in taken || isSource(it) || blocked(it) }
                     to.lowercase() in taken -> problem = t("与另一首重名", "Same name as another song")
                     isSource(to) -> problem = t("会覆盖原来的歌曲", "Would replace one of the songs themselves")
-                    preset.exists == WhenExists.Skip && exists(to) -> problem = t("目标已存在", "The file already exists")
+                    blocked(to) -> problem = t("目标已存在", "The file already exists")
                 }
                 if (problem == null) taken.add(to.lowercase())
                 ConvertItem(song, to, problem)

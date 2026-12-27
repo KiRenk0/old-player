@@ -12,7 +12,7 @@ namespace OldPlayer.App.Dialogs;
 public sealed class LookupDialog : ToolDialog
 {
     private sealed record Line(string File, string Track, string Tags);
-    private readonly IReadOnlyList<Track> _files;
+    private IReadOnlyList<Track> _files;
     private readonly TextBox _artist, _album;
     private readonly ListBox _hits = new() { Height = 130 };
     private readonly ListView _table = Table((Tr("文件", "File"), nameof(Line.File), 250), (Tr("对应的曲目", "Track"), nameof(Line.Track), 270), (Tr("会改动的标签", "Tags that change"), nameof(Line.Tags), 300));
@@ -39,11 +39,13 @@ public sealed class LookupDialog : ToolDialog
 
     public LookupDialog(MainViewModel model, IReadOnlyList<Track> files) : base(model, Tr("联网查找标签", "Look up tags"), 900, 640)
     {
-        _files = [.. files.OrderBy(t => t.DiscNo).ThenBy(t => t.TrackNo).ThenBy(t => t.Uri, StringComparer.CurrentCultureIgnoreCase)];
+        _files = [.. files.DistinctBy(t => t.Uri, StringComparer.OrdinalIgnoreCase).OrderBy(t => t.DiscNo).ThenBy(t => t.TrackNo).ThenBy(t => t.Uri, StringComparer.CurrentCultureIgnoreCase)];
         string Common(Func<Track, string> of) => files.Select(of).Where(s => s.Length > 0).GroupBy(s => s).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "";
         (_artist, _album) = (Box(Common(t => t.AlbumArtist.Length > 0 ? t.AlbumArtist : t.Artist), 200), Box(Common(t => t.Album), 240));
         _hits.SetResourceReference(StyleProperty, "PlainList");
         _hits.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "GlassRow");
+        _artist.TextChanged += (_, _) => ClearRelease(true);
+        _album.TextChanged += (_, _) => ClearRelease(true);
         _hits.SelectionChanged += (_, _) => { if (_hits.SelectedItem is Hit h) _ = Load(h.Release.Id); };
         var frame = new Border { Child = _hits, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 8) };
         frame.SetResourceReference(Border.BorderBrushProperty, "Pane.Line");
@@ -65,8 +67,19 @@ public sealed class LookupDialog : ToolDialog
         if (hits.Count > 0) _hits.SelectedIndex = 0;
     }
 
+    private void ClearRelease(bool clearHits)
+    {
+        _release = null;
+        _match = [];
+        _table.ItemsSource = null;
+        if (clearHits) _hits.ItemsSource = null;
+        Status = "";
+    }
+
     private async Task Search()
     {
+        ClearRelease(true);
+        if (!Allowed(this, Model)) return;
         var (artist, album) = (_artist.Text, _album.Text);
         IReadOnlyList<ReleaseHit>? hits = null;
         await Work(async (_, cancel) => hits = album.Trim().Length > 0 ? await TagLookup.Search(artist, album, _files.Count, cancel) : _files[0].Title.Length > 0 ? await TagLookup.SearchSong(artist, _files[0].Title, cancel) : []);
@@ -75,6 +88,8 @@ public sealed class LookupDialog : ToolDialog
 
     private async Task BySound()
     {
+        ClearRelease(true);
+        if (!Allowed(this, Model)) return;
         if (Model.Settings.AcoustIdKey.Length == 0)
         {
             if (Prompt.Ask(this, Tr("AcoustID 应用密钥（在 acoustid.org 免费申请）", "AcoustID application key (free from acoustid.org)"), "") is not { } key) return;
@@ -109,9 +124,11 @@ public sealed class LookupDialog : ToolDialog
 
     private async Task Load(string id)
     {
+        ClearRelease(false);
+        if (!Allowed(this, Model)) return;
         ReleaseInfo? r = null;
         await Work(async (_, cancel) => r = await TagLookup.Release(id, cancel));
-        if (r is null) return;
+        if (r == null || r.Id != id || _hits.SelectedItem is not Hit hit || hit.Release.Id != id) return;
         _release = r;
         Preview();
     }
@@ -128,7 +145,7 @@ public sealed class LookupDialog : ToolDialog
         if (_release is not { } r) return;
         _match = TagLookup.Match(_files, r);
         _table.ItemsSource = _files.Select((t, i) => new Line(Path.GetFileName(t.Uri), _match[i] < 0 ? Tr("（没有对应的曲目）", "(no track like it)") : r.Tracks[_match[i]] is var k ? $"{k.Disc}-{k.No:00} {k.Title}" : "",
-            string.Join(", ", Changes(i).Keys))).ToList();
+            string.Join(", ", Changes(i).Select(p => $"{p.Key}={p.Value}")))).ToList();
         var found = _match.Count(m => m >= 0);
         Status = Tr($"{r.Title}：{_files.Count} 个文件里有 {found} 个对应上了", $"{r.Title}: {found} of {Lang.Many(_files.Count, "file")} matched");
     }
@@ -136,8 +153,10 @@ public sealed class LookupDialog : ToolDialog
     private async Task Apply()
     {
         if (_release is not { } r) return;
-        var edits = _files.Select((t, i) => (t.Uri, Tags: Changes(i), Matched: _match[i] >= 0)).Where(x => x.Matched).ToList();
+        var edits = _files.Select((t, i) => (Track: t, t.Uri, Tags: Changes(i), Matched: _match[i] >= 0)).Where(x => x.Matched).ToList();
         var withCover = _cover.IsChecked == true;
+        var emptyOnly = _onlyEmpty.IsChecked == true;
+        if (withCover && !Allowed(this, Model)) return;
         var written = new List<string>();
         var problems = new List<string>();
         await Work(async (progress, cancel) =>
@@ -149,13 +168,30 @@ public sealed class LookupDialog : ToolDialog
                 cancel.ThrowIfCancellationRequested();
                 try
                 {
-                    if (edits[i].Tags.Count > 0 || cover != null) { TagService.Write(edits[i].Uri, TagEdit.From(edits[i].Tags) with { Cover = cover }); written.Add(edits[i].Uri); }
+                    var edit = edits[i];
+                    var picture = emptyOnly && cover != null && TagService.ReadCover(edit.Uri) != null ? null : cover;
+                    if (emptyOnly)
+                    {
+                        var current = TagFields.Of(TagService.Read(edit.Uri));
+                        foreach (var name in current.Keys) edit.Tags.Remove(name);
+                    }
+                    if (edit.Tags.Count > 0 || picture != null)
+                    {
+                        TagService.Write(edit.Uri, TagEdit.From(edit.Tags) with { Cover = picture }, edit.Track);
+                        written.Add(edit.Uri);
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { problems.Add($"{Path.GetFileName(edits[i].Uri)}: {Why(e)}"); }
                 progress.Report((i + 1.0) / edits.Count);
             }
         });
-        if (written.Count > 0) Model.AfterTagEdit(written);
+        if (written.Count > 0)
+        {
+            Model.AfterTagEdit(written);
+            var updated = Model.EveryTrack.ToDictionary(t => t.Id);
+            _files = [.. _files.Select(t => updated.GetValueOrDefault(t.Id, t))];
+            ClearRelease(true);
+        }
         Status = Tr($"已写入 {written.Count} 个文件", $"Wrote {Lang.Many(written.Count, "file")}") + (problems.Count > 0 ? Tr($"；{problems.Count} 个没有改动：{problems[0]}", $"; {problems.Count} left alone: {problems[0]}") : "");
     }
 }

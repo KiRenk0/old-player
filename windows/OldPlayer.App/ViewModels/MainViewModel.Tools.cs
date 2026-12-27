@@ -43,14 +43,15 @@ public sealed partial class MainViewModel
     /// <summary>Asks, then puts the files into the recycle bin and the songs out of the library.</summary>
     public void DeleteFiles(Window? owner, IReadOnlyList<Track> songs)
     {
-        var files = songs.Where(t => !t.IsNetwork && !t.IsCue).DistinctBy(t => t.Uri, StringComparer.OrdinalIgnoreCase).ToList();
+        var files = songs.Where(t => !t.IsNetwork && !t.IsCue && !CdDrive.IsCd(t.Uri)).DistinctBy(t => t.Uri, StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count == 0) return;
-        var lost = files.Count(t => !FileJobs.HasRecycleBin(t.Uri));
-        var list = string.Join('\n', files.Take(8).Select(t => t.Uri)) + (files.Count > 8 ? "\n…" : "");
-        var text = lost > 0 ? Tr($"其中 {lost} 个文件所在的磁盘没有回收站，会被永久删除，无法恢复。\n\n{list}", $"{lost} of these are on a drive without a recycle bin and will be gone for good.\n\n{list}")
-            : Tr($"把 {files.Count} 个文件移到回收站？\n\n{list}", $"Move {Lang.Many(files.Count, "file")} to the recycle bin?\n\n{list}");
-        var answer = owner is null ? MessageBox.Show(text, "Old Player", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) : MessageBox.Show(owner, text, "Old Player", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
-        if (answer != MessageBoxResult.OK) return;
+        if (files.Any(t => !FileJobs.HasRecycleBin(t.Uri)))
+        {
+            ShowMessage(Tr("部分文件所在位置不支持回收站，未删除任何文件", "Some files are outside the recycle bin's reach. All files kept."));
+            return;
+        }
+        var question = Tr($"把 {files.Count} 个文件移到回收站？", $"Move {Lang.Many(files.Count, "file")} to the recycle bin?");
+        if (!Dialogs.ToolDialog.ConfirmFiles(owner, question, files.Select(t => t.Uri).ToList())) return;
         var gone = new List<string>();
         string? problem = null;
         foreach (var t in files)
@@ -68,7 +69,7 @@ public sealed partial class MainViewModel
         foreach (var t in songs.Where(t => !t.IsNetwork && !t.IsCue && t.TrackGain != null))
         {
             cancel.ThrowIfCancellationRequested();
-            try { TagService.Write(t.Uri, new TagEdit { Fields = TagEdit.GainTags(t.Gain) }); }
+            try { TagService.Write(t.Uri, new TagEdit { Fields = TagEdit.GainTags(t.Gain) }, t); Library.Upsert([TagService.Read(t.Uri)]); }
             catch (Exception e) when (e is not OperationCanceledException) { failed++; }
         }
         return failed;

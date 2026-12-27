@@ -23,6 +23,12 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
         return Decoder(file ?: throw DecoderException(t("文件已不存在，或没有权限读取", "The file is gone, or may not be read")), Track.nameOf(uri))
     }
 
+    /** Looks at every checksum there is. */
+    fun openStrict(uri: String): Decoder {
+        val file = try { descriptor(uri, "r") } catch (_: SecurityException) { null } catch (_: FileNotFoundException) { null }
+        return Decoder(file ?: throw DecoderException(t("文件已不存在，或没有权限读取", "The file is gone, or may not be read")), Track.nameOf(uri), true)
+    }
+
     fun descriptor(uri: String, mode: String): ParcelFileDescriptor? =
         if (uri.startsWith("content:")) context.contentResolver.openFileDescriptor(Uri.parse(uri), mode)
         else ParcelFileDescriptor.open(File(uri), ParcelFileDescriptor.parseMode(mode))

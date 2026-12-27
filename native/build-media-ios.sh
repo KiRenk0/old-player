@@ -54,6 +54,8 @@ build() { # name, sdk, arch, target triple, cmake system
     rm -r "$to/mod"
   fi
 
+  # FFmpeg's openmpt probe adds -lstdc++ even on Apple platforms. Redirect the obsolete name to libc++.
+  ln -sf "$sdk/usr/lib/libc++.tbd" "$to/libs/lib/libstdc++.tbd"
   write_pkg_config "$to/pkg-config" "$to/libs" "-lc++" "-I$WORK/src/openmpt|-L$to/libs/lib -lopenmpt -lc++ -lz -lm"
   echo "=== $name: FFmpeg"
   local more=()
@@ -69,6 +71,9 @@ build() { # name, sdk, arch, target triple, cmake system
     --extra-cflags="-I$to/libs/include" --extra-ldflags="-L$to/libs/lib" \
     ${more[@]+"${more[@]}"} > configure.log 2>&1 || { tail -n 20 configure.log; tail -n 60 ffbuild/config.log; exit 1; }
   grep -E '^License' configure.log
+  for part in FLAC_ENCODER ALAC_ENCODER AAC_ENCODER WAVPACK_ENCODER LIBMP3LAME_ENCODER LIBOPUS_ENCODER LIBVORBIS_ENCODER PCM_S24LE_ENCODER CHROMAPRINT_MUXER LIBOPENMPT_DEMUXER; do
+    grep -q "^#define CONFIG_${part} 1$" config_components.h || { echo "Missing $part"; exit 1; }
+  done
   make -j"$JOBS" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -n 20 make.log; exit 1; }
   make install > install.log 2>&1
 

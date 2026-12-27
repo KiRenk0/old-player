@@ -504,6 +504,18 @@ struct SettingsSheet: View {
                     }
                 }
 
+                Section(Tr("文件工具", "File Tools")) {
+                    NavigationLink(Tr("检查全部本地文件", "Check All Local Files")) {
+                        AudioCheckView(songs: store.tracks.filter { $0.uri.hasPrefix("file://") }, desk: store.fileDesk)
+                    }
+                    NavigationLink(Tr("第三方许可", "Third-Party Licences")) {
+                        ScrollView {
+                            if let url = Bundle.main.url(forResource: "licences", withExtension: "txt"), let text = try? String(contentsOf: url, encoding: .utf8) {
+                                Text(verbatim: text).font(.caption).padding().textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
                 // Updates & About
                 Section(Tr("版本与更新", "Version & Updates")) {
                     let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.2"

@@ -12,8 +12,11 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，已发布 1.11.0；分支 `library-query` 上：1.13 查询和曲库、1.14 音效与播放控制、1.15 歌词）
+## 当前状态（2026-12-27，分支 `library-query`，第四阶段 1.16 为计划编号）
 
+- **第四阶段文件工具已接入三端**。使用方法和系统限制见[文件工具](docs/wiki/file-tools.md)。Windows 自带 FFmpeg，Android 三种 ABI 已重编。移动端使用 `shared/media/`，iOS 通过 `CMedia`、`MediaFile` 和 `OPMedia.xcframework` 接入 FFmpeg 与 TagLib。
+- Windows 全套 248 项通过，Android 内核 103 项通过、1 项跳过，界面 29 项通过。已检查 Windows 八套皮肤中英文截图、Android 手机和平板工具页。新增 Swift 文件通过语法解析。首次构建修正了 macOS `xargs` 参数长度问题，运行 `52058457808` 未分配到运行器，等待本轮 iOS 构建验证。
+- 真机待测项包括 CD 光驱、回收站、跨物理磁盘操作、文档提供程序中断恢复、iOS 目录权限、真实 AcoustID 密钥和 ABX 听感。MusicBrainz 返回过服务器繁忙，暂无完整联网匹配验证。
 - **1.15“歌词”已写完，同在分支 `library-query`**，这是补齐功能的第三阶段：
   - 内核：音译行、`LyricWriter`（写出 LRC）、`LyricEditor`（打轴），标准答案 `shared/testdata/lyric-edit.json`；数据库 v5 的 `own_lyrics` 存自己编辑的歌词，优先显示，随备份和 WebDAV 同步。说明见 [lyrics](docs/cards/lyrics.md)。
   - 界面：三端都有打轴编辑、歌词外观、分享图。入口是歌词上的右键（Windows）或长按（手机）、主菜单、设置。Windows 任务栏歌词，Android 状态栏歌词，手机把歌词发给通知、锁屏和蓝牙，iOS 实时活动（扩展 `ios/OldPlayerLive`）。默认都不开。
@@ -59,9 +62,9 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 用户检查 1.13 到 1.15，并在手机上看一遍新界面。同意后开始第四阶段（1.16 转换、标签、校验、文件操作）。
-2. 用户同意后，把 `library-query` 与车载界面的改动一起合并到 `main`。
-3. 发布前改 `VERSION` 和 `ios/project.yml` 的版本号。1.12.0 归唱歌分支。
+1. 在 `library-query` 上完成 iOS 构建与模拟器检查。先构建 `native/build-media-ios.sh`，再跑 `OldPlayerCore` 测试，检查应用与 IPA。
+2. 第四阶段交付后等用户检查，同意后开始第五阶段。合并 `main` 及发布另需明确指示。
+3. 发布前核对上游变更和版本号，本次未修改 `VERSION` 或营销版本。
 1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
 2. 在 Windows / Android / iPhone 真机实测 `v1.12.0` 的歌词、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
 

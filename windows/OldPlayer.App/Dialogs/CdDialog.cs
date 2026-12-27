@@ -29,7 +29,7 @@ public sealed class CdDialog : ToolDialog
         _releases.SelectionChanged += (_, _) => { if (_releases.SelectedItem is Release r) _ = Label(r.Hit.Id); };
         var offset = Box(model.Settings.CdOffset.ToString(), 60);
         offset.ToolTip = Tr("光驱读取时偏差的采样数，可以在 AccurateRip 的光驱列表里查到。不清楚就填 0。", "Samples the drive is off by when it reads; AccurateRip has a list of drives. Leave it at 0 if you do not know.");
-        offset.TextChanged += (_, _) => { if (int.TryParse(offset.Text, out var n) && Math.Abs(n) < 6000) { Model.Settings.CdOffset = n; Model.Settings.Save(); } };
+        offset.TextChanged += (_, _) => { if (int.TryParse(offset.Text, out var n) && n is > -6000 and < 6000) { Model.Settings.CdOffset = n; Model.Settings.Save(); } };
         Compose(Stack(Row(Text(Tr("光驱", "Drive")), Pick(letters.Select(l => ($"{l}:", l)), _letter, 70, l => { _letter = l; _ = Look(); }), Button(Tr("重新读取", "Read again"), () => _ = Look()), Button(Tr("查找专辑信息", "Look up the album"), () => _ = Find()),
                 Text(Tr("读取偏移", "Read offset")), offset), Row(_releases)), _table,
             Button(Tr("播放", "Play"), () => { if (_songs.Count > 0) Model.Player.PlayAll(_songs, Math.Max(0, _table.SelectedIndex)); }), Button(Tr("抓取…", "Rip…"), Rip));
@@ -68,7 +68,7 @@ public sealed class CdDialog : ToolDialog
     {
         ReleaseInfo? r = null;
         await Work(async (_, cancel) => r = await TagLookup.Release(id, cancel));
-        if (r is null || _disc is null) return;
+        if (r is null || _disc is null || r.Tracks.Count == 0) return;
         // The disc of the set whose lengths fit this one.
         var disc = r.Tracks.GroupBy(t => t.Disc).OrderBy(g => Math.Abs(g.Count() - _songs.Count) * 1e9 + g.Zip(_songs, (a, b) => Math.Abs(a.LengthMs - b.DurationMs)).Sum()).First().ToList();
         Fill([.. _songs.Select(s => disc.Find(t => t.No == s.TrackNo) is { } t ? TagFields.Put(s, TagLookup.TagsOf(r, t)) : s)]);

@@ -272,6 +272,13 @@ struct TestPages: ViewModifier {
         content.sheet(isPresented: $test.shown) {
             NavigationStack {
                 switch SelfieTest.page {
+                case "tools": FileToolList(songs: store.tracks, desk: store.fileDesk)
+                case "convert": BatchView(songs: store.tracks, desk: store.fileDesk, converting: true)
+                case "files": BatchView(songs: store.tracks, desk: store.fileDesk, converting: false)
+                case "tags": TagStepsView(songs: store.tracks, desk: store.fileDesk)
+                case "lookup": TagSearchView(songs: store.tracks, desk: store.fileDesk)
+                case "check": AudioCheckView(songs: store.tracks, desk: store.fileDesk)
+                case "compare": if let track = store.tracks.first { ListeningView(songs: [track, track], desk: store.fileDesk) }
                 case "effects": EffectsView(sound: store.sound)
                 case "playback": PlaybackView(sound: store.sound)
                 case "bookmarks": BookmarksView(sound: store.sound)

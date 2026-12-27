@@ -133,7 +133,7 @@ public partial class TagDialog
             for (var i = 0; i < _files.Count; i++)
             {
                 var path = _files[i].Uri;
-                try { TagService.Write(path, edit); written.Add(path); }
+                try { TagService.Write(path, edit, _files[i]); written.Add(path); }
                 catch (Exception x) // whatever goes wrong with one file, the others still get their turn
                 {
                     problems.Add($"{Path.GetFileName(path)}：{((x.HResult & 0xFFFF) is 32 or 33 or 1175 ? Tr("文件正被占用（正在播放的歌请先停止）", "The file is in use (stop it first if it is playing)") : x.Message)}");

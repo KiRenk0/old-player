@@ -85,6 +85,8 @@ final class PlayerStore: ObservableObject {
     private let scanner = LibraryScanner()
     private(set) var db: LibraryDb?
     private(set) lazy var shelf = LibraryShelf(store: self)
+    @Published var toolSelection: ToolSelection?
+    private(set) lazy var fileDesk = FileDesk(self)
     private(set) lazy var sound = SoundBook(store: self)
     private(set) lazy var desk = LyricDesk(store: self)
 
@@ -680,6 +682,10 @@ final class PlayerStore: ObservableObject {
         guard let db else { return }
         let rules = settings.libraryRules
         everyTrack = (try? db.allTracks()) ?? []
+        let refreshed = Dictionary(uniqueKeysWithValues: everyTrack.map { ($0.id, $0) })
+        queue.refreshTracks(refreshed)
+        queueItems = queue.items
+        if let currentTrack, let update = refreshed[currentTrack.id], update != currentTrack { self.currentTrack = update }
         let loaded = everyTrack.filter { rules.shows($0) }
         tracks = loaded
         playlists = (try? db.allPlaylists()) ?? []
@@ -1433,42 +1439,19 @@ final class PlayerStore: ObservableObject {
             for t in group {
                 doneCount += 1
                 scanningText = Tr("测量响度 \(doneCount)/\(localTracks.count)…", "Measuring loudness \(doneCount)/\(localTracks.count)…")
-                guard let url = URL(string: t.uri), url.isFileURL else { continue }
-                let meterOpt: LoudnessMeter? = await Task.detached(priority: .utility) {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    guard let file = try? AVAudioFile(forReading: url) else { return nil }
-                    let sr = Int(file.processingFormat.sampleRate.rounded())
-                    let ch = Int(file.processingFormat.channelCount)
-                    guard sr > 0, ch > 0, ch <= 8 else { return nil }
-                    let useCh = min(2, ch)
-                    let meter = LoudnessMeter(rate: sr, channels: useCh)
-                    let startFrame = AVAudioFramePosition(Double(t.cueStartMs) / 1000.0 * Double(sr))
-                    let endFrame = t.cueEndMs.map { min(file.length, AVAudioFramePosition(Double($0) / 1000.0 * Double(sr))) } ?? file.length
-                    file.framePosition = min(file.length, max(0, startFrame))
-                    var framesLeft = max(0, endFrame - file.framePosition)
-                    let chunkFrames: AVAudioFrameCount = 8192
-                    guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunkFrames) else { return nil }
-                    var interleaved = [Float](repeating: 0, count: Int(chunkFrames) * useCh)
-                    while framesLeft > 0 {
-                        let toRead = AVAudioFrameCount(min(Int64(chunkFrames), framesLeft))
-                        do {
-                            try file.read(into: buf, frameCount: toRead)
-                        } catch { break }
-                        let got = Int(buf.frameLength)
-                        if got <= 0 { break }
-                        if let chData = buf.floatChannelData {
-                            for f in 0..<got {
-                                for c in 0..<useCh {
-                                    interleaved[f * useCh + c] = chData[min(c, ch - 1)][f]
-                                }
-                            }
-                            meter.add(interleaved, size: got * useCh)
+                let access = fileDesk.access
+                let meterOpt: LoudnessMeter? = try? await FileDesk.background {
+                    try access.use([t]) {
+                        let source = try SongReader(t, channels: min(2, max(1, t.channels)))
+                        let meter = LoudnessMeter(rate: source.decoder.outputRate, channels: source.decoder.outputChannels)
+                        var x = [Float](repeating: 0, count: 16384)
+                        while true {
+                            let n = try source.read(&x)
+                            if n == 0 { return meter }
+                            meter.add(x, size: n)
                         }
-                        framesLeft -= Int64(got)
                     }
-                    return meter
-                }.value
+                }
 
                 if let m = meterOpt, let lufs = LoudnessMeter.integrated([m]) {
                     let gain = LoudnessMeter.targetLufs - lufs

@@ -16,7 +16,7 @@ verified: e85faa1
 - **音译** `LyricLine.Roman`：TTML `x-roman`；LRC 里原文是非拉丁文字、同一时间有两行以上、其中恰好一行是拉丁字母时，那一行是音译。只有一行拉丁字母时当作翻译。文件带 `[roman:yes]` 时，最后一行拉丁字母总是音译，这个标记由 `LyricWriter` 在分不清时写出。
 - **写出** `LyricWriter`：写成 LRC 或增强 LRC，时间精确到 0.01 秒，再读回来内容相同。两行时间相同会被当成翻译，所以写出时至少隔 0.01 秒。
 - **打轴** `LyricEditor`：纯逻辑，三端各一份，用 `shared/testdata/lyric-edit.json` 核对每一步。只标了一部分时间时不能保存（`CanSave`）。打开编辑时先把用户的偏移算进时间，保存后偏移归零。
-- **自己编辑的歌词**按歌曲存在数据库（v5），`saved_at` 晚的优先；备份和 WebDAV 同步都带上。导出和写标签是另外的动作。
+- **自己编辑的歌词**按歌曲存在数据库（v5），`saved_at` 晚的优先；备份和 WebDAV 同步都带上。导出和写标签是另外的动作。iOS 在歌词编辑页的“更多”中将歌词写入本地文件，成功后同步曲库歌词并清零偏移。
 - **外观** `LyricLook`：默认值就是原来的样子。录制 Selfie Sing 时不用字号、行距和居中，因为画面里的位置是固定的。
 - **应用外的歌词**：Windows `TaskbarLyrics` 是盖在任务栏上的窗口，鼠标穿过，每 0.4 秒重新放到最前，全屏程序运行时隐藏。Android `StatusLyrics` 是状态栏位置的悬浮窗。`SessionWords` 决定用歌词代替标题还是艺术家，Android 走 `Music.lyricLine` → `SessionPlayer`，iOS 走 `AudioEngineController.tellWords`。iOS 实时活动在扩展 `ios/OldPlayerLive`，只能在应用打开时开始，之后在后台更新。
 - 编码：UTF-8 → Shift-JIS（含假名时）→ GB18030 → Big5。

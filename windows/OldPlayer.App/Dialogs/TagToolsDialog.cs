@@ -11,7 +11,7 @@ public sealed class TagToolsDialog : ToolDialog
 {
     private sealed record Line(string Song, string Field, string Old, string New);
 
-    private static List<(string Uri, Dictionary<string, string> Tags)> _undo = [];
+    private static List<(Track File, Dictionary<string, string> Tags)> _undo = [];
     private readonly StackPanel _steps = new();
     private readonly ListView _table;
     private readonly ComboBox _scripts = new() { Width = 170, Margin = new Thickness(0, 0, 8, 0) };
@@ -27,7 +27,7 @@ public sealed class TagToolsDialog : ToolDialog
 
     public TagToolsDialog(MainViewModel model, IReadOnlyList<Track> files) : base(model, Tr("批量处理标签", "Batch tag tools"), 900, 620)
     {
-        _files = [.. files];
+        _files = [.. files.DistinctBy(t => t.Uri, StringComparer.OrdinalIgnoreCase)];
         _table = Table((Tr("文件", "File"), nameof(Line.Song), 250), (Tr("字段", "Field"), nameof(Line.Field), 130), (Tr("现在", "Now"), nameof(Line.Old), 220), (Tr("改为", "Becomes"), nameof(Line.New), 220));
         _scripts.SelectionChanged += (_, _) => { if (_scripts.SelectedItem is string name && Model.Settings.TagScripts.TryGetValue(name, out var json)) { _script = TagScript.Read(json); Build(); } };
         var top = Stack(
@@ -121,26 +121,33 @@ public sealed class TagToolsDialog : ToolDialog
         Status = songs == 0 ? Tr("没有需要改动的标签", "No tags would change") : Tr($"{songs} 个文件，{_changes.Count} 处改动", $"{Lang.Many(_changes.Count, "change")} in {Lang.Many(songs, "file")}");
     }
 
-    private Task Apply() => Write([.. _changes.GroupBy(c => c.Track.Uri).Select(g => (g.Key, g.ToDictionary(c => c.Field, c => c.New)))],
-        [.. _changes.GroupBy(c => c.Track.Uri).Select(g => (g.Key, g.ToDictionary(c => c.Field, c => c.Old)))]);
-    private Task Undo() => Write(_undo, []);
+    private Task Apply() => Write([.. _changes.GroupBy(c => c.Track).Select(g => (g.Key, g.ToDictionary(c => c.Field, c => c.New)))],
+        _changes.GroupBy(c => c.Track.Uri).ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Field, c => c.Old)));
+    private Task Undo() => Write(_undo, null);
 
-    private async Task Write(List<(string Uri, Dictionary<string, string> Tags)> edits, List<(string Uri, Dictionary<string, string> Tags)> back)
+    private async Task Write(List<(Track File, Dictionary<string, string> Tags)> edits, Dictionary<string, Dictionary<string, string>>? back)
     {
         if (edits.Count == 0) return;
-        var written = new List<string>();
+        var written = new HashSet<string>();
+        var undo = new List<(Track, Dictionary<string, string>)>();
         var problems = new List<string>();
         await Work((progress, cancel) =>
         {
             for (var i = 0; i < edits.Count && !cancel.IsCancellationRequested; i++)
             {
-                try { TagService.Write(edits[i].Uri, TagEdit.From(edits[i].Tags)); written.Add(edits[i].Uri); }
-                catch (Exception e) { problems.Add($"{Path.GetFileName(edits[i].Uri)}: {Why(e)}"); }
+                var (track, tags) = edits[i];
+                try
+                {
+                    TagService.Write(track.Uri, TagEdit.From(tags), track);
+                    written.Add(track.Uri);
+                    if (back != null) undo.Add((TagService.Read(track.Uri), back[track.Uri]));
+                }
+                catch (Exception e) { problems.Add($"{Path.GetFileName(track.Uri)}: {Why(e)}"); }
                 progress.Report((i + 1.0) / edits.Count);
             }
             return Task.CompletedTask;
         });
-        _undo = [.. back.Where(b => written.Contains(b.Uri))];
+        if (written.Count > 0) _undo = back == null ? [.. edits.Where(e => !written.Contains(e.File.Uri))] : undo;
         if (written.Count > 0) Model.AfterTagEdit(written);
         var fresh = Model.EveryTrack.ToDictionary(t => t.Id);
         _files = [.. _files.Select(t => fresh.GetValueOrDefault(t.Id, t))];

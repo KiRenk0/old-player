@@ -73,6 +73,10 @@ private struct RootSkinHost: View {
             SettingsSheet()
                 .environmentObject(store)
         }
+        .sheet(item: $store.toolSelection) { selection in
+            NavigationStack { FileToolList(songs: selection.songs, desk: store.fileDesk) }
+                .environmentObject(store)
+        }
         .sheet(item: $store.infoTrack) { track in
             TrackInfoSheet(track: track)
                 .environmentObject(store)

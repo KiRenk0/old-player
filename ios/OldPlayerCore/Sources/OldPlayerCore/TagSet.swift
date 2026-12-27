@@ -31,18 +31,28 @@ public struct TagSet: Hashable, Codable, Sendable {
         "PUBLISHER": "LABEL", "ENCODER": "ENCODING", "ENCODED_BY": "ENCODEDBY", "ENCODED-BY": "ENCODEDBY", "TRACKTOTAL": "TOTALTRACKS", "DISCTOTAL": "TOTALDISCS",
         "ALBUM-SORT": "ALBUMSORT", "ARTIST-SORT": "ARTISTSORT", "TITLE-SORT": "TITLESORT", "SORT_ALBUM": "ALBUMSORT", "SORT_ARTIST": "ARTISTSORT", "SORT_NAME": "TITLESORT",
         "TBPM": "BPM", "TMPO": "BPM", "TSRC": "ISRC", "TMOO": "MOOD", "TKEY": "INITIALKEY", "TEXT": "LYRICIST", "TPE4": "REMIXER", "TMED": "MEDIA",
-        "TIT3": "SUBTITLE", "TDOR": "ORIGINALDATE", "GRP1": "GROUPING"
+        "TIT3": "SUBTITLE", "TDOR": "ORIGINALDATE", "GRP1": "GROUPING",
+        "MUSICBRAINZ ALBUM ID": "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ ARTIST ID": "MUSICBRAINZ_ARTISTID", "MUSICBRAINZ ALBUM ARTIST ID": "MUSICBRAINZ_ALBUMARTISTID",
+        "MUSICBRAINZ RELEASE GROUP ID": "MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ RELEASE TRACK ID": "MUSICBRAINZ_RELEASETRACKID", "MUSICBRAINZ TRACK ID": "MUSICBRAINZ_TRACKID",
+        "MUSICBRAINZ DISC ID": "MUSICBRAINZ_DISCID", "ACOUSTID ID": "ACOUSTID_ID", "ACOUSTID FINGERPRINT": "ACOUSTID_FINGERPRINT"
     ]
 
+    static func nameOf(_ raw: String) -> String {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if name.hasPrefix("WM/") { name = String(name.dropFirst(3)) }
+        return sameAs[name] ?? name
+    }
+
     /// Picks what is worth keeping from everything a file says. Repeated names become one value, joined with " / ".
-    public static func from(_ raw: [(String, String)]) -> TagSet {
+    public static func from(_ raw: [(String, String)]) -> TagSet { from(raw, whole: false) }
+
+    /// Copying tags between files does not use the database limits on value length or field count.
+    public static func from(_ raw: [(String, String)], whole: Bool) -> TagSet {
         let edges = CharacterSet(charactersIn: "\0 \r\n")
         var kept: [String: [String]] = [:]
         for (rawName, rawValue) in raw {
-            var name = rawName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            var name = nameOf(rawName)
             var value = rawValue.trimmingCharacters(in: edges)
-            if name.hasPrefix("WM/") { name = String(name.dropFirst(3)) }
-            name = sameAs[name] ?? name
             // "3/12" holds the album's length as well, which has no column.
             if ["TRACK", "TRACKNUMBER", "DISC", "DISCNUMBER"].contains(name), let slash = value.firstIndex(of: "/"), slash > value.startIndex {
                 name = name.hasPrefix("T") ? "TOTALTRACKS" : "TOTALDISCS"
@@ -51,11 +61,11 @@ public struct TagSet: Hashable, Codable, Sendable {
             if name.isEmpty || name.count > 60 || value.isEmpty || value.unicodeScalars.contains("\u{FFFD}") || elsewhere.contains(name)
                 || elsewhereStarts.contains(where: { name.hasPrefix($0) }) { continue }
             if name == "DATE" && value.count <= 4 { continue } // the year has its own column
-            value = String(value.prefix(longestValue))
+            if !whole { value = String(value.prefix(longestValue)) }
             if !(kept[name]?.contains(value) ?? false) { kept[name, default: []].append(value) }
         }
         var rows: [String: String] = [:]
-        for name in kept.keys.sorted().prefix(most) { rows[name] = kept[name]?.joined(separator: " / ") }
+        for name in kept.keys.sorted().prefix(whole ? kept.count : most) { rows[name] = kept[name]?.joined(separator: " / ") }
         return TagSet(stored: rows)
     }
 }

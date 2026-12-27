@@ -10,7 +10,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.oldplayer.app.ui.*
-import com.oldplayer.core.library.Track
+import com.oldplayer.core.audio.*
+import com.oldplayer.core.audio.CheckResult
+import com.oldplayer.core.library.*
+import com.oldplayer.core.sources.*
+import com.oldplayer.core.t
 import com.oldplayer.core.lyrics.LyricParser
 import org.junit.*
 import org.junit.runner.RunWith
@@ -143,6 +147,42 @@ class PageShots : SkinShots() {
         Assert.assertEquals(listOf("", "", ""), book.all.map { it.trouble })
     }
 }
+
+/** The pages for files. Nothing is read or written: the results are made up. */
+abstract class ToolShots(private val ending: String) : SkinShots() {
+    private fun page(name: String, skin: Skin, w: () -> Window) = shot("tool-$name$ending", skin) { rule.runOnUiThread { ui.windows.add(w()) }; Thread.sleep(300); settle(); settle() }
+    protected fun pages(first: Skin, second: Skin) {
+        val songs = ui.tracks.take(5)
+        page("menu", first) { ui.fileMenu(ui.tracks.take(2)); Window.Bookmarks }
+        page("convert", first) { ConvertWork(ui, songs) }
+        page("tags", second) { TagToolsWork(songs).apply { steps.clear(); steps.add(TagStep(TagAction.Set, "TITLE", "%tracknumber%. \$upper(%title%)")); steps.add(TagStep(TagAction.Number, "TRACKNUMBER", "11", "album")) } }
+        page("move", first) { MoveWork(ui, songs) }
+        page("copy", first) { MoveWork(ui, songs).apply { copy = true } }
+        page("delete", second) { DeleteWork(songs) }
+        page("custom", second) { Window.Tags(songs.take(1)).apply { extras.add("MOOD") } }
+        page("check", second) { CheckWork(songs).apply {
+            results.add(songs[0] to CheckResult(CheckVerdict.Good, t("与文件内的 MD5 一致", "Matches the MD5 in the file"), true)); results.add(songs[1] to CheckResult(CheckVerdict.Damaged, t("3 处无法解码", "3 places did not decode"))); results.add(songs[2] to CheckResult(CheckVerdict.Good))
+        } }
+        page("compare", first) { CompareWork(songs[0], songs[1]).apply { result = CompareResult(1000000, 1000000, 0, 2000000, 1234, 12.5, 0.01); rounds = 3 } }
+        page("lookup", second) { LookupWork(songs).apply {
+            hits = listOf(ReleaseHit("r", songs[0].album, songs[0].artist, "2021-05-01", "CN", "CD", 5, 100), ReleaseHit("s", songs[0].album, songs[0].artist, "2022", "JP", "Digital Media", 7, 90))
+            take(ReleaseInfo("r", "g", songs[0].album, songs[0].artist, "", "2021-05-01", "CN", "Label", "", "", "Folk", songs.mapIndexed { i, s -> ReleaseTrack(1, i + 1, s.title, s.artist, s.durationMs, "x", "y") }))
+        } }
+    }
+}
+
+@org.robolectric.annotation.Config(qualifiers = PHONE)
+class ToolPhoneShots : ToolShots("") {
+    @Test fun all() {
+        pages(Skin.Iphone, Skin.Wmp11)
+        rule.runOnUiThread { ui.speak("en") }
+        shot("tool-convert-en", Skin.Wmp12) { rule.runOnUiThread { ui.windows.add(ConvertWork(ui, ui.tracks.take(3))) }; Thread.sleep(300); settle() }
+        rule.runOnUiThread { ui.speak("zh") }
+    }
+}
+
+@org.robolectric.annotation.Config(qualifiers = TABLET)
+class ToolTabletShots : ToolShots("-tablet") { @Test fun all() = pages(Skin.Wmp9, Skin.Iphone) }
 
 @org.robolectric.annotation.Config(qualifiers = PHONE)
 class StreamingShots : SkinShots() {

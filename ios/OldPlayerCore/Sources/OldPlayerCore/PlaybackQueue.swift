@@ -176,6 +176,10 @@ public final class PlaybackQueue {
         return items[prev]
     }
 
+    public func refreshTracks(_ tracks: [Int64: Track]) {
+        items = items.map { QueueEntry(key: $0.key, track: tracks[$0.track.id] ?? $0.track) }
+    }
+
     public func serializedUris() -> [String] {
         items.map(\.track.uri)
     }

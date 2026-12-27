@@ -24,9 +24,17 @@ let package = Package(
                 .linkedLibrary("c++")
             ]
         ),
+        // Built by native/build-media-ios.sh for device, simulator and macOS tests.
+        .binaryTarget(name: "OPMedia", path: "Frameworks/OPMedia.xcframework"),
+        .target(
+            name: "CMedia",
+            dependencies: ["OPMedia"],
+            cxxSettings: [.headerSearchPath("../../Frameworks/include")],
+            linkerSettings: [.linkedLibrary("c++")]
+        ),
         .target(
             name: "OldPlayerCore",
-            dependencies: ["CVoice"],
+            dependencies: ["CVoice", "CMedia"],
             linkerSettings: [
                 .linkedLibrary("sqlite3")
             ]

@@ -86,7 +86,7 @@ jobs:
           rm -rf ios/payload dist
           mkdir -p ios/payload/Payload dist
           cp -R ios/build/OldPlayer.app ios/payload/Payload/OldPlayer.app
-          for required in OldPlayer Info.plist Assets.car default.metallib viz-presets.json eq-presets.json plugin-api.js voice.bin; do
+          for required in OldPlayer Info.plist Assets.car default.metallib viz-presets.json eq-presets.json plugin-api.js voice.bin licences.txt Frameworks/OPMedia.framework/OPMedia; do
             test -f "ios/payload/Payload/OldPlayer.app/$required" || { echo "Missing $required in OldPlayer.app"; exit 1; }
           done
           test -f ios/payload/Payload/OldPlayer.app/PlugIns/OldPlayerLive.appex/OldPlayerLive || { echo "Missing the lyrics extension in OldPlayer.app"; exit 1; }

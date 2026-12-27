@@ -15,6 +15,10 @@ verified: e85faa1
 | 播放引擎 | `WC/Audio/PlaybackEngine.cs` | `AC/audio/PlaybackEngine.kt` |
 | 队列、随机、重复、听歌记录 | `WC/Player.cs` | `AC/Player.kt` |
 | 解码 | `WC/Audio/FFmpegDecoder.cs` | `AC/audio/Decoder.kt`、`android/core/src/main/cpp/decoder.cpp` |
+| 格式转换、标签脚本 | `WC/Library/Converter.cs`、`TagScript.cs`、`WC/Audio/AudioEncoder.cs` | `AC/library/Converter.kt`、`TagScript.kt`、`shared/media/encoder.h` |
+| 文件工具 | `WA/Dialogs/ToolDialog.cs`、`WC/Library/FileJobs.cs` | `AA/skins/ToolPages.kt`、`AC/Toolbox.kt`、`AC/library/Shelves.kt`（iOS 见 `FileDesk.swift`、`FileToolViews.swift`、`FileBatch.swift`） |
+| 校验、比较、查标签 | `WC/Audio/FileCheck.cs`、`WC/Sources/TagLookup.cs` | `AC/audio/FileCheck.kt`、`AC/sources/TagLookup.kt`（iOS 见 `AudioJobs.swift`、`TagLookup.swift`） |
+| CD | `WC/Audio/CompactDisc.cs`、`WA/Dialogs/CdDialog.cs` | 无光驱，使用 CUE 分轨 |
 | 声卡输出 | `WC/Audio/Outputs.cs` | `AC/audio/AndroidOutput.kt` |
 | 均衡器、参数均衡器、限幅、ReplayGain | `WC/Audio/Dsp.cs` | `AC/audio/Dsp.kt` |
 | 音效链、音效预设 | `WC/Audio/Effects.cs`、`SoundPreset.cs`、`WA/ViewModels/MainViewModel.Sound.cs`、`WA/Dialogs/SettingsDialog.Effects.cs` | `AC/audio/Effects.kt`、`SoundPreset.kt`、`AC/SoundBook.kt`、`AA/skins/SoundPages.kt`（iOS：`Effects.swift`、`SoundPreset.swift`、`Engine/SoundBook.swift`、`UI/SoundViews.swift`） |

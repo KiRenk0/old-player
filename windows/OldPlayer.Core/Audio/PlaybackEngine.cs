@@ -247,7 +247,7 @@ public sealed class PlaybackEngine : IDisposable
     }
 
     /// <summary>The curve matches perceived loudness.</summary>
-    private float Loudness() { var v = _volume * (float)Math.Clamp(_settings.VolumeLimit, 0, 1); return v * v; }
+    public float Loudness() { var v = _volume * (float)Math.Clamp(_settings.VolumeLimit, 0, 1); return v * v; }
 
     private float GainOf(PlayItem item) => item.Gain.LinearGain(
         _settings.ReplayGain != ReplayGainMode.Auto ? _settings.ReplayGain : item.InAlbum ? ReplayGainMode.Album : ReplayGainMode.Track, _settings.ReplayGainPreampDb);

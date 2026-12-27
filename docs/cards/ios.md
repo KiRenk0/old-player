@@ -11,7 +11,7 @@ verified: pending-v1.9-ci
 ```text
 ios/
 ├── project.yml                  # XcodeGen 工程描述（iOS 17.0+，兼容 iOS 27.4 / iPhone 12 arm64e）
-├── OldPlayerCore/               # 纯 SwiftPM 内核包（无 UIKit 依赖，macOS 上可直接 swift test）
+├── OldPlayerCore/               # SwiftPM 内核包（无 UIKit 依赖，需要先生成 OPMedia）
 │   ├── Sources/OldPlayerCore/
 │   │   ├── Lang.swift           # Tr("中文", "English") 双语助手
 │   │   ├── Models.swift         # Track（30 字段对齐 v3）、Playlist、EqPreset、全部 8 套 SkinId
@@ -77,11 +77,12 @@ ios/
 
 Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成：
 
+0. Mac 先准备 Xcode、CMake 和 Ninja，执行 `bash native/build-media-ios.sh`。它为设备、模拟器和 macOS 测试生成 `OldPlayerCore/Frameworks/OPMedia.xcframework` 和头文件，CI 的 `media` 任务按脚本内容缓存。`CMedia` 连接 `shared/media` 与 TagLib。
 1. `swift test --package-path ios/OldPlayerCore`（覆盖 `SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
 3. `xcodebuild` 编译无签名 Release `.app`（`generic/platform=iOS`，`arm64`）
 4. 手动运行时加 `-f look=true`，另有一个任务在模拟器里放一首合成的歌，保存歌词和 Selfie Sing 的截图与录制的短片（产物 `look`）
-5. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`、`voice.bin`
+5. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`、`voice.bin`、`licences.txt` 和 `Frameworks/OPMedia.framework/OPMedia`
 
 ## 真机实测记录（iPhone 12，iOS 27.4 / `24D5036h`）
 
@@ -94,4 +95,4 @@ Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workf
 ## 仍需人工交互验证
 
 - 在手机屏幕上逐项点测音频出声、锁屏后台播放、Metal 可视化帧率、Cover Flow 3D 翻转手感、AirPlay 2 / DLNA 真实设备投送、Last.fm 真实账号与插件。
-- iOS 端暂不含：音频文件标签写入（iOS 沙盒与格式限制）、原生 SMB 协议直连（可通过 iOS「文件」App 挂载 SMB 后导入文件夹）。
+- 在应用目录和授权文件夹里验证 `MediaFile.write`、CUE、`FileBatch` 撤销及 FFmpeg 回退播放。iOS 尚无原生 SMB 协议直连（可通过 iOS「文件」App 挂载 SMB 后导入文件夹）。

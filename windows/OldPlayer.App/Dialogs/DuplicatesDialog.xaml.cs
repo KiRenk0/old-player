@@ -71,13 +71,12 @@ public partial class DuplicatesDialog
                     if (answer != MessageBoxResult.OK) return;
                     try
                     {
-                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
-                            t.Uri, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                        FileJobs.Recycle(t.Uri);
                         _model.Library.Remove([t.Uri]);
                         _model.Reload();
                         Refresh();
                     }
-                    catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+                    catch (Exception x) when (x is IOException or UnauthorizedAccessException or OperationCanceledException)
                     {
                         MessageBox.Show(this, x.Message, "Old Player", MessageBoxButton.OK, MessageBoxImage.Error);
                     }

@@ -19,6 +19,8 @@ object TagFields {
         "ALBUM ARTIST", "ALBUM_ARTIST" -> ALBUM_ARTIST; "TRACK", "TRACK NUMBER" -> TRACK; "DISC", "DISC NUMBER" -> DISC; "YEAR" -> DATE; else -> name
     }
 
+    fun valid(name: String) = name.length in 1..60 && name.all { it in 'A'..'Z' || it in '0'..'9' || it in " _-" }
+
     fun of(t: Track): TreeMap<String, String> {
         val all = TreeMap<String, String>()
         for ((name, value) in t.tags.items) all[name] = value
@@ -71,6 +73,7 @@ object TagScript {
     private fun act(songs: List<Track>, all: List<TreeMap<String, String>>, step: TagStep) {
         var field = if (step.field.trim() == "*") "*" else TagFields.nameOf(step.field)
         fun nameless(): Nothing = throw PatternException(t("请填写字段名", "A field name is missing"))
+        if (step.action in setOf(TagAction.Set, TagAction.Number) && field.isNotEmpty() && !TagFields.valid(field)) nameless()
         if (field.isEmpty() && step.action !in setOf(TagAction.Keep, TagAction.Guess, TagAction.Number)) nameless()
         fun each(change: (String) -> String) {
             for (tags in all) for (name in if (field == "*") tags.keys.toList() else listOf(field).filter { it in tags }) put(tags, name, change(tags.getValue(name)))
