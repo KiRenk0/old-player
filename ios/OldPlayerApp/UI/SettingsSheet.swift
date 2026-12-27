@@ -193,7 +193,17 @@ struct SettingsSheet: View {
                         ), in: -6...6, step: 0.5)
                     }
 
-                    VStack(spacing: 4) {
+                    Toggle(isOn: Binding(get: { store.settings.smartMix }, set: {
+                        store.settings.smartMix = $0
+                        store.audio.applySmartMix($0)
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Tr("智能过渡", "Smart transitions"))
+                            Text(Tr("按节拍、调性和人声把两首歌接在一起", "Songs are joined by beat, key and voice")).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+
+                    if !store.settings.smartMix { VStack(spacing: 4) {
                         HStack {
                             Text(Tr("交叉淡入淡出 (Crossfade)", "Crossfade"))
                             Spacer()
@@ -210,7 +220,7 @@ struct SettingsSheet: View {
                                 store.audio.applyCrossfade(seconds: $0)
                             }
                         ), in: 0...8, step: 0.5)
-                    }
+                    } }
 
                     Button {
                         Task { await store.measureLibraryLoudness() }

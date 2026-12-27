@@ -45,6 +45,9 @@ final class AppSettings: ObservableObject {
     @Published var playbackSpeed: Double {
         didSet { defaults.set(playbackSpeed, forKey: Keys.playbackSpeed) }
     }
+    @Published var smartMix: Bool {
+        didSet { defaults.set(smartMix, forKey: "op.smartMix") }
+    }
     @Published var crossfadeSeconds: Double {
         didSet { defaults.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds) }
     }
@@ -215,6 +218,7 @@ final class AppSettings: ObservableObject {
         self.activePluginThemeId = defaults.string(forKey: Keys.activePluginThemeId) ?? ""
         let speed = defaults.double(forKey: Keys.playbackSpeed)
         self.playbackSpeed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0
+        self.smartMix = defaults.bool(forKey: "op.smartMix")
         self.crossfadeSeconds = min(8.0, max(0.0, defaults.double(forKey: Keys.crossfadeSeconds)))
         let vol = defaults.object(forKey: Keys.volume) as? Float ?? 0.9
         self.volume = min(1.0, max(0.0, vol))

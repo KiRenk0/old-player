@@ -164,6 +164,7 @@ final class PlayerStore: ObservableObject {
         audio.applySpeed(settings.playbackSpeed)
         audio.applyVolume(settings.volume)
         audio.applyCrossfade(seconds: settings.crossfadeSeconds)
+        audio.applySmartMix(settings.smartMix)
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
         audio.applySing(enabled: false, vocalLevel: settings.singVocalLevel)
         audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
@@ -1027,7 +1028,8 @@ final class PlayerStore: ObservableObject {
             vizLowRes: settings.vizLowRes,
             wheelHapticIntensity: settings.wheelHapticIntensity,
             showReading: settings.showReading,
-            showTranslation: settings.showTranslation
+            showTranslation: settings.showTranslation,
+            smartMix: settings.smartMix
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1055,6 +1057,10 @@ final class PlayerStore: ObservableObject {
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
             if let on = s.showReading { settings.showReading = on }
+            if let on = s.smartMix {
+                settings.smartMix = on
+                audio.applySmartMix(on)
+            }
             if let on = s.showTranslation { settings.showTranslation = on }
             updateEq()
             reloadFromDb()

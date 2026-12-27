@@ -50,13 +50,16 @@ public struct StreamItem: @unchecked Sendable {
     public let start: Double
     public let end: Double?
     public let gain: Float
+    /// Lets a `Mixer` join it to its neighbours.
+    public let mix: MixInfo?
     public let open: (_ rate: Int) throws -> PcmSource
 
-    public init(track: Track, start: Double = 0, end: Double? = nil, gain: Float = 1, open: @escaping (_ rate: Int) throws -> PcmSource) {
+    public init(track: Track, start: Double = 0, end: Double? = nil, gain: Float = 1, mix: MixInfo? = nil, open: @escaping (_ rate: Int) throws -> PcmSource) {
         self.track = track
         self.start = start
         self.end = end
         self.gain = gain
+        self.mix = mix
         self.open = open
     }
 }
@@ -77,9 +80,11 @@ public final class SongStream: @unchecked Sendable {
         let limit: Int      // frames from the item's start
         var framesRead: Int // frames since the item's start
         let seconds: Double
+        let startedAt: Double
 
         init(item: StreamItem, rate: Int, from: Double) throws {
             self.item = item
+            startedAt = from
             source = try item.open(rate)
             seconds = max(0, (item.end ?? source.seconds) - item.start)
             limit = item.end.map { Int((($0 - item.start) * Double(rate)).rounded()) } ?? Int.max
@@ -109,6 +114,7 @@ public final class SongStream: @unchecked Sendable {
     // Of the 64 looks, 32 are used; what lies before and after them helps the network to judge.
     private static let looks = 64, keep = 32, before = 20, after = 12, leastKeep = 8, leastAfter = 4
     private static let fadeSeconds = 0.06
+    private static let slipSeconds = 0.9
 
     public let rate: Int
     private let capacity: Int
@@ -128,6 +134,7 @@ public final class SongStream: @unchecked Sendable {
     private var segments: [Segment] = []
     private var audible: Segment?
     private var crossfade = 0.0
+    private var mixer: Mixer?
     private var lastRender: (at: TimeInterval, frames: Int) = (0, 0)
 
     private var sing = false
@@ -174,9 +181,23 @@ public final class SongStream: @unchecked Sendable {
     /// Throws when the file will not open; what was playing then goes on.
     public func play(_ item: StreamItem, from: Double = 0, paused: Bool = false) throws {
         let first = try Voice(item: item, rate: rate, from: from)
+        // Another song was asked for while one is playing: that fades away under the beginning of the new one.
+        var head: [Float] = []
+        if !paused, locked({ mixer != nil && playing && !sing && audible != nil && audible?.track.id != item.track.id }) {
+            head = [Float](repeating: 0, count: Int(Self.slipSeconds * Double(rate)) * 2)
+            let got = try head.withUnsafeMutableBufferPointer { try first.read($0.baseAddress!, $0.count / 2) }
+            head.removeLast(head.count - got * 2)
+        }
         let mine: Int = locked {
+            let got = head.count / 2, left = min(written - read, got)
+            for f in 0..<got {
+                let up = Float(sin(min(1, Double(f) / (0.12 * Double(rate))) * .pi / 2)), down = f < left ? Float(cos(Double(f) / Double(left) * .pi / 2)) : 0
+                let at = (read + f) % capacity * 2
+                for c in 0...1 { head[2 * f + c] = head[2 * f + c] * up + (f < left ? ring[at + c] * down * down : 0) }
+            }
+            for i in head.indices { ring[i] = head[i] }
             epoch += 1
-            written = 0
+            written = got
             read = 0
             drained = false
             endRaised = false
@@ -211,6 +232,9 @@ public final class SongStream: @unchecked Sendable {
 
     public func setCrossfade(seconds: Double) { locked { crossfade = max(0, seconds) } }
 
+    /// Joins songs by beat, key and voice instead of a plain crossfade; nil turns it off.
+    public func setMixer(_ mixer: Mixer?) { locked { self.mixer = mixer } }
+
     /// The length of what is being heard.
     public var duration: Double { locked { audible?.seconds ?? 0 } }
 
@@ -239,17 +263,45 @@ public final class SongStream: @unchecked Sendable {
         var coming: Voice?
         var asked = false
         var fadeTotal = 0, fadeDone = 0 // fadeTotal is above 0 while crossfading into `coming`
+        var planner: MixPlanner?
+        var join: Transition? // worked out: how to get into `coming`, which stands ready behind it
         let block = UnsafeMutablePointer<Float>.allocate(capacity: Self.block * 2)
         let mix = UnsafeMutablePointer<Float>.allocate(capacity: Self.block * 2)
-        defer { block.deallocate(); mix.deallocate() }
+        defer { block.deallocate(); mix.deallocate(); planner?.cancel() }
         do {
             while alive(mine) {
                 guard waitForRoom(mine) else { continue }
                 let remaining = current.seconds > 0 ? Int(current.seconds * Double(rate)) - current.framesRead : Int.max
-                let fade = Int(locked { crossfade } * Double(rate))
-                if !asked, remaining < fade + rate * 5 {
+                let mixer = current.item.mix == nil ? nil : locked { self.mixer }
+                let fade = mixer != nil ? 0 : Int(locked { crossfade } * Double(rate))
+                // A transition takes some seconds to work out and may begin well before the end.
+                if !asked, remaining < (mixer != nil ? rate * 110 : fade + rate * 5) {
                     asked = true
                     coming = openNext(after: current.item.track, mine)
+                    if let mixer, let coming, coming.item.mix != nil, coming.item.track.id != current.item.track.id, min(current.seconds, coming.seconds) > 40 {
+                        planner = MixPlanner(mixer, current.item, from: current.startedAt, coming.item, rate: rate)
+                    }
+                }
+                if let ready = planner, ready.done {
+                    // Nil when it is too late, or the listener has jumped past it.
+                    join = ready.result.flatMap { $0.cut > current.framesRead ? $0 : nil }
+                    planner = nil
+                }
+                if let ready = join, let new = coming, current.framesRead >= ready.cut {
+                    join = nil
+                    // It was asked for long ago; the queue may be another one by now.
+                    guard stillNext(new.item.track, after: current.item.track, mine) else {
+                        coming = nil
+                        asked = remaining >= rate * 5
+                        continue
+                    }
+                    // The second song goes on behind the transition; reading up to there leaves it on the very sample.
+                    while new.framesRead < ready.resume { if try new.read(mix, min(Self.block, ready.resume - new.framesRead)) == 0 { break } }
+                    play(ready, current, new, mine)
+                    current = new
+                    coming = nil
+                    asked = false
+                    continue
                 }
                 if fadeTotal == 0, fade > 0, let coming, remaining <= fade {
                     fadeTotal = max(1, min(fade, remaining))
@@ -257,7 +309,7 @@ public final class SongStream: @unchecked Sendable {
                     addSegment(coming, mine)
                 }
 
-                let frames = try current.read(block, Self.block)
+                let frames = try current.read(block, join.map { min(Self.block, max(1, $0.cut - current.framesRead)) } ?? Self.block)
                 if fadeTotal > 0, let new = coming {
                     // Keep reading the new track even if the old one ended slightly early.
                     let count = frames > 0 ? frames : min(Self.block, fadeTotal - fadeDone)
@@ -283,6 +335,7 @@ public final class SongStream: @unchecked Sendable {
                 }
                 // End of this item.
                 if !asked { coming = openNext(after: current.item.track, mine) }
+                else if mixer != nil, let new = coming, !stillNext(new.item.track, after: current.item.track, mine) { coming = openNext(after: current.item.track, mine) }
                 guard let new = coming else { break }
                 addSegment(new, mine)
                 current = new
@@ -300,6 +353,28 @@ public final class SongStream: @unchecked Sendable {
     private func openNext(after track: Track, _ mine: Int) -> Voice? {
         guard let item = DispatchQueue.main.sync(execute: { alive(mine) ? next(track) : nil }) else { return nil }
         return try? Voice(item: item, rate: rate, from: 0)
+    }
+
+    private func stillNext(_ track: Track, after: Track, _ mine: Int) -> Bool {
+        DispatchQueue.main.sync { alive(mine) && next(after)?.track.id == track.id }
+    }
+
+    private func play(_ join: Transition, _ first: Voice, _ second: Voice, _ mine: Int) {
+        var at = 0, place = 0
+        let frames = join.samples.count / 2
+        while at < frames, alive(mine) {
+            guard waitForRoom(mine) else { continue }
+            // The tempo changes on the way, so the place is told anew all the time.
+            while place < join.places.count, join.places[place].at <= at {
+                let p = join.places[place], v = p.second ? second : first
+                locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: p.itemFrame, track: v.item.track, seconds: v.seconds)) } }
+                place += 1
+            }
+            let count = min(Self.block, frames - at)
+            join.samples.withUnsafeBufferPointer { write($0.baseAddress! + 2 * at, count, mine) }
+            at += count
+        }
+        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: second.framesRead, track: second.item.track, seconds: second.seconds)) } }
     }
 
     private func addSegment(_ v: Voice, _ mine: Int) {

@@ -312,6 +312,11 @@ final class AudioEngineController {
         stream.setCrossfade(seconds: min(8.0, max(0.0, seconds)))
     }
 
+    /// Joins songs by beat, key and voice; the plain crossfade rests meanwhile.
+    func applySmartMix(_ on: Bool) {
+        stream.setMixer(on ? SmartMix.mixer(model: Bundle.main.url(forResource: "voice", withExtension: "bin")) : nil)
+    }
+
     func applyReplayGainPreamp(db: Double) {
         replayGainPreampDb = min(6.0, max(-6.0, db))
     }
@@ -380,7 +385,8 @@ final class AudioEngineController {
             track: track,
             start: Double(track.cueStartMs) / 1000.0,
             end: track.cueEndMs.map { Double($0) / 1000.0 },
-            gain: min(1.5, rg.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb))
+            gain: min(1.5, rg.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb)),
+            mix: MixInfo(album: track.album.isEmpty ? "" : "\(track.albumArtist)|\(track.album)", number: track.discNo * 1000 + track.trackNo)
         ) { rate in try FileSource(url: url, rate: rate) }
     }
 
