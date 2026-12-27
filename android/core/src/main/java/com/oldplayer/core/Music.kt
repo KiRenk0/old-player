@@ -50,6 +50,7 @@ class Music private constructor(val context: Context) {
     private val focus = FocusKeeper(context, player)
     private val restored = CompletableDeferred<Unit>()
     val plugins: PluginBook
+    val sound: SoundBook
 
     suspend fun ensureRestored() = restored.await()
 
@@ -61,6 +62,7 @@ class Music private constructor(val context: Context) {
         player.engine.setEqualizer(settings.eqOn, settings.eqPreamp.toDouble(), settings.eqGains)
         player.engine.setParametricEq(settings.peqOn, settings.peqPreamp.toDouble(), loadPeqBands())
         player.apply(settings.engine)
+        sound = SoundBook(this).also { it.start() }
         player.setShuffle(settings.shuffle)
         player.setRepeat(RepeatMode.entries.firstOrNull { it.name == settings.repeat } ?: RepeatMode.Off)
         // Last of what scripts can ask for, because they start running here.

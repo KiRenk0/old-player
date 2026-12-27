@@ -150,6 +150,7 @@ public partial class IphoneWindow
         Dispatcher.BeginInvoke(() => { MoreList.SelectedItem = null; item.Go(); });
     }
 
+    private void OnMarked(object sender, SelectionChangedEventArgs e) => Model.Marked(SongList.SelectedItems);
     private void PlaySelected() { if (SongList.SelectedItem is Track t) { Model.PlaySongCommand.Execute(t); if (!_wide) Model.Page = "now"; } }
     private void OnSongOpen(object sender, MouseButtonEventArgs e) { if (Hit<Track>(e.OriginalSource) != null) PlaySelected(); }
     private void OnSongKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) PlaySelected(); }
@@ -282,7 +283,7 @@ public partial class IphoneWindow
     private void OnStatsLocal(object sender, RoutedEventArgs e) => Model.SetStatsMode("local");
     private void OnStatsLastFm(object sender, RoutedEventArgs e) => Model.SetStatsMode("lastfm");
     private void OnYearReport(object sender, RoutedEventArgs e) => new Dialogs.YearReportDialog(Model) { Owner = this }.ShowDialog();
-    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new Dialogs.SettingsDialog { Owner = this, StartPage = 8 }.ShowDialog();
+    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new Dialogs.SettingsDialog { Owner = this, StartPage = 10 }.ShowDialog();
     private void OnLocalRange(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<Core.Library.StatsRange>(tag, out var range))

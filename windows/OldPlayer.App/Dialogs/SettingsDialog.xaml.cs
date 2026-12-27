@@ -35,6 +35,7 @@ public partial class SettingsDialog
         InitializeComponent();
         LoadSound();
         LoadEq();
+        LoadEffects();
         LoadRest();
         ShowPlugins();
         _loading = false;
@@ -76,11 +77,25 @@ public partial class SettingsDialog
         BitPerfect.IsChecked = engine.BitPerfect;
         Dop.IsChecked = engine.Dop;
         Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice(Tr($"{v} 毫秒", $"{v} ms"), v)), engine.LatencyMs);
-        Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album)], engine.ReplayGain);
+        Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album), new(Tr("自动（连续播放专辑时按专辑）", "Automatic (by album within albums)"), ReplayGainMode.Auto)], engine.ReplayGain);
         Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
         Fill(Crossfade, new[] { 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v == 0 ? Tr("关闭（无缝衔接）", "Off (gapless)") : Tr($"{v} 秒", $"{v} s"), (double)v)), engine.CrossfadeSeconds);
         Fill(SpeedBox, new[] { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0 }.Select(v => new Choice(v == 1.0 ? Tr("1.0x（正常）", "1.0x (normal)") : $"{v:0.##}x", v)), engine.PlaybackSpeed);
+        SmartCrossfade.IsChecked = engine.SmartCrossfade;
+        Fill(FadeBox, new[] { 0, 100, 200, 300, 500, 1000, 2000 }.Select(v => new Choice(v == 0 ? Tr("关闭", "Off") : Tr($"{v / 1000.0:0.#} 秒", $"{v / 1000.0:0.#} s"), v)), engine.FadeMs);
+        SkipSilence.IsChecked = engine.SkipSilence;
+        Fill(PitchBox, Enumerable.Range(-12, 25).Reverse().Select(v => new Choice(ViewModels.MainViewModel.PitchText(v), (double)v)), engine.PitchSemitones);
+        Fill(VolumeTop, Enumerable.Range(3, 8).Reverse().Select(v => new Choice(v == 10 ? Tr("不限制", "No limit") : $"{v * 10}%", v / 10.0)), engine.VolumeLimit);
+        BestResampling.IsChecked = engine.BestResampling;
+        Dither.IsChecked = engine.Dither;
+        Fill(PlacesBox, [new(Tr("关闭", "Off"), PlaceMemory.Off), new(Tr("20 分钟以上的歌曲", "Songs of 20 minutes and more"), PlaceMemory.Long), new(Tr("所有歌曲", "All songs"), PlaceMemory.All)], Settings.RememberPlaces);
+        FollowCursor.IsChecked = Settings.FollowCursor;
         UpdateSound();
+    }
+
+    private void OnPlaying(object sender, RoutedEventArgs e)
+    {
+        if (!_loading) _model.SetPlaying(Picked<PlaceMemory>(PlacesBox), FollowCursor.IsChecked == true);
     }
 
     private void UpdateSound()
@@ -98,7 +113,9 @@ public partial class SettingsDialog
         {
             Output = kind, DeviceId = id, BitPerfect = BitPerfect.IsChecked == true, Dop = Dop.IsChecked == true, LatencyMs = Picked<int>(Latency),
             ReplayGain = Picked<ReplayGainMode>(GainMode), ReplayGainPreampDb = Picked<double>(GainPreamp), CrossfadeSeconds = Picked<double>(Crossfade),
-            PlaybackSpeed = Picked<double>(SpeedBox),
+            PlaybackSpeed = Picked<double>(SpeedBox), PitchSemitones = Picked<double>(PitchBox), FadeMs = Picked<int>(FadeBox),
+            SmartCrossfade = SmartCrossfade.IsChecked == true, SkipSilence = SkipSilence.IsChecked == true, VolumeLimit = Picked<double>(VolumeTop),
+            BestResampling = BestResampling.IsChecked == true, Dither = Dither.IsChecked == true,
         });
         Settings.Save();
     }

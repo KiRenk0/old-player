@@ -71,10 +71,27 @@ class Settings(context: Context) {
     private var gainMode by text(ReplayGainMode.Off.name)
     private var gainPreamp by decimal(0f)
     private var speed by decimal(1f)
+    private var pitch by decimal(0f)
+    private var fadeMs by number(0)
+    private var smartCrossfade by flag(false)
+    private var skipSilence by flag(false)
+    private var volumePercent by number(100)
     var engine: EngineSettings
         get() = EngineSettings(OutputMode.entries.firstOrNull { it.name == outputMode } ?: OutputMode.Standard, crossfade.toDouble(),
-            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), speed.toDouble().coerceIn(0.5, 2.0))
-        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f) }
+            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), (Math.round(speed * 100) / 100.0).coerceIn(0.5, 2.0),
+            pitch.toDouble().coerceIn(-12.0, 12.0), fadeMs.coerceIn(0, 5000), smartCrossfade, skipSilence, volumePercent.coerceIn(10, 100) / 100.0)
+        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f)
+            pitch = v.pitchSemitones.toFloat(); fadeMs = v.fadeMs; smartCrossfade = v.smartCrossfade; skipSilence = v.skipSilence; volumePercent = Math.round(v.volumeLimit * 100).toInt() }
+
+    /** The chain as EffectBook writes it, and the presets as SoundPreset does. */
+    var effects by text("")
+    var soundPresets by text("")
+    /** Names of the presets that come with an output device, by its id. */
+    var deviceSounds by text("{}")
+    var soundDevice by text("")
+    var rememberPlaces by text(PlaceMemory.Off.name)
+    /** Whether the song marked in a list is played next. */
+    var followCursor by flag(false)
 
     var eqOn by flag(false)
     var eqPreamp by decimal(0f)

@@ -73,7 +73,7 @@ public class EffectTests
         Assert.Equal(File.ReadAllText(file).ReplaceLineEndings("\n"), json);
     }
 
-    private static string Find(string folder)
+    internal static string Find(string folder)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
             if (Directory.Exists(Path.Combine(d.FullName, folder, "testdata"))) return Path.Combine(d.FullName, folder);

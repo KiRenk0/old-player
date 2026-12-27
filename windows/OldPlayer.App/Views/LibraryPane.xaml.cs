@@ -14,6 +14,7 @@ public partial class LibraryPane
     public LibraryPane() => InitializeComponent();
 
     private MainViewModel Model => (MainViewModel)DataContext;
+    private void OnMarked(object sender, SelectionChangedEventArgs e) => Model.Marked(SongList.SelectedItems);
     private List<Track> Selected => [.. SongList.SelectedItems.Cast<Track>().OrderBy(t => SongList.Items.IndexOf(t))];
 
     private static bool HitRow<T>(object source) where T : DependencyObject
@@ -148,7 +149,7 @@ public partial class LibraryPane
     private void OnStatsLocal(object sender, RoutedEventArgs e) => Model.SetStatsMode("local");
     private void OnStatsLastFm(object sender, RoutedEventArgs e) => Model.SetStatsMode("lastfm");
     private void OnYearReport(object sender, RoutedEventArgs e) => new YearReportDialog(Model) { Owner = Window.GetWindow(this) }.ShowDialog();
-    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new SettingsDialog { Owner = Window.GetWindow(this), StartPage = 8 }.ShowDialog();
+    private void OnLastFmSettings(object sender, RoutedEventArgs e) => new SettingsDialog { Owner = Window.GetWindow(this), StartPage = 10 }.ShowDialog();
 
     private void OnLocalRange(object sender, RoutedEventArgs e)
     {

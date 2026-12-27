@@ -35,7 +35,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Nav.Back}" BorderBrush="{DynamicResource Pane.Line}" BorderThickness="0,0,1,0">
             <ListBox x:Name="Pages" Style="{StaticResource PlainList}" ItemContainerStyle="{StaticResource Side}" SelectedIndex="0" Margin="0,10" SelectionChanged="OnPage">
-                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/><ListBoxItem Content="Last.fm"/>
+                <ListBoxItem Content="{c:Tr '声音输出', 'Sound output'}"/><ListBoxItem Content="{c:Tr '均衡器', 'Equaliser'}"/><ListBoxItem Content="{c:Tr '音效', 'Effects'}"/><ListBoxItem Content="{c:Tr '播放', 'Playback'}"/><ListBoxItem Content="{c:Tr '歌词', 'Lyrics'}"/><ListBoxItem Content="{c:Tr '音乐文件夹', 'Music folders'}"/><ListBoxItem Content="{c:Tr '网络曲库', 'Network libraries'}"/><ListBoxItem Content="{c:Tr '插件', 'Plugins'}"/><ListBoxItem Content="{c:Tr '其他', 'Other'}"/><ListBoxItem Content="{c:Tr '全局快捷键', 'Global hotkeys'}"/><ListBoxItem Content="Last.fm"/>
             </ListBox>
         </Border>
         <Grid x:Name="Sheets" Grid.Column="1" Margin="22,18">
@@ -52,15 +52,19 @@
                     <ComboBox x:Name="Latency" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <TextBlock Text="{c:Tr '响度平衡 (ReplayGain)', 'Loudness levelling (ReplayGain)'}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4,0,14">
-                        <ComboBox x:Name="GainMode" Width="160" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                        <ComboBox x:Name="GainMode" Width="230" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                         <TextBlock Text="{c:Tr '前级', 'Preamp'}" Margin="16,0,8,0" VerticalAlignment="Center"/>
                         <ComboBox x:Name="GainPreamp" Width="90" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     </StackPanel>
-                    <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
-                    <ComboBox x:Name="Crossfade" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <TextBlock Text="{c:Tr '播放速度（不变调）', 'Playback speed (pitch preserved)'}"/>
-                    <ComboBox x:Name="SpeedBox" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
-                    <TextBlock Style="{StaticResource Hint}"><Run Text="{c:Tr '当前输出：', 'Output now: '}"/><Run Text="{Binding OutputText, Mode=OneWay}"/></TextBlock>
+                    <TextBlock Text="{c:Tr '音量上限', 'Volume limit'}"/>
+                    <ComboBox x:Name="VolumeTop" Width="160" HorizontalAlignment="Left" Margin="0,4,0,2" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '音量调到最大时实际达到的大小。', 'What the volume control reaches at its end.'}"/>
+                    <CheckBox x:Name="BestResampling" Content="{c:Tr '用 SoX 高质量重采样', 'Resample with SoX in high quality'}" Checked="OnSound" Unchecked="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '只在歌曲和设备的采样率不同时有区别，会多用一点处理器。', 'Only matters when song and device have different sample rates. Uses a little more processor time.'}"/>
+                    <CheckBox x:Name="Dither" Content="{c:Tr '输出到 16 或 24 位时加抖动', 'Dither when the output has 16 or 24 bits'}" Checked="OnSound" Unchecked="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '用于独占输出，让很轻的声音更平滑。比特完美时不加。', 'For exclusive output; makes very quiet sounds smoother. Not used when bit-perfect.'}"/>
+                    <TextBlock Text="{c:Tr '信号路径', 'Signal path'}"/>
+                    <TextBlock x:Name="PathText" Style="{StaticResource Hint}" LineHeight="18"/>
                 </StackPanel>
             </ScrollViewer>
 
@@ -88,6 +92,50 @@
                 </StackPanel>
                 <UniformGrid x:Name="Faders" Rows="1"/>
             </DockPanel>
+
+            <DockPanel Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Top" Text="{c:Tr '音效', 'Effects'}" Style="{StaticResource Head}"/>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Text="{c:Tr '预设', 'Preset'}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="SoundPresetBox" Width="170" DisplayMemberPath="Label" SelectionChanged="OnSoundPreset"/>
+                    <Button Style="{StaticResource GlossButton}" Content="{c:Tr '存为预设…', 'Save as…'}" Margin="8,0,0,0" Click="OnKeepSound"/>
+                    <Button x:Name="DeleteSoundPreset" Style="{StaticResource GlossButton}" Content="{c:Tr '删除', 'Delete'}" Margin="8,0,0,0" Click="OnDeleteSound"/>
+                </StackPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <ComboBox x:Name="DeviceSoundBox" DockPanel.Dock="Right" Width="170" Margin="8,0,0,0" DisplayMemberPath="Label" SelectionChanged="OnDeviceSound"/>
+                    <TextBlock x:Name="DeviceSoundLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" Text="{c:Tr '声音从上到下依次经过这些效果。预设包含整条链和两个均衡器。比特完美和 DoP 输出不经过这里。', 'The sound passes these from top to bottom. A preset holds the chain and both equalisers. Bit-perfect and DoP output does not pass here.'}"/>
+                <Button x:Name="AddEffect" DockPanel.Dock="Bottom" Style="{StaticResource GlossButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Content="{c:Tr '添加效果…', 'Add an effect…'}" Click="OnAddEffect"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="EffectRows"/></ScrollViewer>
+            </DockPanel>
+
+            <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{c:Tr '播放', 'Playback'}" Style="{StaticResource Head}"/>
+                    <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
+                    <ComboBox x:Name="Crossfade" Width="200" HorizontalAlignment="Left" Margin="0,4,0,6" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <CheckBox x:Name="SmartCrossfade" Content="{c:Tr '同一张专辑里前后相接的歌曲不淡化', 'Not between songs of an album that follow each other'}" Margin="0,0,0,14" Checked="OnSound" Unchecked="OnSound"/>
+                    <TextBlock Text="{c:Tr '暂停、停止和跳转时淡入淡出', 'Fade when pausing, stopping and jumping'}"/>
+                    <ComboBox x:Name="FadeBox" Width="200" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <CheckBox x:Name="SkipSilence" Content="{c:Tr '跳过静音', 'Skip silence'}" Checked="OnSound" Unchecked="OnSound"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '缩短歌曲开头、结尾和中间的长段静音。', 'Shortens long silence at the beginning, at the end and within songs.'}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <StackPanel Margin="0,0,20,0">
+                            <TextBlock Text="{c:Tr '播放速度（不变调）', 'Playback speed (pitch preserved)'}"/>
+                            <ComboBox x:Name="SpeedBox" Width="200" HorizontalAlignment="Left" Margin="0,4,0,0" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="{c:Tr '音高（不变速）', 'Pitch (speed preserved)'}"/>
+                            <ComboBox x:Name="PitchBox" Width="200" HorizontalAlignment="Left" Margin="0,4,0,0" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Text="{c:Tr '下次从上次停下的地方接着播放', 'Go on where a song was left'}"/>
+                    <ComboBox x:Name="PlacesBox" Width="200" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnPlaying" DisplayMemberPath="Label"/>
+                    <CheckBox x:Name="FollowCursor" Content="{c:Tr '播放跟随光标', 'Playback follows the cursor'}" Checked="OnPlaying" Unchecked="OnPlaying"/>
+                    <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '歌曲列表里选中的那一首会成为下一首。iPod 皮肤里是转盘停留的那一首。', 'The song marked in the list is played next. In the iPod skin it is the one the wheel rests on.'}"/>
+                </StackPanel>
+            </ScrollViewer>
 
             <StackPanel Visibility="Collapsed">
                 <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>

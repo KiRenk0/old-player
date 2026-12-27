@@ -253,7 +253,7 @@
                     <ListBox.ItemsPanel><ItemsPanelTemplate><c:VirtualTilePanel TileWidth="146" TileHeight="186"/></ItemsPanelTemplate></ListBox.ItemsPanel>
                 </ListBox>
 
-                <ListView x:Name="SongList" ItemsSource="{Binding Songs}" VirtualizingPanel.IsVirtualizingWhenGrouping="True" Visibility="{Binding ShowsList, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
+                <ListView x:Name="SongList" SelectionChanged="OnMarked" ItemsSource="{Binding Songs}" VirtualizingPanel.IsVirtualizingWhenGrouping="True" Visibility="{Binding ShowsList, Converter={StaticResource ShowIf}}" Background="Transparent" BorderThickness="0"
                           ItemContainerStyle="{StaticResource SongRow}" AlternationCount="2" SelectionMode="Extended" ContextMenuOpening="OnSongMenu" MouseDoubleClick="OnSongDoubleClick" KeyDown="OnSongKey"
                           GridViewColumnHeader.Click="OnColumnClick"
                           VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SizeChanged="OnSongListSize">

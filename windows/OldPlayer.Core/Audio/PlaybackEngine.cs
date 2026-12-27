@@ -137,6 +137,8 @@ public sealed class PlaybackEngine : IDisposable
     /// <summary>The queue ran out and everything has been heard.</summary>
     public event Action? Finished;
     public event Action<PlayItem?, Exception>? Failed;
+    /// <summary>A device was opened; tells its id. Under the engine's lock, so only pass it on.</summary>
+    public event Action<string>? DeviceOpened;
 
     public float Volume
     {
@@ -434,6 +436,7 @@ public sealed class PlaybackEngine : IDisposable
         _chain.Set(_effects);
         _limiter = new Limiter(_output.SampleRate, _output.Channels);
         _dspBypass = _settings.BitPerfect && _settings.Output != OutputKind.WasapiShared;
+        DeviceOpened?.Invoke(_output.DeviceId);
     }
 
     private void Prepare(Voice voice, TimeSpan from)

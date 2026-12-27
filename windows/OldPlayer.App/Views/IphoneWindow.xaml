@@ -224,7 +224,7 @@
                                 <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#F1F6FC"/></Trigger></ControlTemplate.Triggers>
                             </ControlTemplate></Button.Template>
                         </Button>
-                        <ListBox x:Name="SongList" Style="{StaticResource Table}" ItemsSource="{Binding Songs}" SelectionMode="Extended" MouseDoubleClick="OnSongOpen" KeyDown="OnSongKey" ContextMenuOpening="OnSongMenu">
+                        <ListBox x:Name="SongList" SelectionChanged="OnMarked" Style="{StaticResource Table}" ItemsSource="{Binding Songs}" SelectionMode="Extended" MouseDoubleClick="OnSongOpen" KeyDown="OnSongKey" ContextMenuOpening="OnSongMenu">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Height="48" Margin="12,0">

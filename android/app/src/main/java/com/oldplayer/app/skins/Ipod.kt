@@ -110,6 +110,9 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
         Entry(t("人声音量", "Vocals"), value = { "${(ui.vocalLevel * 100).roundToInt()}%" }) { ui.setSing(ui.singEnabled, if (ui.vocalLevel > 0.95f) 0f else ((ui.vocalLevel * 5).roundToInt() + 1) / 5f) },
         Entry("Selfie Sing") { ui.openSelfieSing() },
         Entry(t("播放速度", "Playback speed"), value = { "${ui.settings.engine.playbackSpeed}x" }) { ui.speedMenu() },
+        Entry(t("音高", "Pitch"), value = { Ui.pitchText(ui.settings.engine.pitchSemitones) }) { ui.pitchMenu() },
+        Entry(t("片段循环", "Repeat A-B"), true) { ui.loopMenu() },
+        Entry(t("书签", "Bookmarks"), true) { ui.windows.add(Window.Bookmarks) },
         Entry(t("睡眠定时器", "Sleep timer"), value = { ui.sleepText }) { ui.sleepMenu() },
         Entry(t("播放队列", "Queues"), true) { ui.shelf.queues() },
         Entry(t("歌曲信息", "Song Info"), true) { ui.track?.let { ui.windows.add(Window.Info(it)) } },
@@ -122,7 +125,10 @@ private class Pod(val ui: Ui, val scope: CoroutineScope) {
 
     fun turned(steps: Int) {
         when {
-            layer == Layer.Menu -> screens.last().let { it.index = (it.index + steps).coerceIn(0, max(0, it.entries.size - 1)) }
+            layer == Layer.Menu -> screens.last().let {
+                it.index = (it.index + steps).coerceIn(0, max(0, it.entries.size - 1))
+                it.entries.getOrNull(it.index)?.let { e -> if (!e.leads && e.cover != null) ui.player.setCursor(e.cover) } // a song
+            }
             layer == Layer.Flow -> {
                 if (flow.flipped) {
                     val tracks = ui.albums.getOrNull(flow.index)?.tracks.orEmpty()

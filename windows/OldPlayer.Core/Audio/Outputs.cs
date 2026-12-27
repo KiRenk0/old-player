@@ -20,6 +20,8 @@ public interface IOutput : IDisposable
     int Channels { get; }
     long LatencyFrames { get; }
     string Description { get; }
+    /// <summary>The same for shared and exclusive use of one device.</summary>
+    string DeviceId => "";
     bool IsDop { get; }
     /// <summary>True when the device is reopened to match each source instead of resampling.</summary>
     bool FollowsSource { get; }
@@ -124,6 +126,7 @@ internal sealed class WasapiOutput : IOutput
     public int Channels { get; }
     public long LatencyFrames { get; }
     public string Description { get; }
+    public string DeviceId => _defaultIdAtOpen;
     public bool IsDop => _request.Dop;
     public bool FollowsSource => _exclusive;
     public event Action<Exception>? Broken;
@@ -225,6 +228,7 @@ internal sealed class AsioOutput : IOutput
     public int Channels { get; }
     public long LatencyFrames => _out.PlaybackLatency;
     public string Description { get; }
+    public string DeviceId { get; }
     public bool IsDop => _request.Dop;
     public bool FollowsSource => true;
     public event Action<Exception>? Broken;
@@ -235,6 +239,7 @@ internal sealed class AsioOutput : IOutput
         var driver = request.DeviceId ?? AsioOut.GetDriverNames().FirstOrDefault()
             ?? throw new NotSupportedException(Tr("没有找到 ASIO 驱动", "No ASIO driver found"));
         _out = new AsioOut(driver);
+        DeviceId = driver;
         try
         {
             if (!_out.IsSampleRateSupported(request.SampleRate))

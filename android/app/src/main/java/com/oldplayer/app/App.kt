@@ -110,6 +110,9 @@ class MainActivity : ComponentActivity() {
             if (text != null) ui.importAutoEq(name, text)
         }
     }
+    private val pickImpulse = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch(Dispatchers.IO) { ui.importImpulse(queryName(uri) ?: "impulse.wav") { contentResolver.openInputStream(uri) } }
+    }
     private val exportYearReport = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) ui.finishExportYearReport { contentResolver.openOutputStream(uri) }
     }
@@ -195,6 +198,7 @@ class MainActivity : ComponentActivity() {
                     Wish.ExportBackup -> exportBackup.launch("oldplayer-backup.json")
                     Wish.ImportBackup -> importBackup.launch(arrayOf("application/json", "*/*"))
                     Wish.ImportAutoEq -> importAutoEq.launch(arrayOf("text/plain", "*/*"))
+                    Wish.PickImpulse -> pickImpulse.launch(arrayOf("audio/*", "*/*"))
                     Wish.ExportYearReport -> exportYearReport.launch(ui.pendingExportName.ifEmpty { "oldplayer-year.png" })
                     Wish.EnterPip -> enterPip()
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))

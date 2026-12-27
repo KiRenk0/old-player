@@ -60,6 +60,9 @@ fun Windows() {
                 null -> Box(Modifier)
                 Window.Settings -> places.SaveableStateProvider("settings") { SettingsPage() }
                 Window.Equalizer -> EqualizerPage()
+                Window.Effects -> EffectsPage()
+                Window.Playback -> PlaybackPage()
+                Window.Bookmarks -> BookmarksPage()
                 Window.AddSource -> AddSourcePage()
                 Window.Licences -> LicencesPage()
                 is Window.AboutPlugin -> PluginPage(w.id)

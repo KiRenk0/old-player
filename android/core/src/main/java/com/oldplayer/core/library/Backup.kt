@@ -14,6 +14,8 @@ data class BackupSettings(
     val playbackSpeed: Double? = null, val onlineLyrics: Boolean? = null, val onlineCovers: Boolean? = null,
     val lyricOffsetMs: Int? = null, val shuffle: Boolean? = null, val repeat: String? = null, val wheelClicks: Boolean? = null,
     val vizLowRes: Boolean? = null,
+    val pitchSemitones: Double? = null, val fadeMs: Int? = null, val smartCrossfade: Boolean? = null, val skipSilence: Boolean? = null, val volumeLimit: Double? = null,
+    val rememberPlaces: String? = null, val followCursor: Boolean? = null, val effects: String? = null, val soundPresets: String? = null,
 )
 
 data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: String, val title: String, val artist: String, val album: String, val durationMs: Long) {
@@ -118,6 +120,15 @@ object Backup {
                 settings.repeat?.let { put("repeat", it) }
                 settings.wheelClicks?.let { put("wheelClicks", it) }
                 settings.vizLowRes?.let { put("vizLowRes", it) }
+                settings.pitchSemitones?.let { put("pitchSemitones", it) }
+                settings.fadeMs?.let { put("fadeMs", it) }
+                settings.smartCrossfade?.let { put("smartCrossfade", it) }
+                settings.skipSilence?.let { put("skipSilence", it) }
+                settings.volumeLimit?.let { put("volumeLimit", it) }
+                settings.rememberPlaces?.let { put("rememberPlaces", it) }
+                settings.followCursor?.let { put("followCursor", it) }
+                settings.effects?.let { put("effects", it) }
+                settings.soundPresets?.let { put("soundPresets", it) }
             })
             val (playlists, smart) = lists(db)
             put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
@@ -169,6 +180,15 @@ object Backup {
             repeat = if (s.has("repeat") && !s.isNull("repeat")) s.getString("repeat") else null,
             wheelClicks = if (s.has("wheelClicks") && !s.isNull("wheelClicks")) s.getBoolean("wheelClicks") else null,
             vizLowRes = if (s.has("vizLowRes") && !s.isNull("vizLowRes")) s.getBoolean("vizLowRes") else null,
+            pitchSemitones = if (s.has("pitchSemitones") && !s.isNull("pitchSemitones")) s.getDouble("pitchSemitones") else null,
+            fadeMs = if (s.has("fadeMs") && !s.isNull("fadeMs")) s.getInt("fadeMs") else null,
+            smartCrossfade = if (s.has("smartCrossfade") && !s.isNull("smartCrossfade")) s.getBoolean("smartCrossfade") else null,
+            skipSilence = if (s.has("skipSilence") && !s.isNull("skipSilence")) s.getBoolean("skipSilence") else null,
+            volumeLimit = if (s.has("volumeLimit") && !s.isNull("volumeLimit")) s.getDouble("volumeLimit") else null,
+            rememberPlaces = if (s.has("rememberPlaces") && !s.isNull("rememberPlaces")) s.getString("rememberPlaces") else null,
+            followCursor = if (s.has("followCursor") && !s.isNull("followCursor")) s.getBoolean("followCursor") else null,
+            effects = if (s.has("effects") && !s.isNull("effects")) s.getString("effects") else null,
+            soundPresets = if (s.has("soundPresets") && !s.isNull("soundPresets")) s.getString("soundPresets") else null,
         )
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()

@@ -144,7 +144,7 @@ public partial class App
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
                     "streaming" => new Dialogs.StreamingDialog(model.Settings.Folders),
-                    "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "smart" => new Dialogs.SmartPlaylistDialog(model),
+                    "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "smart" => new Dialogs.SmartPlaylistDialog(model),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };
                 dialog.Owner = Shell;
@@ -344,7 +344,7 @@ public partial class App
             buttons.Children.Add(MakeButton(Tr("下载并更新", "Download and update"), () =>
             {
                 dialog.Close();
-                var settingsDialog = new Dialogs.SettingsDialog { Owner = owner, StartPage = 6 };
+                var settingsDialog = new Dialogs.SettingsDialog { Owner = owner, StartPage = 8 };
                 settingsDialog.ShowFoundUpdate(found);
                 settingsDialog.ShowDialog();
             }));

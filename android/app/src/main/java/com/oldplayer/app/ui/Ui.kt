@@ -69,7 +69,7 @@ class Plugins(val all: List<Plugin>)
 class Action(val text: String, val icon: androidx.compose.ui.graphics.Path? = null, val danger: Boolean = false, val on: Boolean = false, val run: () -> Unit)
 class Menu(val title: String, val actions: List<Action>)
 /** Things only the activity can do. */
-enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone }
+enum class Wish { ReadMusic, PickFolder, PickImage, AllowOverlay, PickPlugin, ImportM3u, ExportM3u, ExportBackup, ImportBackup, EnterPip, ImportAutoEq, ExportYearReport, AskCamera, AskMicrophone, PickImpulse }
 /** Files the user must agree to have changed, and where to put the answer. */
 class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 
@@ -77,6 +77,9 @@ class WriteAsk(val uris: List<Uri>, val answer: CompletableDeferred<Boolean>)
 sealed interface Window {
     data object Settings : Window
     data object Equalizer : Window
+    data object Effects : Window
+    data object Playback : Window
+    data object Bookmarks : Window
     data object AddSource : Window
     data object Licences : Window
     class AboutPlugin(val id: String) : Window
@@ -117,6 +120,8 @@ class Ui private constructor(val context: Context) {
     var systemCarMode by mutableStateOf(false); private set
     private var carModeDismissed by mutableStateOf(false)
     val inCarMode: Boolean get() = carMode || (systemCarMode && settings.autoCarMode && !carModeDismissed)
+    /** The effect that gets the impulse response being picked, by its place in the chain. */
+    var impulseFor = -1
     var statsMode by mutableStateOf("local")
     var localStatsRange by mutableStateOf(StatsRange.Days30); private set
     var lastFmPeriod by mutableStateOf("1month"); private set
@@ -463,8 +468,9 @@ class Ui private constructor(val context: Context) {
             (1..5).map { r -> Action("★".repeat(r), Icons.Star) { setRating(songs, r) } })
     }
 
-    fun startPick(track: Track) { if (track.id > 0) pickedIds = pickedIds + track.id }
-    fun togglePick(track: Track) { if (track.id > 0) pickedIds = if (track.id in pickedIds) pickedIds - track.id else pickedIds + track.id }
+    private fun marked() { pickedIds.singleOrNull()?.let { id -> player.setCursor(tracks.firstOrNull { it.id == id }) } }
+    fun startPick(track: Track) { if (track.id > 0) pickedIds = pickedIds + track.id; marked() }
+    fun togglePick(track: Track) { if (track.id > 0) pickedIds = if (track.id in pickedIds) pickedIds - track.id else pickedIds + track.id; marked() }
     fun pickAll(songs: List<Track>) { pickedIds = songs.map { it.id }.filter { it > 0 }.toSet() }
     fun clearPick() { pickedIds = emptySet() }
 
@@ -564,7 +570,35 @@ class Ui private constructor(val context: Context) {
         })
     }
 
-    fun speedMenu() {
+    fun pitchMenu(then: () -> Unit = {}) {
+        val current = settings.engine.pitchSemitones
+        menu = Menu(t("音高", "Pitch"), (12 downTo -12).map { v ->
+            Action(pitchText(v.toDouble()), on = kotlin.math.abs(current - v) < 0.01) {
+                val next = settings.engine.copy(pitchSemitones = v.toDouble())
+                settings.engine = next
+                player.apply(next)
+                then()
+            }
+        })
+    }
+
+    fun loopMenu() {
+        val sound = music.sound
+        menu = Menu(t("片段循环 (A-B)", "Repeat a passage (A-B)"), listOf(
+            Action(t("从这里开始", "Start here"), Icons.Play) { sound.markLoopStart() },
+            Action(t("到这里为止", "End here"), Icons.Stop) { sound.markLoopEnd() },
+            Action(t("取消循环", "Stop repeating"), Icons.Close) { sound.clearLoop() }))
+    }
+
+    fun importImpulse(name: String, open: () -> java.io.InputStream?) = scope.launch(Dispatchers.IO) {
+        try {
+            val file = (open() ?: throw IOException(t("无法打开文件", "Cannot open file"))).use { music.sound.addImpulse(name, it) }
+            val chain = music.sound.effects
+            if (chain.getOrNull(impulseFor)?.kind == com.oldplayer.core.audio.EffectKind.Convolution) music.sound.setEffects(chain.mapIndexed { i, e -> if (i == impulseFor) e.copy(file = file) else e })
+        } catch (e: IOException) { music.message(e.message ?: "$e") } catch (_: SecurityException) { music.message(t("无法打开文件", "Cannot open file")) }
+    }
+
+    fun speedMenu(then: () -> Unit = {}) {
         val current = settings.engine.playbackSpeed
         menu = Menu(t("播放速度", "Playback speed"), listOf(0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0).map { v ->
             val label = if (v == 1.0) t("1.0x（正常）", "1.0x (normal)") else "${v}x"
@@ -573,6 +607,7 @@ class Ui private constructor(val context: Context) {
                 settings.engine = next
                 player.apply(next)
                 music.message(t("播放速度：${v}x", "Playback speed: ${v}x"))
+                then()
             }
         })
     }
@@ -621,6 +656,9 @@ class Ui private constructor(val context: Context) {
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
                 vizLowRes = settings.vizLowRes,
+                pitchSemitones = e.pitchSemitones, fadeMs = e.fadeMs, smartCrossfade = e.smartCrossfade, skipSilence = e.skipSilence, volumeLimit = e.volumeLimit,
+                rememberPlaces = settings.rememberPlaces, followCursor = settings.followCursor,
+                effects = com.oldplayer.core.audio.EffectBook.write(music.sound.effects), soundPresets = settings.soundPresets.ifEmpty { "[]" },
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -650,8 +688,14 @@ class Ui private constructor(val context: Context) {
                 s.replayGainPreampDb?.let { eng = eng.copy(replayGainPreampDb = it) }
                 s.crossfadeSeconds?.let { eng = eng.copy(crossfadeSeconds = it) }
                 s.playbackSpeed?.let { eng = eng.copy(playbackSpeed = it.coerceIn(0.5, 2.0)) }
+                eng = eng.copy(pitchSemitones = (s.pitchSemitones ?: eng.pitchSemitones).coerceIn(-12.0, 12.0), fadeMs = (s.fadeMs ?: eng.fadeMs).coerceIn(0, 5000),
+                    smartCrossfade = s.smartCrossfade ?: eng.smartCrossfade, skipSilence = s.skipSilence ?: eng.skipSilence, volumeLimit = (s.volumeLimit ?: eng.volumeLimit).coerceIn(0.1, 1.0))
                 settings.engine = eng
                 player.apply(eng)
+                s.effects?.let { music.sound.setEffects(com.oldplayer.core.audio.EffectBook.read(it)) }
+                s.soundPresets?.let { settings.soundPresets = com.oldplayer.core.audio.SoundPreset.write(com.oldplayer.core.audio.SoundPreset.read(it)) }
+                s.rememberPlaces?.let { n -> PlaceMemory.entries.firstOrNull { it.name == n }?.let(music.sound::setPlaces) }
+                s.followCursor?.let(music.sound::setFollowCursor)
                 s.onlineLyrics?.let { settings.onlineLyrics = it }
                 s.onlineCovers?.let { settings.onlineCovers = it }
                 s.lyricOffsetMs?.let { settings.lyricOffsetMs = it }
@@ -825,6 +869,8 @@ class Ui private constructor(val context: Context) {
             Action(t("添加到播放列表…", "Add to playlist…"), Icons.List) { playlistMenu(listOf(track)) },
             Action(t("编辑标签…", "Edit tags…"), Icons.Tag) { windows.add(Window.Tags(listOf(track))) }.takeIf { editable(track) },
             Action(t("歌曲信息…", "Song info…"), Icons.Note) { windows.add(Window.Info(track)) },
+            Action(t("片段循环 (A-B)…", "Repeat a passage (A-B)…"), Icons.Repeat) { loopMenu() }.takeIf { track.id == this.track?.id },
+            Action(t("书签…", "Bookmarks…"), Icons.Tag) { windows.add(Window.Bookmarks) }.takeIf { track.id > 0 && track.id == this.track?.id },
             list?.playlist?.let { id -> Action(t("从列表中移除", "Remove from playlist"), Icons.Close, danger = true) { edit { music.db.setPlaylist(id, music.db.playlistTracks(id).map { it.id } - track.id) } } },
         ) + commands(listOf(track)))
     }
@@ -880,6 +926,7 @@ class Ui private constructor(val context: Context) {
     private fun edit(change: () -> Unit) { scope.launch(Dispatchers.IO) { change(); music.changes.update { it + 1 } } }
 
     companion object {
+        fun pitchText(semitones: Double) = if (semitones == 0.0) t("原来的音高", "Original") else "%+.1f".format(Locale.ROOT, semitones).removeSuffix(".0").let { t("$it 半音", "$it semitones") }
         val NO_LYRICS = LyricDocument(emptyList(), false)
         @Volatile private var only: Ui? = null
         fun of(context: Context) = only ?: Ui(context.applicationContext).also { only = it }

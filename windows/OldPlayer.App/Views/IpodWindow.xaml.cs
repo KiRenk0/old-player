@@ -111,6 +111,8 @@ public partial class IpodWindow
         new(Tr("唱歌", "Sing"), () => { Model.SingEnabled = !Model.SingEnabled; List.InvalidateVisual(); }, Value: () => Model.SingEnabled ? Tr("开", "On") : Tr("关", "Off")),
         new(Tr("人声音量", "Vocals"), () => { Model.VocalLevel = Model.VocalLevel > 0.95f ? 0 : (MathF.Round(Model.VocalLevel * 5) + 1) / 5; List.InvalidateVisual(); }, Value: () => Model.VocalLevelText),
         new("Selfie Sing", () => SelfieSingWindow.Open(Model, this)),
+        new(Tr("片段循环 (A-B)", "Repeat A-B"), () => LoopMenu().IsOpen = true, Value: () => Model.LoopText),
+        new(Tr("书签", "Bookmarks"), () => new Dialogs.BookmarksDialog(Model) { Owner = this }.ShowDialog(), true),
         new(Tr("大小", "Size"), () => { SetScale(Model.Settings.IpodScale >= 1.4 ? 0.8 : Model.Settings.IpodScale + 0.2); List.InvalidateVisual(); }, Value: () => $"{Model.Settings.IpodScale:0%}"),
         new(Tr("皮肤", "Skin"), () => Push(new Page(Tr("皮肤", "Skin"), [.. Model.AllSkins.Select(s => new IpodEntry(s.Name, () => Dispatcher.BeginInvoke(() => Model.Skin = s.Id)))], true)), true),
         new(Tr("声音与更多…", "Sound and More…"), ShowSettings),
@@ -238,6 +240,7 @@ public partial class IpodWindow
                 List.MoveTo(List.Index + steps);
                 _pages.Peek().Index = List.Index;
                 if (!_pages.Peek().Wide) ShowSide();
+                if (List.Index < List.Entries.Count && List.Entries[List.Index] is { Leads: false, Cover: { } song }) Model.Player.SetCursor(song);
                 break;
             case Layer.Flow:
                 if (Flow.IsFlipped) FlowBackList.MoveTo(FlowBackList.Index + steps);

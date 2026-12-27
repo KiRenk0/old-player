@@ -45,6 +45,15 @@ public sealed class Settings
     public string ParametricEqName { get; set; } = "";
     public double ParametricEqPreamp { get; set; }
     public List<ParametricBand> ParametricEqBands { get; set; } = [];
+    /// <summary>The chain as <see cref="EffectBook.Write"/> has it, so that a later version's effects do no harm. Empty for the usual one.</summary>
+    public string Effects { get; set; } = "";
+    public string SoundPresets { get; set; } = "";
+    /// <summary>Names of the presets that come with an output device, by its id.</summary>
+    public Dictionary<string, string> DeviceSounds { get; set; } = [];
+    /// <summary>The device that was opened last.</summary>
+    public string SoundDevice { get; set; } = "";
+    public PlaceMemory RememberPlaces { get; set; }
+    public bool FollowCursor { get; set; }
     public string SyncUrl { get; set; } = "";
     public string SyncUser { get; set; } = "";
     public string SyncProtectedPassword { get; set; } = "";

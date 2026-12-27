@@ -71,6 +71,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Player.Apply(settings.Engine);
         Player.Engine.SetEqualizer(settings.EqEnabled, settings.EqPreamp, settings.EqGains);
         Player.Engine.SetParametricEq(settings.ParametricEqEnabled, settings.ParametricEqPreamp, settings.ParametricEqBands);
+        StartSound();
 
         Player.TrackChanged += t => _ui.BeginInvoke(() => OnTrack(t));
         Player.StateChanged += s => _ui.BeginInvoke(() =>
@@ -901,7 +902,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ReplayGain: Settings.Engine.ReplayGain.ToString(), ReplayGainPreampDb: Settings.Engine.ReplayGainPreampDb,
         CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
         OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
-        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes);
+        Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes,
+        PitchSemitones: Settings.Engine.PitchSemitones, FadeMs: Settings.Engine.FadeMs, SmartCrossfade: Settings.Engine.SmartCrossfade, SkipSilence: Settings.Engine.SkipSilence,
+        VolumeLimit: Settings.Engine.VolumeLimit, RememberPlaces: Settings.RememberPlaces.ToString(), FollowCursor: Settings.FollowCursor,
+        Effects: EffectBook.Write(Effects), SoundPresets: Settings.SoundPresets);
 
     public void ExportBackup(string path)
     {
@@ -938,7 +942,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (s.ReplayGainPreampDb != null) eng = eng with { ReplayGainPreampDb = s.ReplayGainPreampDb.Value };
             if (s.CrossfadeSeconds != null) eng = eng with { CrossfadeSeconds = s.CrossfadeSeconds.Value };
             if (s.PlaybackSpeed != null) eng = eng with { PlaybackSpeed = Math.Clamp(s.PlaybackSpeed.Value, 0.5, 2.0) };
+            if (s.PitchSemitones != null) eng = eng with { PitchSemitones = Math.Clamp(s.PitchSemitones.Value, -12, 12) };
+            if (s.FadeMs != null) eng = eng with { FadeMs = Math.Clamp(s.FadeMs.Value, 0, 5000) };
+            if (s.SmartCrossfade != null) eng = eng with { SmartCrossfade = s.SmartCrossfade.Value };
+            if (s.SkipSilence != null) eng = eng with { SkipSilence = s.SkipSilence.Value };
+            if (s.VolumeLimit != null) eng = eng with { VolumeLimit = Math.Clamp(s.VolumeLimit.Value, 0.1, 1) };
             ApplyEngine(eng);
+            if (s.Effects != null) SetEffects(EffectBook.Read(s.Effects));
+            if (s.SoundPresets != null) Settings.SoundPresets = SoundPreset.Write(SoundPreset.Read(s.SoundPresets));
+            SetPlaying(Enum.TryParse<PlaceMemory>(s.RememberPlaces, out var places) ? places : Settings.RememberPlaces, s.FollowCursor ?? Settings.FollowCursor);
             if (s.OnlineLyrics != null) Settings.OnlineLyrics = s.OnlineLyrics.Value;
             if (s.OnlineCovers != null) Settings.OnlineCovers = s.OnlineCovers.Value;
             if (s.LyricOffsetMs != null) Settings.LyricOffsetMs = s.LyricOffsetMs.Value;

@@ -115,6 +115,10 @@ public class SkinWindow : Window
             case Key.K when ctrl && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift): SelfieSingWindow.Open(Model, this); break;
             case Key.K when ctrl: Model.ToggleSingCommand.Execute(null); break;
             case Key.M when ctrl: App.ToggleMiniMode(); break;
+            case Key.B when ctrl: Model.AddBookmark(); break;
+            case Key.OemOpenBrackets when Keyboard.Modifiers == ModifierKeys.None: Model.MarkLoopStart(); break;
+            case Key.OemCloseBrackets when Keyboard.Modifiers == ModifierKeys.None: Model.MarkLoopEnd(); break;
+            case Key.OemPipe when Keyboard.Modifiers == ModifierKeys.None: Model.ClearLoop(); break;
             case Key.F11: FullScreenViz.Show(Model); break;
             default: e.Handled = false; break;
         }
@@ -197,6 +201,42 @@ public class SkinWindow : Window
         return menu;
     }
 
+    protected ContextMenu PitchMenu()
+    {
+        var menu = new ContextMenu();
+        var current = Model.Settings.Engine.PitchSemitones;
+        for (var n = 6; n >= -6; n--)
+        {
+            var by = n;
+            menu.Items.Add(Item(MainViewModel.PitchText(by), () => Model.SetPitch(by), Math.Abs(current - by) < 0.01));
+        }
+        return menu;
+    }
+
+    protected ContextMenu LoopMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Item(Tr("从这里开始", "Start here"), Model.MarkLoopStart, keys: "["));
+        menu.Items.Add(Item(Tr("到这里为止", "End here"), Model.MarkLoopEnd, keys: "]"));
+        menu.Items.Add(Item(Tr("取消循环", "Stop repeating"), Model.ClearLoop, keys: "\\"));
+        return menu;
+    }
+
+    protected ContextMenu BookmarkMenu()
+    {
+        var menu = new ContextMenu();
+        var own = Model.Current is { Id: > 0 } t ? Model.Library.Bookmarks(t.Id) : null;
+        var add = Item(Tr("在这里加书签", "Bookmark this place"), () => Model.AddBookmark(), keys: "Ctrl+B");
+        add.IsEnabled = own != null;
+        menu.Items.Add(add);
+        if (own is { Count: > 0 }) menu.Items.Add(new Separator());
+        foreach (var b in own?.OrderBy(b => b.PositionMs).Take(20) ?? [])
+            menu.Items.Add(Item($"{Core.Library.Track.Format(TimeSpan.FromMilliseconds(b.PositionMs))}  {b.Name.Replace("_", "__")}".TrimEnd(), () => Model.OpenBookmark(b)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Tr("所有书签…", "All bookmarks…"), () => new BookmarksDialog(Model) { Owner = this }.ShowDialog()));
+        return menu;
+    }
+
     protected ContextMenu MainMenu()
     {
         var menu = new ContextMenu();
@@ -214,7 +254,10 @@ public class SkinWindow : Window
         var speedLabel = Math.Abs(Model.Settings.Engine.PlaybackSpeed - 1.0) < 0.01
             ? Tr("播放速度", "Playback speed")
             : Tr($"播放速度（{Model.Settings.Engine.PlaybackSpeed:0.##}x）", $"Playback speed ({Model.Settings.Engine.PlaybackSpeed:0.##}x)");
-        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (speedLabel, SpeedMenu()), (sleepLabel, SleepMenu()) })
+        var pitch = Model.Settings.Engine.PitchSemitones;
+        var pitchLabel = pitch == 0 ? Tr("音高", "Pitch") : Tr($"音高（{pitch:+0.#;-0.#}）", $"Pitch ({pitch:+0.#;-0.#})");
+        var loopLabel = Model.LoopText.Length == 0 ? Tr("片段循环 (A-B)", "Repeat a passage (A-B)") : Tr($"片段循环（{Model.LoopText}）", $"Repeat a passage ({Model.LoopText})");
+        foreach (var (name, source) in new[] { (Tr("效果", "Effects"), VizMenu()), (Tr("皮肤", "Skin"), SkinMenu()), (speedLabel, SpeedMenu()), (pitchLabel, PitchMenu()), (loopLabel, LoopMenu()), (Tr("书签", "Bookmarks"), BookmarkMenu()), (sleepLabel, SleepMenu()) })
         {
             var sub = new MenuItem { Header = name };
             foreach (var i in source.Items.Cast<object>().ToList()) { source.Items.Remove(i); sub.Items.Add(i); }
