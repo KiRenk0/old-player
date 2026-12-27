@@ -39,10 +39,11 @@ class Settings(context: Context) {
     private var gainMode by text(ReplayGainMode.Off.name)
     private var gainPreamp by decimal(0f)
     private var speed by decimal(1f)
+    private var smartMix by flag(false)
     var engine: EngineSettings
         get() = EngineSettings(OutputMode.entries.firstOrNull { it.name == outputMode } ?: OutputMode.Standard, crossfade.toDouble(),
-            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), speed.toDouble().coerceIn(0.5, 2.0))
-        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f) }
+            ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), speed.toDouble().coerceIn(0.5, 2.0), smartMix)
+        set(v) { smartMix = v.smartMix; outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f) }
 
     var eqOn by flag(false)
     var eqPreamp by decimal(0f)

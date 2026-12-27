@@ -24,7 +24,7 @@ class QueueEntry(@Volatile var track: Track) { val key = nextKey.incrementAndGet
 /** Queue and transport. A port of windows/OldPlayer.Core/Player.cs. May be called from any thread; nothing here blocks. */
 class Player(
     private val library: LibraryDb, private val open: (Track, cancelled: AtomicBoolean) -> PcmSource,
-    cutter: (Int) -> VoiceCutter = { throw UnsupportedOperationException("no voice model") }, output: OutputFactory,
+    cutter: (Int) -> VoiceCutter = { throw UnsupportedOperationException("no voice model") }, mixer: com.oldplayer.core.audio.Mixer? = null, output: OutputFactory,
 ) : Closeable {
     private val lock = Any()
     private val entries = ArrayList<QueueEntry>()
@@ -64,7 +64,7 @@ class Player(
     /** A song was heard for long enough to count: when it began and for how many milliseconds it was heard. */
     var onPlayed: (Track, startedAt: Long, listenedMs: Long) -> Unit = { _, _, _ -> }
 
-    val engine = PlaybackEngine(::nextItem, cutter, output)
+    val engine = PlaybackEngine(::nextItem, cutter, mixer, output)
 
     init {
         engine.onItemStarted = ::itemStarted
@@ -201,7 +201,8 @@ class Player(
 
     private fun item(e: QueueEntry): PlayItem {
         val t = e.track
-        return PlayItem(e, t.cueStartMs / 1000.0, t.cueEndMs?.let { it / 1000.0 }, t.gain) { open(t, reading) }
+        return PlayItem(e, t.cueStartMs / 1000.0, t.cueEndMs?.let { it / 1000.0 }, t.gain,
+            if (t.isNetwork) null else MixInfo(if (t.album.isEmpty()) "" else t.albumKey, t.discNo * 1000 + t.trackNo)) { open(t, reading) }
     }
 
     // ---- transport -----------------------------------------------------------------------------

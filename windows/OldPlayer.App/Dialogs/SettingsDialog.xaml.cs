@@ -78,7 +78,7 @@ public partial class SettingsDialog
         Fill(Latency, new[] { 30, 50, 100, 200, 400 }.Select(v => new Choice(Tr($"{v} 毫秒", $"{v} ms"), v)), engine.LatencyMs);
         Fill(GainMode, [new(Tr("关闭", "Off"), ReplayGainMode.Off), new(Tr("按单曲", "By song"), ReplayGainMode.Track), new(Tr("按专辑", "By album"), ReplayGainMode.Album)], engine.ReplayGain);
         Fill(GainPreamp, Enumerable.Range(-6, 13).Select(v => new Choice($"{v:+0;-0;0} dB", (double)v)), engine.ReplayGainPreampDb);
-        Fill(Crossfade, new[] { -1, 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v < 0 ? Tr("智能过渡（按节拍、调性和人声衔接）", "Smart (joined by beat, key and voice)") : v == 0 ? Tr("关闭（无缝衔接）", "Off (gapless)") : Tr($"{v} 秒", $"{v} s"), (double)v)), (double)v)), engine.SmartMix ? -1.0 : e.CrossfadeSeconds);
+        Fill(Crossfade, new[] { -1, 0, 2, 4, 6, 8, 12 }.Select(v => new Choice(v < 0 ? Tr("智能过渡（按节拍、调性和人声衔接）", "Smart (joined by beat, key and voice)") : v == 0 ? Tr("关闭（无缝衔接）", "Off (gapless)") : Tr($"{v} 秒", $"{v} s"), (double)v)), engine.SmartMix ? -1.0 : engine.CrossfadeSeconds);
         Fill(SpeedBox, new[] { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0 }.Select(v => new Choice(v == 1.0 ? Tr("1.0x（正常）", "1.0x (normal)") : $"{v:0.##}x", v)), engine.PlaybackSpeed);
         UpdateSound();
     }

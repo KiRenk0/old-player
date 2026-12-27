@@ -56,8 +56,8 @@
                         <TextBlock Text="{c:Tr '前级', 'Preamp'}" Margin="16,0,8,0" VerticalAlignment="Center"/>
                         <ComboBox x:Name="GainPreamp" Width="90" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     </StackPanel>
-                    <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
-                    <ComboBox x:Name="Crossfade" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <TextBlock Text="{c:Tr '歌曲之间的过渡', 'Between songs'}"/>
+                    <ComboBox x:Name="Crossfade" Width="300" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <TextBlock Text="{c:Tr '播放速度（不变调）', 'Playback speed (pitch preserved)'}"/>
                     <ComboBox x:Name="SpeedBox" Width="160" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <TextBlock Style="{StaticResource Hint}"><Run Text="{c:Tr '当前输出：', 'Output now: '}"/><Run Text="{Binding OutputText, Mode=OneWay}"/></TextBlock>

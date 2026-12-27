@@ -46,7 +46,7 @@ fun SettingsPage() {
             PickRow(t("响度平衡", "Loudness levelling"), engine.replayGain, listOf(ReplayGainMode.Off to t("关闭", "Off"), ReplayGainMode.Track to t("按单曲", "By song"), ReplayGainMode.Album to t("按专辑", "By album"))) { set(engine.copy(replayGain = it)) }
             PickRow(t("响度前级", "Levelling preamp"), engine.replayGainPreampDb, (-6..6).map { it.toDouble() to "${if (it > 0) "+" else ""}$it dB" }) { set(engine.copy(replayGainPreampDb = it)) }
             GoRow(t("计算没有响度信息的歌曲", "Measure songs without loudness data"), ui.tracks.count { it.trackGain == null && !it.isNetwork }.let { if (it == 0) t("没有", "none") else "$it" }) { ui.measure(ui.tracks.filter { it.trackGain == null }) }
-            PickRow(t("交叉淡化", "Crossfade"), engine.crossfadeSeconds, listOf(0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = it)) }
+            PickRow(t("歌曲之间的过渡", "Between songs"), if (engine.smartMix) -1.0 else engine.crossfadeSeconds, listOf(-1, 0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it < 0) t("智能过渡（按节拍、调性和人声）", "Smart (by beat, key and voice)") else if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = maxOf(0.0, it), smartMix = it < 0)) }
             PickRow(t("播放速度（不变调）", "Playback speed (pitch preserved)"), engine.playbackSpeed, listOf(0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0).map { it to if (it == 1.0) t("1.0x（正常）", "1.0x (normal)") else "${it}x" }) { set(engine.copy(playbackSpeed = it)) }
             GoRow(t("睡眠定时器", "Sleep timer"), ui.sleepText, onClick = ui::sleepMenu)
         }

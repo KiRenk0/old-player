@@ -15,13 +15,15 @@ enum class OutputMode { Standard, Source, BitPerfect }
 /** Thrown by a [ByteSource] whose reading was called off because something else is about to play. */
 class ReadCancelled : InterruptedIOException("cancelled")
 
-/** One thing to play. Start and end (seconds) cut a CUE track out of a longer file. */
-class PlayItem(val tag: Any, val start: Double = 0.0, val end: Double? = null, val gain: ReplayGain = ReplayGain(), val open: () -> PcmSource)
+/** One thing to play. Start and end (seconds) cut a CUE track out of a longer file. [mix] lets a [Mixer] join it to its neighbours; null where reading a file twice costs too much. */
+class PlayItem(val tag: Any, val start: Double = 0.0, val end: Double? = null, val gain: ReplayGain = ReplayGain(), val mix: MixInfo? = null, val open: () -> PcmSource)
 
 data class EngineSettings(
     val output: OutputMode = OutputMode.Standard, val crossfadeSeconds: Double = 0.0,
     val replayGain: ReplayGainMode = ReplayGainMode.Off, val replayGainPreampDb: Double = 0.0,
     val playbackSpeed: Double = 1.0,
+    /** Joins songs by beat, key and voice instead of a plain crossfade, see [Mixer]. */
+    val smartMix: Boolean = false,
 )
 
 data class OutputRequest(val mode: OutputMode, val sampleRate: Int, val channels: Int, val bits: Int)
@@ -53,12 +55,14 @@ class PlaybackEngine(
     private val next: (PlayItem) -> PlayItem?,
     /** Makes what takes the voice out, for a sample rate. */
     cutter: (Int) -> VoiceCutter = { throw UnsupportedOperationException("no voice model") },
+    private val mixer: Mixer? = null,
     private val createOutput: OutputFactory,
 ) : Closeable {
     private class Voice(val item: PlayItem, val source: PcmSource) : Closeable {
         var framesRead = 0L // output frames since the item's start
         var frameLimit = Long.MAX_VALUE
         var gain = 1f
+        var startedAt = 0.0
         val length get() = (item.end ?: source.info.seconds) - item.start
 
         fun read(buffer: FloatArray, frames: Int = buffer.size / source.outputChannels): Int {
@@ -152,6 +156,7 @@ class PlaybackEngine(
 
     fun apply(wanted: EngineSettings): Unit = synchronized(control) {
         val reopen = wanted.output != settings.output
+        if (wanted.smartMix != settings.smartMix) invalidateNext()
         settings = wanted
         val now = audible
         if (reopen && now != null && state != PlaybackState.Stopped) startLocked(now.item, position, state == PlaybackState.Paused)
@@ -210,6 +215,7 @@ class PlaybackEngine(
         var voice: Voice? = null
         try {
             voice = Voice(item, item.open()) // may take a while over a network; the old song goes on until the new one is there
+            if (slipInto(voice, from, paused)) return
             teardown()
             ensureOutput(voice.source)
             prepare(voice, from)
@@ -254,6 +260,48 @@ class PlaybackEngine(
         }
     }
 
+    /**
+     * Another song was asked for while one is playing: the sound goes on, the old song fades away under the beginning of the new
+     * one. False when that is not possible here; then the new song starts the plain way.
+     */
+    private fun slipInto(voice: Voice, from: Double, paused: Boolean): Boolean {
+        val o = output ?: return false
+        val old = audible ?: return false
+        if (!settings.smartMix || paused || state != PlaybackState.Playing || bypass || o.channels != 2 || !compatible(voice, o) || old.item === voice.item || sing.wanted || abs(settings.playbackSpeed - 1) > 1e-4) return false
+        stopping = true // the decoder of the old song stops, what it has already written goes on sounding
+        wake()
+        decoding?.let { if (it !== Thread.currentThread()) it.join() }
+        decoding = null
+        prepare(voice, from)
+        val rate = o.sampleRate
+        val head = FloatArray((SLIP_SECONDS * rate).toInt() * 2)
+        val got = voice.read(head)
+        val info = voice.source.info
+        synchronized(ringLock) {
+            val left = min(written - read, got.toLong()).toInt()
+            for (f in 0 until got) {
+                val up = sin(min(1.0, f / (0.12 * rate)) * PI / 2).toFloat()
+                val down = if (f < left) cos(min(1.0, f / left.toDouble()) * PI / 2).toFloat().let { it * it } else 0f
+                val at = ((read + f) % (ring.size / 2)).toInt() * 2
+                for (c in 0..1) head[2 * f + c] = head[2 * f + c] * up + if (down > 0) ring[at + c] * down else 0f
+            }
+            epoch++
+            read = 0
+            written = got.toLong()
+            head.copyInto(ring, 0, 0, got * 2)
+            drained = false
+            endRaised = false
+            reopenWith = null
+            segments.clear()
+            audible = Segment(0, (from * rate).toLong(), voice.item, info, voice.length)
+        }
+        events.execute { onItemStarted(voice.item, info) }
+        stopping = false
+        nextInvalidated = false
+        decoding = thread(name = "decode", isDaemon = true) { decodeLoop(voice, o) }
+        return true
+    }
+
     private fun request(source: PcmSource) = when (settings.output) {
         OutputMode.Standard -> OutputRequest(OutputMode.Standard, 0, 2, 0)
         else -> OutputRequest(settings.output, nativeRate(source), if (settings.output == OutputMode.BitPerfect) source.info.channels else 2, source.info.bitDepth)
@@ -281,6 +329,7 @@ class PlaybackEngine(
         if (start > 0) voice.source.seek(start)
         voice.item.end?.let { voice.frameLimit = Math.round((it - voice.item.start) * o.sampleRate) }
         voice.framesRead = (from * o.sampleRate).toLong()
+        voice.startedAt = from
         voice.gain = if (bypass) 1f else voice.item.gain.linear(settings.replayGain, settings.replayGainPreampDb)
     }
 
@@ -301,6 +350,8 @@ class PlaybackEngine(
         var quiet = false
         var fadeTotal = 0L
         var fadeDone = 0L // fadeTotal is non-zero while crossfading into `next`
+        var planner: MixPlanner? = null
+        var join: Transition? = null // worked out: how to get into `next`, which stands ready behind it
         try {
             while (!stopping) {
                 if (nextInvalidated && fadeTotal == 0L) {
@@ -308,6 +359,9 @@ class PlaybackEngine(
                     next?.close()
                     next = null
                     nextAsked = false
+                    planner?.close()
+                    planner = null
+                    join = null
                 }
                 val wantedSpeed = if (bypass) 1.0 else settings.playbackSpeed.coerceIn(0.5, 2.0)
                 if (abs(wantedSpeed - activeSpeed) > 1e-4) {
@@ -322,11 +376,33 @@ class PlaybackEngine(
                 if (!waitForRoom(block.size / channels)) continue
 
                 val remaining = if (current.length > 0) (current.length * rate).toLong() - current.framesRead else Long.MAX_VALUE
-                val fade = if (bypass) 0 else (settings.crossfadeSeconds * rate).toLong()
+                val smart = mixer != null && settings.smartMix && !bypass && channels == 2 && current.item.mix != null
+                val fade = if (bypass || smart) 0 else (settings.crossfadeSeconds * rate).toLong()
 
-                if (!nextAsked && remaining < fade + rate * 5L) {
+                // A transition takes some seconds to work out and may begin well before the end.
+                if (!nextAsked && remaining < if (smart) rate * 110L else fade + rate * 5L) {
                     nextAsked = true
                     next = openNext(current.item)
+                    val coming = next
+                    if (smart && coming?.item?.mix != null && compatible(coming, o) && coming.item.tag != current.item.tag && min(current.length, coming.length) > 40)
+                        planner = MixPlanner(mixer!!, current.item, current.startedAt, current.gain, coming.item, coming.gain, rate)
+                }
+                if (planner?.done == true) {
+                    // Null when it is too late, or the listener has jumped past it.
+                    join = planner.result?.takeIf { it.cut > current.framesRead }
+                    planner = null
+                    // The second song goes on behind the transition; reading up to there leaves it on the very sample.
+                    join?.let { j -> while (next!!.framesRead < j.resume && !stopping) if (next!!.read(mix, min(mix.size / channels.toLong(), j.resume - next!!.framesRead).toInt()) == 0) break }
+                }
+                val joining = join
+                if (joining != null && current.framesRead >= joining.cut) {
+                    playJoin(joining, current, next!!, stretcher, activeSpeed)
+                    current.close()
+                    current = next!!
+                    next = null
+                    join = null
+                    nextAsked = false
+                    continue
                 }
                 if (fadeTotal == 0L && fade > 0 && next != null && remaining <= fade && compatible(next, o)) {
                     fadeTotal = max(1, min(fade, remaining))
@@ -334,7 +410,7 @@ class PlaybackEngine(
                     addSegment(next, activeSpeed)
                 }
 
-                val frames = current.read(block)
+                val frames = if (joining == null) current.read(block) else current.read(block, min(block.size / channels.toLong(), joining.cut - current.framesRead).toInt())
                 if (fadeTotal > 0) {
                     // Keep reading the new track even if the old one ended slightly early.
                     val coming = next!!
@@ -390,8 +466,28 @@ class PlaybackEngine(
         } finally {
             current.close()
             next?.close()
+            planner?.close()
             if (!quiet) synchronized(ringLock) { drained = true }
         }
+    }
+
+    private fun playJoin(join: Transition, first: Voice, second: Voice, stretcher: TimeStretcher, speed: Double) {
+        val piece = FloatArray(2048 * 2)
+        var place = 0
+        var at = 0
+        while (at < join.samples.size / 2 && !stopping) {
+            if (!waitForRoom(piece.size / 2)) continue
+            // The tempo changes on the way, so the place is told anew all the time.
+            while (place < join.places.size && join.places[place].at <= at) join.places[place++].let { p ->
+                val v = if (p.second) second else first
+                synchronized(ringLock) { segments.addLast(Segment(written, p.itemFrame, v.item, v.source.info, v.length, speed)) }
+            }
+            val count = min(piece.size, join.samples.size - 2 * at)
+            join.samples.copyInto(piece, 0, 2 * at, 2 * at + count)
+            writeStretched(stretcher, piece, count)
+            at += count / 2
+        }
+        synchronized(ringLock) { segments.addLast(Segment(written, second.framesRead, second.item, second.source.info, second.length, speed)) }
     }
 
     /** Skips items that will not open, reporting each one, so a bad file never stops the queue. */
@@ -604,6 +700,8 @@ class PlaybackEngine(
         state = s
         events.execute { onStateChanged(s) }
     }
+
+    private companion object { const val SLIP_SECONDS = 0.9 }
 
     override fun close() {
         sing.set(false, 1f)

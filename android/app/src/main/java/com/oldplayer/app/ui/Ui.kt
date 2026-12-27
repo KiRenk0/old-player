@@ -600,6 +600,7 @@ class Ui private constructor(val context: Context) {
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
                 vizLowRes = settings.vizLowRes,
+                showReading = showReading, showTranslation = showTranslation, smartMix = e.smartMix,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -629,6 +630,8 @@ class Ui private constructor(val context: Context) {
                 s.replayGainPreampDb?.let { eng = eng.copy(replayGainPreampDb = it) }
                 s.crossfadeSeconds?.let { eng = eng.copy(crossfadeSeconds = it) }
                 s.playbackSpeed?.let { eng = eng.copy(playbackSpeed = it.coerceIn(0.5, 2.0)) }
+                s.smartMix?.let { eng = eng.copy(smartMix = it) }
+                setLines(s.showReading ?: showReading, s.showTranslation ?: showTranslation)
                 settings.engine = eng
                 player.apply(eng)
                 s.onlineLyrics?.let { settings.onlineLyrics = it }

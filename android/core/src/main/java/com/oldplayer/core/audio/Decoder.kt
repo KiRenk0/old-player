@@ -49,6 +49,10 @@ internal object Native {
     external fun voiceReset(handle: Long)
     external fun voiceRun(handle: Long, mix: FloatArray, first: Int, count: Int, voice: FloatArray)
     external fun voiceClose(handle: Long)
+    external fun mixStopper(): Long
+    external fun mixStop(stopper: Long)
+    external fun mixFree(stopper: Long)
+    external fun mixMake(assets: android.content.res.AssetManager, first: FloatArray, firstFrom: Long, second: FloatArray, secondFrom: Long, rate: Int, joined: Boolean, stopper: Long): Array<Any>?
 }
 
 /** FFmpeg on one file or stream. Not thread safe; owned by whoever opened it. */
