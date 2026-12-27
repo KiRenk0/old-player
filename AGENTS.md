@@ -15,7 +15,8 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 ## 当前状态（2026-12-27，分支 `library-query`，第四阶段 1.16 为计划编号）
 
 - **第四阶段文件工具已接入三端**。使用方法和系统限制见[文件工具](docs/wiki/file-tools.md)。Windows 自带 FFmpeg，Android 三种 ABI 已重编。移动端使用 `shared/media/`，iOS 通过 `CMedia`、`MediaFile` 和 `OPMedia.xcframework` 接入 FFmpeg 与 TagLib。
-- Windows 全套 248 项通过，Android 内核 103 项通过、1 项跳过，界面 29 项通过。已检查 Windows 八套皮肤中英文截图、Android 手机和平板工具页。新增 Swift 文件通过语法解析。首次构建修正了 macOS `xargs` 参数长度问题，运行 `52058457808` 未分配到运行器，等待本轮 iOS 构建验证。
+- Windows 全套 248 项通过，Android 内核 103 项通过、1 项跳过，界面 29 项通过。已检查 Windows 八套皮肤中英文截图、Android 手机和平板工具页。iOS 运行 `52074903040`（提交 `b351672`）全部成功：`swift test` 89 项无失败、1 项跳过，无签名 IPA 含 arm64 的 `OPMedia.framework`，模拟器里看过七个文件工具页和设置页（只看了英文，没有实际点按执行转换、写标签或移动）。
+- GitHub 的 Apple Silicon Mac 经常排不到，约 15 分钟后任务会被取消，重跑即可。`media` 任务放在 Intel 上；只有模拟器截图 `look` 需要 Apple Silicon。
 - 真机待测项包括 CD 光驱、回收站、跨物理磁盘操作、文档提供程序中断恢复、iOS 目录权限、真实 AcoustID 密钥和 ABX 听感。MusicBrainz 返回过服务器繁忙，暂无完整联网匹配验证。
 - **1.15“歌词”已写完，同在分支 `library-query`**，这是补齐功能的第三阶段：
   - 内核：音译行、`LyricWriter`（写出 LRC）、`LyricEditor`（打轴），标准答案 `shared/testdata/lyric-edit.json`；数据库 v5 的 `own_lyrics` 存自己编辑的歌词，优先显示，随备份和 WebDAV 同步。说明见 [lyrics](docs/cards/lyrics.md)。
@@ -62,8 +63,8 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 在 `library-query` 上完成 iOS 构建与模拟器检查。先构建 `native/build-media-ios.sh`，再跑 `OldPlayerCore` 测试，检查应用与 IPA。
-2. 第四阶段交付后等用户检查，同意后开始第五阶段。合并 `main` 及发布另需明确指示。
+1. 第四阶段已交付，等用户检查，同意后开始第五阶段（界面功能）。
+2. `origin/main` 已发布 1.13.0（智能过渡、读音、车载界面重做），与本分支改了同样的文件。合并要用户明确指示，合并后阶段的版本号顺延。
 3. 发布前核对上游变更和版本号，本次未修改 `VERSION` 或营销版本。
 1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
 2. 在 Windows / Android / iPhone 真机实测 `v1.12.0` 的歌词、唱歌（速度、听感、耗电）和 Selfie Sing 录制。

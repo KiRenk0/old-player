@@ -75,10 +75,10 @@ ios/
 
 ## 构建（GitHub Actions macOS）
 
-Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成：
+Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workflows/ios.yml) 在 `macos-15-intel` Runner 上完成（模拟器截图要 Apple Silicon 的 `macos-15`，排不到时会被取消，重跑即可）：
 
 0. Mac 先准备 Xcode、CMake 和 Ninja，执行 `bash native/build-media-ios.sh`。它为设备、模拟器和 macOS 测试生成 `OldPlayerCore/Frameworks/OPMedia.xcframework` 和头文件，CI 的 `media` 任务按脚本内容缓存。`CMedia` 连接 `shared/media` 与 TagLib。
-1. `swift test --package-path ios/OldPlayerCore`（覆盖 `SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）
+1. `swift test --package-path ios/OldPlayerCore`（包括三端共用答案的 `SharedDataTests`、`ToolsTests`，以及读写真实文件的 `MediaFileTests`、`FileBatchTests`）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
 3. `xcodebuild` 编译无签名 Release `.app`（`generic/platform=iOS`，`arm64`）
 4. 手动运行时加 `-f look=true`，另有一个任务在模拟器里放一首合成的歌，保存歌词和 Selfie Sing 的截图与录制的短片（产物 `look`）

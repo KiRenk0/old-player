@@ -123,7 +123,7 @@
 - [x] W A 自定义标签、脚本、自动编号、从文件名猜标签、ReplayGain 写入、默认关闭的 MusicBrainz 与 AcoustID
 - [x] W A 完整性检查、逐位比较、ABX、文件预览、移动与复制撤销、删除确认
 - [x] W CD 播放与抓轨代码、重复读取、MusicBrainz Disc ID、模拟光驱测试
-- [ ] i 已接入上述非光驱功能、歌词写入和 FFmpeg 回退，待 macOS 构建、XCTest、框架打包和模拟器截图通过
+- [x] i 上述非光驱功能、歌词写入标签，以及 APE、WavPack、DSD、tracker 等格式由 FFmpeg 播放；构建、测试、安装包和模拟器截图已通过
 - [ ] 真机验证 Android 文档提供程序、iOS 授权文件夹、移动端编码和盲听、实际 CD 光驱及真实账号声纹查询
 
 详见[文件工具](wiki/file-tools.md)。
