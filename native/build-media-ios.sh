@@ -47,9 +47,9 @@ build() { # name, sdk, arch, target triple, cmake system
     mkdir -p "$to/mod"
     (cd "$WORK/src/openmpt"
       { echo include/minimp3/minimp3.c; echo include/stb_vorbis/stb_vorbis.c; grep -oE '(common|libopenmpt|soundlib|sounddsp)/[A-Za-z0-9_/]+\.cpp' build/android_ndk/Android.mk | sort -u; } |
-        FLAGS="$flags -O2 -fPIC -fvisibility=hidden -DLIBOPENMPT_BUILD -DMPT_WITH_MINIMP3 -DMPT_WITH_STBVORBIS -DMPT_WITH_ZLIB -I. -Isrc -Icommon -Iinclude" MOD="$to/mod" xargs -P "$JOBS" -I{} sh -c '
-          o="$MOD/$(echo {} | tr / _).o"
-          case {} in *.c) clang $FLAGS -w -c {} -o "$o" ;; *) clang++ $FLAGS -std=c++20 -fexceptions -frtti -w -c {} -o "$o" ;; esac') || exit 1
+        FLAGS="$flags -O2 -fPIC -fvisibility=hidden -DLIBOPENMPT_BUILD -DMPT_WITH_MINIMP3 -DMPT_WITH_STBVORBIS -DMPT_WITH_ZLIB -I. -Isrc -Icommon -Iinclude" MOD="$to/mod" xargs -P "$JOBS" -n 1 sh -c '
+          o="$MOD/$(echo "$1" | tr / _).o"
+          case "$1" in *.c) clang $FLAGS -w -c "$1" -o "$o" ;; *) clang++ $FLAGS -std=c++20 -fexceptions -frtti -w -c "$1" -o "$o" ;; esac' _) || exit 1
     ar rcs "$to/libs/lib/libopenmpt.a" "$to"/mod/*.o
     rm -r "$to/mod"
   fi
