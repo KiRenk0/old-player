@@ -413,8 +413,8 @@ public final class TitleFormat {
 
     private static func length(_ s: String) -> Int { s.unicodeScalars.count }
     private static func clamp(_ n: Int64, _ low: Int64, _ high: Int64) -> Int64 { min(max(n, low), high) }
-    fileprivate static func isDigit(_ c: Unicode.Scalar) -> Bool { c >= "0" && c <= "9" }
-    fileprivate static func allDigits(_ s: String) -> Bool { s.unicodeScalars.allSatisfy(isDigit) }
+    static func isDigit(_ c: Unicode.Scalar) -> Bool { c >= "0" && c <= "9" }
+    static func allDigits(_ s: String) -> Bool { s.unicodeScalars.allSatisfy(isDigit) }
 
     /// The whole number text starts with, or 0.
     static func int(_ text: String) -> Int64 {
