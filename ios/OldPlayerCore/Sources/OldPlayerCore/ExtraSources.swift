@@ -15,9 +15,9 @@ public enum ExtraSourceParsers {
                 artist: artists,
                 album: el["Album"] as? String ?? "",
                 albumArtist: el["AlbumArtist"] as? String ?? artists,
+                year: (el["ProductionYear"] as? NSNumber)?.intValue ?? 0,
                 trackNo: (el["IndexNumber"] as? NSNumber)?.intValue ?? 0,
                 discNo: (el["ParentIndexNumber"] as? NSNumber)?.intValue ?? 0,
-                year: (el["ProductionYear"] as? NSNumber)?.intValue ?? 0,
                 durationMs: ticks / 10_000,
                 codec: ((el["Container"] as? String) ?? "").uppercased()
             )

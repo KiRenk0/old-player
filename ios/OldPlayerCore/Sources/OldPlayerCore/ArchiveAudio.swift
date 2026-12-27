@@ -79,7 +79,7 @@ public enum ArchiveReader {
             return []
         }
         return entries
-            .filter { AudioFiles.isAudio($0.path) && !URL(fileURLWithPath: $0.path).lastPathComponent.hasPrefix(".") }
+            .filter { AudioFileNames.isAudio($0.path) && !URL(fileURLWithPath: $0.path).lastPathComponent.hasPrefix(".") }
             .sorted { $0.path.lowercased() < $1.path.lowercased() }
     }
 
