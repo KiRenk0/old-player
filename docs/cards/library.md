@@ -30,7 +30,7 @@ verified: e85faa1
 
 ## 怎样加一列
 
-数据库当前版本是 **4**（v2 `lyric_offset_ms`；v3 `smart_playlists`；v4 `track_tags`、`playlist_folders`、`bookmarks`、`queues`、`first_played_at`、`skip_count`、`resume_ms`、`folder_id`）：
+数据库当前版本是 **5**（v2 `lyric_offset_ms`；v3 `smart_playlists`；v4 `track_tags`、`playlist_folders`、`bookmarks`、`queues`、`first_played_at`、`skip_count`、`resume_ms`、`folder_id`；v5 `own_lyrics`）：
 
 1. Windows 在 `LibraryDb.Migrate()` 里检查 `PRAGMA user_version`，用 `PRAGMA table_info(tracks)` 判断列是否已存在，执行 `ALTER TABLE` 后更新 `PRAGMA user_version`。
 2. Android 提高 `SQLiteOpenHelper` 版本号并在 `onUpgrade` 里执行 `ALTER TABLE`。

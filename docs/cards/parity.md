@@ -13,6 +13,7 @@ verified: e85faa1
 - `core.json` 是标准答案，覆盖 13 段歌词、歌词动画的逐帧轨迹（`motion`）、1 份 CUE、3 种编码，以及均衡器、限幅、响度和峰值。由 Windows 计算，两端测试都比较。
 
 - `query.json`（查询和标题格式化）和 `views.json`（分组、拆分、隐藏、文件夹树）同样由 Windows 计算，Kotlin 和 Swift 测试比较。
+- `lyric-edit.json`（音译、写出 LRC、打轴步骤）由 Windows 计算，Kotlin 和 Swift 测试比较。
 - `effects.json`（音效）由 Windows 计算；`sound-presets.json`（音效预设的读写）是手写的，三端都比较。
 
 ## 不变式
@@ -38,6 +39,8 @@ verified: e85faa1
 | 文件夹视图 | 左侧的树 | 一层一层打开 |
 | 输出质量 | SoX 重采样、抖动、PCM 转 DSD | 没有：FFmpeg 不含 SoX，系统混音自己处理位数 |
 | 跟随光标 | 列表里选中的歌；iPod 皮肤是转盘停留的歌 | iPod 皮肤是转盘停留的歌；其他皮肤是多选时勾选的唯一一首。iOS 只有 iPod 皮肤 |
+| 应用外的歌词 | 任务栏、桌面 | 状态栏、悬浮窗、通知和蓝牙；iOS 是锁屏、蓝牙和实时活动 |
+| 歌词字体 | 系统里装的所有字体 | 系统自带的几类；iOS 是系统字体列表 |
 | 脉冲响应文件 | 记完整路径 | 复制进应用，只记文件名（iOS 相同） |
 
 ## 尚未对齐的差异（可以改）

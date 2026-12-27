@@ -231,6 +231,7 @@ struct LyricEditView: View {
                 let under = [l.roman, l.translation].filter { !$0.isEmpty }.joined(separator: " / ")
                 if !under.isEmpty { Text(under).font(.caption).foregroundColor(.secondary) }
             }
+            .multilineTextAlignment(l.right ? .trailing : .leading)
             .frame(maxWidth: .infinity, alignment: l.right ? .trailing : .leading)
             if l.words.count > 1 { Text(Tr("逐字", "words")).font(.caption2).foregroundColor(.secondary) }
         }

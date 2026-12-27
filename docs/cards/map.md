@@ -38,6 +38,9 @@ verified: e85faa1
 | 批量改名 | `WC/Library/TagService.cs` `BatchRename` | `AC/library/TagWriter.kt` `plan` / `rename` |
 | 歌词解析 | `WC/Lyrics/Lyrics.cs` | `AC/lyrics/Lyrics.kt` |
 | 歌词动画与排版 | `WC/Lyrics/LyricMotion.cs`、`WA/Controls/LyricsView.cs` | `AC/lyrics/LyricMotion.kt`、`AA/ui/LyricPainter.kt`、`AA/ui/LyricsView.kt`（iOS：`LyricMotion.swift`、`LyricPainter.swift`、`UI/LyricsView.swift`） |
+| 歌词打轴、写出、外观 | `WC/Lyrics/LyricEditor.cs`、`LyricWriter.cs`、`LyricLook.cs`、`WA/Dialogs/LyricEditorDialog.cs`、`WA/ViewModels/MainViewModel.Lyrics.cs`、`WA/Views/LyricMenu.cs` | `AC/lyrics/LyricEditor.kt`、`LyricWriter.kt`、`LyricLook.kt`、`AA/ui/UiLyrics.kt`、`AA/skins/LyricPages.kt`（iOS：`LyricEditor.swift`、`LyricWriter.swift`、`Engine/LyricDesk.swift`、`UI/LyricViews.swift`） |
+| 歌词分享图 | `WA/Services/LyricCardRenderer.cs`、`WA/Dialogs/LyricCardDialog.cs` | `AA/ui/LyricCard.kt`（iOS：`UI/LyricViews.swift` `LyricCard`） |
+| 任务栏 / 状态栏 / 蓝牙歌词、实时活动 | `WA/Views/TaskbarLyrics.cs` | `AA/ui/StatusLyrics.kt`、`AC/lyrics/SessionWords.kt`、`AC/PlaybackService.kt`（iOS：`SessionWords.swift`、`ios/OldPlayerLive`、`ios/Shared`） |
 | 唱歌：人声分离 | `WC/Audio/Sing.cs`、`VoiceSeparator.cs`、`VoiceNet.cs`、`WA/Controls/VocalControl.cs` | `AC/audio/Sing.kt`、`shared/sing/voice.h`、`android/core/src/main/cpp/voice.cpp`（iOS：`SongStream.swift`、`CVoice`） |
 | Selfie Sing 与录制 | `WA/Views/SelfieSingWindow.*`、`WA/Services/TakeRecorder.cs`、`WC/Audio/Take.cs` | `AA/skins/SelfieSing.kt`、`AA/ui/SelfieStage.kt`、`AA/ui/TakeRecorder.kt`、`AC/audio/Take.kt`（iOS：`UI/SelfieSingView.swift`、`Engine/SelfieStage.swift`、`Engine/TakeRecorder.swift`） |
 | 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |

@@ -2,17 +2,23 @@
 id: lyrics
 title: 歌词
 when: 改歌词解析、查找或显示
-files: [windows/OldPlayer.Core/Lyrics/LyricMotion.cs, windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
+files: [windows/OldPlayer.Core/Lyrics/LyricMotion.cs, windows/OldPlayer.Core/Lyrics/LyricEditor.cs, windows/OldPlayer.Core/Lyrics/LyricWriter.cs, windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
 verified: e85faa1
 ---
 
 ## 事实
 
-- 顺序：旁边的文件 → 内嵌 → 插件（每个最多 30 秒）→ LRCLIB（默认关）。
+- 顺序：**自己编辑的**（曲库 `own_lyrics` 表）→ 旁边的文件 → 内嵌 → 插件（每个最多 30 秒）→ LRCLIB（默认关）。
 - 旁边的文件：`.ttml .spl .lrc .srt .txt`；文件名同歌曲、`标题` 或 `艺术家 - 标题`；CUE 分轨只认后两种。
 - `LyricParser.Parse` 按内容识别 TTML → SRT → LRC/SPL → 纯文本，不看扩展名。
 - 行首连续的时间 = 这一行重复；无时间的后续行、或时间相同的第二行 = 翻译；有时间无文字 = 上一行结束。
 - 最后一行默认持续 8 秒。
+- **音译** `LyricLine.Roman`：TTML `x-roman`；LRC 里原文是非拉丁文字、同一时间有两行以上、其中恰好一行是拉丁字母时，那一行是音译。只有一行拉丁字母时当作翻译。文件带 `[roman:yes]` 时，最后一行拉丁字母总是音译，这个标记由 `LyricWriter` 在分不清时写出。
+- **写出** `LyricWriter`：写成 LRC 或增强 LRC，时间精确到 0.01 秒，再读回来内容相同。两行时间相同会被当成翻译，所以写出时至少隔 0.01 秒。
+- **打轴** `LyricEditor`：纯逻辑，三端各一份，用 `shared/testdata/lyric-edit.json` 核对每一步。只标了一部分时间时不能保存（`CanSave`）。打开编辑时先把用户的偏移算进时间，保存后偏移归零。
+- **自己编辑的歌词**按歌曲存在数据库（v5），`saved_at` 晚的优先；备份和 WebDAV 同步都带上。导出和写标签是另外的动作。
+- **外观** `LyricLook`：默认值就是原来的样子。录制 Selfie Sing 时不用字号、行距和居中，因为画面里的位置是固定的。
+- **应用外的歌词**：Windows `TaskbarLyrics` 是盖在任务栏上的窗口，鼠标穿过，每 0.4 秒重新放到最前，全屏程序运行时隐藏。Android `StatusLyrics` 是状态栏位置的悬浮窗。`SessionWords` 决定用歌词代替标题还是艺术家，Android 走 `Music.lyricLine` → `SessionPlayer`，iOS 走 `AudioEngineController.tellWords`。iOS 实时活动在扩展 `ios/OldPlayerLive`，只能在应用打开时开始，之后在后台更新。
 - 编码：UTF-8 → Shift-JIS（含假名时）→ GB18030 → Big5。
 - 每首歌单独保存歌词时间偏移 `lyric_offset_ms`（存于数据库，重扫保留）；界面调整和点击歌词跳转均按当前歌曲的偏移计算。
 - 在线歌词（LRCLIB）两端都有磁盘缓存，按 `SHA-1(artist + "\n" + title + "\n" + durationMs/4000)` 存入缓存目录的 `lyrics/`。
@@ -27,6 +33,6 @@ verified: e85faa1
 
 ## 不变式
 
-- 解析规则改动属于算法改动，按 [parity](parity.md) 的步骤更新 `core.json`。
+- 解析规则改动属于算法改动，按 [parity](parity.md) 的步骤更新 `core.json` 和 `lyric-edit.json`。
 - LRCLIB 会发送歌名，必须保持默认关闭。
 - 查找是异步的，结果到达时要确认当前歌曲没变（Windows 用 `_trackLoad`，Android 用 `collectLatest`）。
