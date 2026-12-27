@@ -1,5 +1,5 @@
 <UserControl x:Class="OldPlayer.App.Views.LyricsPane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:c="clr-namespace:OldPlayer.App.Controls">
+             xmlns:c="clr-namespace:OldPlayer.App.Controls" xmlns:v="clr-namespace:OldPlayer.App.Views">
     <Grid Background="Black" ClipToBounds="True">
         <Image Source="{Binding Backdrop}" Stretch="UniformToFill" Opacity="0.55" RenderOptions.BitmapScalingMode="HighQuality"/>
         <Border Background="#66000000"/>
@@ -14,12 +14,7 @@
             <c:LyricsView Grid.Column="1" ActiveBrush="White" FontSize="30" Margin="0,0,60,0"/>
         </Grid>
 
-        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,46">
-            <c:VocalControl/>
-            <Button Style="{StaticResource RoundButton}" Margin="0,12,0,0" Width="44" Click="OnSelfieSing" ToolTip="{c:Tr 'Selfie Sing：对着镜头唱，录成短片', 'Selfie Sing: sing to the camera and record a clip'}">
-                <Path Fill="#F2FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M8,4 L9.6,2 H14.4 L16,4 H20 A2,2 0 0 1 22,6 V17 A2,2 0 0 1 20,19 H4 A2,2 0 0 1 2,17 V6 A2,2 0 0 1 4,4 Z M12,6.6 A4.7,4.7 0 1 0 12,16 A4.7,4.7 0 1 0 12,6.6 Z M12,8.4 A2.9,2.9 0 1 1 12,14.2 A2.9,2.9 0 1 1 12,8.4 Z"/>
-            </Button>
-        </StackPanel>
+        <v:SingButtons HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,46"/>
 
         <!-- Bottom-right Lyric Offset -->
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14,12" Visibility="{Binding Lyrics.Synced, Converter={StaticResource ShowIf}}">

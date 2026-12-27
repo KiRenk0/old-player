@@ -18,10 +18,4 @@ public partial class LyricsPane
         if (DataContext is not MainViewModel model) return;
         model.ShiftLyricOffset(ms);
     }
-
-    private void OnSelfieSing(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainViewModel model)
-            SelfieSingWindow.Open(model, Window.GetWindow(this));
-    }
 }
