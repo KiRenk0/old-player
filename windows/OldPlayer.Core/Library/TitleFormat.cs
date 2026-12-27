@@ -6,7 +6,8 @@ namespace OldPlayer.Core.Library;
 /// <summary>What a pattern may look at besides the song itself.</summary>
 /// <param name="Zone">Where dates are shown; the listener's own zone when null.</param>
 /// <param name="Extra">Fields only the caller knows, such as the place in a list. They win over the song's.</param>
-public sealed record FormatScene(TimeZoneInfo? Zone = null, IReadOnlyDictionary<string, string>? Extra = null)
+/// <param name="Names">The text becomes a path: slashes inside fields are not folders.</param>
+public sealed record FormatScene(TimeZoneInfo? Zone = null, IReadOnlyDictionary<string, string>? Extra = null, bool Names = false)
 {
     public static readonly FormatScene Plain = new();
 }
@@ -91,7 +92,7 @@ public sealed class TitleFormat
                     case '%':
                         Close();
                         var name = Until('%').Trim().ToLowerInvariant();
-                        parts.Add(run => TitleFields.Find(run.Track, name, run.Scene) is { } v ? new Value(v, true) : new Value("?", false));
+                        parts.Add(run => TitleFields.Find(run.Track, name, run.Scene) is { } v ? new Value(InName(run, name, v), true) : new Value("?", false));
                         break;
                     case '[':
                         Close();
@@ -284,7 +285,7 @@ public sealed class TitleFormat
         // several values in one tag, and variables
         Add("meta", 1, 2, (run, a) =>
         {
-            var parts = TitleFields.Values(run.Track, a[0](run).Text);
+            var parts = Parts(run, a[0]);
             if (a.Length == 1) return parts.Length == 0 ? new Value("?", false) : new Value(string.Join(", ", parts), true);
             var i = Int(a[1](run).Text);
             return i >= 0 && i < parts.Length ? new Value(parts[(int)i], true) : new Value("?", false);
@@ -292,19 +293,24 @@ public sealed class TitleFormat
         Add("meta_num", 1, 1, (run, a) => TitleFields.Values(run.Track, a[0](run).Text).Length is var n ? new Value(n.ToString(CultureInfo.InvariantCulture), n > 0) : default);
         Add("meta_sep", 2, 3, (run, a) =>
         {
-            var parts = TitleFields.Values(run.Track, a[0](run).Text);
+            var parts = Parts(run, a[0]);
             var between = a[1](run).Text;
             if (parts.Length == 0) return new Value("?", false);
             if (a.Length < 3 || parts.Length < 2) return new Value(string.Join(between, parts), true);
             return new Value(string.Join(between, parts[..^1]) + a[2](run).Text + parts[^1], true);
         });
         Add("meta_test", 1, Many, (run, a) => new Value("", a.All(n => TitleFields.Values(run.Track, n(run).Text).Length > 0)));
-        Add("info", 1, 1, (run, a) => TitleFields.Find(run.Track, a[0](run).Text.Trim().ToLowerInvariant(), run.Scene) is { } v ? new Value(v, true) : new Value("?", false));
+        Add("info", 1, 1, (run, a) => a[0](run).Text.Trim().ToLowerInvariant() is var name && TitleFields.Find(run.Track, name, run.Scene) is { } v ? new Value(InName(run, name, v), true) : new Value("?", false));
         Add("put", 2, 2, (run, a) => run.Kept[a[0](run).Text] = a[1](run));
         Add("puts", 2, 2, (run, a) => { var v = run.Kept[a[0](run).Text] = a[1](run); return new Value("", v.Found); });
         Add("get", 1, 1, (run, a) => run.Kept.GetValueOrDefault(a[0](run).Text, new Value("", false)));
         return all;
     }
+
+    /// <summary>"AC/DC" is no folder in a folder, and several artists are listed the way people write them.</summary>
+    private static string InName(Run run, string name, string value) =>
+        run.Scene.Names && name is not ("path" or "__path") ? value.Replace(" / ", ", ").Replace('/', '_').Replace('\\', '_') : value;
+    private static string[] Parts(Run run, Node name) => [.. TitleFields.Values(run.Track, name(run).Text).Select(v => InName(run, "", v))];
 
     private static Rune[] Runes(string s) => [.. s.EnumerateRunes()];
     private static string Limit(string s) => s.Length > LongestText ? s[..LongestText] : s;
@@ -333,7 +339,7 @@ public sealed class TitleFormat
         return string.Concat(Enumerable.Repeat(with, (int)Math.Clamp(width - Runes(a[0]).Length, 0, 1000)));
     }
 
-    private static string Caps(string s, bool lowerRest)
+    internal static string Caps(string s, bool lowerRest)
     {
         var text = new StringBuilder();
         var inWord = false;

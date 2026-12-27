@@ -376,6 +376,7 @@ public sealed class Player : IDisposable
 
     private FFmpegDecoder OpenDecoder(Track t, bool dop)
     {
+        if (CdDrive.IsCd(t.Uri)) return CdDrive.Open(t.Uri);
         if (!t.IsNetwork) return new FFmpegDecoder(t.Uri, dop);
         var source = SourceOf(t) ?? throw new DecoderException(Tr("这首歌所在的网络曲库已被移除", "The network library of this song has been removed"));
         var path = SourceUri.Parse(t.Uri).Path;

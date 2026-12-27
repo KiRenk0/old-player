@@ -1,0 +1,852 @@
+{
+  "names": {
+    "patterns": [
+      "%title%",
+      "%album artist%/%album%/[%discnumber%-]%tracknumber% %title%",
+      "%artist%\\%title%",
+      "$meta_sep(artist,' & ')/%title%",
+      "../..//./%title%",
+      "%codec%: %title%?",
+      "$directory(%path%)/%filename%",
+      "%nothing%[%nothing%]",
+      "",
+      "/",
+      "%list_index%. %title%"
+    ],
+    "answers": [
+      [
+        "Bohemian Rhapsody",
+        "晴天",
+        "no tags (live)",
+        "Yesterday",
+        "under pressure (AND more)"
+      ],
+      [
+        "Queen/A Night at the Opera/1-11 Bohemian Rhapsody",
+        "周杰伦/叶惠美/03 晴天",
+        "_/_/_ no tags (live)",
+        "The Beatles/Help!/13 Yesterday",
+        "Queen/Hot Space/_ under pressure (AND more)"
+      ],
+      [
+        "Queen/Bohemian Rhapsody",
+        "周杰伦/晴天",
+        "_/no tags (live)",
+        "The Beatles/Yesterday",
+        "Queen, David Bowie/under pressure (AND more)"
+      ],
+      [
+        "Queen/Bohemian Rhapsody",
+        "周杰伦/晴天",
+        "_/no tags (live)",
+        "The Beatles/Yesterday",
+        "Queen & David Bowie/under pressure (AND more)"
+      ],
+      [
+        "Bohemian Rhapsody",
+        "晴天",
+        "no tags (live)",
+        "Yesterday",
+        "under pressure (AND more)"
+      ],
+      [
+        "FLAC_ Bohemian Rhapsody_",
+        "MP3_ 晴天_",
+        "OGG_ no tags (live)_",
+        "AAC_ Yesterday_",
+        "FLAC_ under pressure (AND more)_"
+      ],
+      [
+        "A Night at the Opera/11 Bohemian Rhapsody",
+        "叶惠美/03 晴天",
+        "loose/no tags (live)",
+        "Help!/13",
+        "mix/Under Pressure"
+      ],
+      [
+        "_",
+        "_",
+        "_",
+        "_",
+        "_"
+      ],
+      [
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      [
+        "07. Bohemian Rhapsody",
+        "07. 晴天",
+        "07. no tags (live)",
+        "07. Yesterday",
+        "07. under pressure (AND more)"
+      ]
+    ]
+  },
+  "clean": [
+    [
+      "AC/DC",
+      "AC_DC"
+    ],
+    [
+      "a:b*c?",
+      "a_b_c_"
+    ],
+    [
+      " .hidden. ",
+      ".hidden"
+    ],
+    [
+      "..",
+      ""
+    ],
+    [
+      "con",
+      "_con"
+    ],
+    [
+      "Con.txt",
+      "_Con.txt"
+    ],
+    [
+      "console",
+      "console"
+    ],
+    [
+      "tab\there",
+      "tab_here"
+    ],
+    [
+      "晴天",
+      "晴天"
+    ],
+    [
+      "春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春",
+      "春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春春"
+    ],
+    [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    [
+      "a. . ",
+      "a"
+    ],
+    [
+      "\"<|>\"",
+      "_____"
+    ],
+    [
+      "\uD834\uDD1E clef",
+      "\uD834\uDD1E clef"
+    ]
+  ],
+  "scripts": [
+    {
+      "script": "[{\"do\":\"set\",\"field\":\"comment\",\"text\":\"%artist% (%date%)\"},{\"do\":\"set\",\"field\":\"TITLE\",\"text\":\"$upper(%title%)\"},{\"do\":\"set\",\"field\":\"GROUPING\",\"text\":\"%title%\"}]",
+      "changes": [
+        "1 COMMENT:  -> Queen (1975-11-21)",
+        "1 GROUPING:  -> BOHEMIAN RHAPSODY",
+        "1 TITLE: Bohemian Rhapsody -> BOHEMIAN RHAPSODY",
+        "2 COMMENT:  -> 周杰伦 (2003)",
+        "2 GROUPING:  -> 晴天",
+        "3 COMMENT:  -> ? (?)",
+        "3 GROUPING:  -> NO TAGS (LIVE)",
+        "3 TITLE:  -> NO TAGS (LIVE)",
+        "4 COMMENT: 50% off, 'quoted' -> The Beatles (1965)",
+        "4 GROUPING:  -> YESTERDAY",
+        "4 TITLE: Yesterday -> YESTERDAY",
+        "5 COMMENT:  -> Queen / David Bowie (1982)",
+        "5 GROUPING:  -> UNDER PRESSURE (AND MORE)",
+        "5 TITLE: under pressure (AND more) -> UNDER PRESSURE (AND MORE)"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"remove\",\"field\":\"mood\"},{\"do\":\"remove\",\"field\":\"Year\"}]",
+      "changes": [
+        "1 DATE: 1975-11-21 -> ",
+        "1 MOOD: Epic -> ",
+        "2 DATE: 2003 -> ",
+        "4 DATE: 1965 -> ",
+        "4 MOOD: calm -> ",
+        "5 DATE: 1982 -> "
+      ]
+    },
+    {
+      "script": "[{\"do\":\"keep\",\"text\":\"title; artist, album\"}]",
+      "changes": [
+        "1 ALBUMARTIST: Queen -> ",
+        "1 BPM: 72 -> ",
+        "1 COMPOSER: Freddie Mercury -> ",
+        "1 DATE: 1975-11-21 -> ",
+        "1 DISCNUMBER: 1 -> ",
+        "1 GENRE: Rock / Progressive Rock -> ",
+        "1 LABEL: EMI / Elektra -> ",
+        "1 MOOD: Epic -> ",
+        "1 TRACKNUMBER: 11 -> ",
+        "2 DATE: 2003 -> ",
+        "2 GENRE: Pop -> ",
+        "2 TRACKNUMBER: 3 -> ",
+        "4 ALBUMARTIST: The Beatles -> ",
+        "4 COMMENT: 50% off, 'quoted' -> ",
+        "4 DATE: 1965 -> ",
+        "4 MOOD: calm -> ",
+        "4 TRACKNUMBER: 13 -> ",
+        "5 ALBUMARTIST: Queen -> ",
+        "5 DATE: 1982 -> ",
+        "5 GENRE: Rock -> "
+      ]
+    },
+    {
+      "script": "[{\"do\":\"replace\",\"field\":\"*\",\"text\":\"Queen\",\"with\":\"King\"}]",
+      "changes": [
+        "1 ALBUMARTIST: Queen -> King",
+        "1 ARTIST: Queen -> King",
+        "5 ALBUMARTIST: Queen -> King",
+        "5 ARTIST: Queen / David Bowie -> King / David Bowie"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"replace\",\"field\":\"TITLE\",\"text\":\"e\",\"with\":\"\"}]",
+      "changes": [
+        "1 TITLE: Bohemian Rhapsody -> Bohmian Rhapsody",
+        "4 TITLE: Yesterday -> Ystrday",
+        "5 TITLE: under pressure (AND more) -> undr prssur (AND mor)"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"guess\",\"text\":\"%dummy%/%artist%/%album%/%tracknumber% %title%\"}]",
+      "changes": []
+    },
+    {
+      "script": "[{\"do\":\"guess\",\"text\":\"%album%\\\\%title%\"}]",
+      "changes": [
+        "1 TITLE: Bohemian Rhapsody -> 11 Bohemian Rhapsody",
+        "2 TITLE: 晴天 -> 03 晴天",
+        "3 ALBUM:  -> loose",
+        "3 TITLE:  -> no tags (live)",
+        "4 TITLE: Yesterday -> 13",
+        "5 ALBUM: Hot Space -> mix",
+        "5 TITLE: under pressure (AND more) -> Under Pressure"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"number\"},{\"do\":\"number\",\"field\":\"discnumber\",\"text\":\"3\",\"with\":\"\"}]",
+      "changes": [
+        "1 DISCNUMBER: 1 -> 3",
+        "1 TRACKNUMBER: 11 -> 1",
+        "2 DISCNUMBER:  -> 4",
+        "2 TRACKNUMBER: 3 -> 2",
+        "3 DISCNUMBER:  -> 5",
+        "3 TRACKNUMBER:  -> 3",
+        "4 DISCNUMBER:  -> 6",
+        "4 TRACKNUMBER: 13 -> 4",
+        "5 DISCNUMBER:  -> 7",
+        "5 TRACKNUMBER:  -> 5"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"number\",\"text\":\"5\",\"with\":\"album\"}]",
+      "changes": [
+        "1 TRACKNUMBER: 11 -> 5",
+        "2 TRACKNUMBER: 3 -> 5",
+        "3 TRACKNUMBER:  -> 5",
+        "4 TRACKNUMBER: 13 -> 5",
+        "5 TRACKNUMBER:  -> 5"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"set\",\"field\":\"disc\",\"text\":\"$add(%track number%,1)\"},{\"do\":\"number\",\"with\":\"disc\"}]",
+      "changes": [
+        "1 DISCNUMBER: 1 -> 12",
+        "1 TRACKNUMBER: 11 -> 1",
+        "2 DISCNUMBER:  -> 4",
+        "2 TRACKNUMBER: 3 -> 1",
+        "3 DISCNUMBER:  -> 1",
+        "3 TRACKNUMBER:  -> 1",
+        "4 DISCNUMBER:  -> 14",
+        "4 TRACKNUMBER: 13 -> 1",
+        "5 DISCNUMBER:  -> 1",
+        "5 TRACKNUMBER:  -> 1"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"case\",\"field\":\"title\",\"with\":\"title\"}]",
+      "changes": [
+        "5 TITLE: under pressure (AND more) -> Under Pressure (And More)"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"case\",\"field\":\"title\",\"with\":\"first\"}]",
+      "changes": [
+        "1 TITLE: Bohemian Rhapsody -> Bohemian rhapsody",
+        "5 TITLE: under pressure (AND more) -> Under pressure (and more)"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"case\",\"field\":\"*\",\"with\":\"upper\"}]",
+      "changes": [
+        "1 ALBUM: A Night at the Opera -> A NIGHT AT THE OPERA",
+        "1 ALBUMARTIST: Queen -> QUEEN",
+        "1 ARTIST: Queen -> QUEEN",
+        "1 COMPOSER: Freddie Mercury -> FREDDIE MERCURY",
+        "1 GENRE: Rock / Progressive Rock -> ROCK / PROGRESSIVE ROCK",
+        "1 LABEL: EMI / Elektra -> EMI / ELEKTRA",
+        "1 MOOD: Epic -> EPIC",
+        "1 TITLE: Bohemian Rhapsody -> BOHEMIAN RHAPSODY",
+        "2 GENRE: Pop -> POP",
+        "4 ALBUM: Help! -> HELP!",
+        "4 ALBUMARTIST: The Beatles -> THE BEATLES",
+        "4 ARTIST: The Beatles -> THE BEATLES",
+        "4 COMMENT: 50% off, 'quoted' -> 50% OFF, 'QUOTED'",
+        "4 MOOD: calm -> CALM",
+        "4 TITLE: Yesterday -> YESTERDAY",
+        "5 ALBUM: Hot Space -> HOT SPACE",
+        "5 ALBUMARTIST: Queen -> QUEEN",
+        "5 ARTIST: Queen / David Bowie -> QUEEN / DAVID BOWIE",
+        "5 GENRE: Rock -> ROCK",
+        "5 TITLE: under pressure (AND more) -> UNDER PRESSURE (AND MORE)"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"case\",\"field\":\"artist\",\"with\":\"lower\"}]",
+      "changes": [
+        "1 ARTIST: Queen -> queen",
+        "4 ARTIST: The Beatles -> the beatles",
+        "5 ARTIST: Queen / David Bowie -> queen / david bowie"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"set\",\"field\":\"title\",\"text\":\"'  a  \u3000 b '\"},{\"do\":\"trim\",\"field\":\"*\"}]",
+      "changes": [
+        "1 TITLE: Bohemian Rhapsody -> a b",
+        "2 TITLE: 晴天 -> a b",
+        "3 TITLE:  -> a b",
+        "4 TITLE: Yesterday -> a b",
+        "5 TITLE: under pressure (AND more) -> a b"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"set\",\"field\":\"title\",\"text\":\"  \"}]",
+      "changes": [
+        "1 TITLE: Bohemian Rhapsody -> ",
+        "2 TITLE: 晴天 -> ",
+        "4 TITLE: Yesterday -> ",
+        "5 TITLE: under pressure (AND more) -> "
+      ]
+    },
+    {
+      "script": "[{\"do\":\"set\",\"field\":\"date\",\"text\":\"1999-12-31\"},{\"do\":\"set\",\"field\":\"comment\",\"text\":\"%date% %year%\"}]",
+      "changes": [
+        "1 COMMENT:  -> 1999-12-31 1999",
+        "1 DATE: 1975-11-21 -> 1999-12-31",
+        "2 COMMENT:  -> 1999-12-31 1999",
+        "2 DATE: 2003 -> 1999-12-31",
+        "3 COMMENT:  -> 1999-12-31 1999",
+        "3 DATE:  -> 1999-12-31",
+        "4 COMMENT: 50% off, 'quoted' -> 1999-12-31 1999",
+        "4 DATE: 1965 -> 1999-12-31",
+        "5 COMMENT:  -> 1999-12-31 1999",
+        "5 DATE: 1982 -> 1999-12-31"
+      ]
+    },
+    {
+      "script": "[{\"do\":\"nosuch\"},7,{\"do\":\"remove\",\"field\":\"GENRE\"}]",
+      "changes": [
+        "1 GENRE: Rock / Progressive Rock -> ",
+        "2 GENRE: Pop -> ",
+        "5 GENRE: Rock -> "
+      ]
+    }
+  ],
+  "guesses": [
+    [
+      "%artist% - %title%",
+      "/m/Queen - Under Pressure - Live.flac",
+      "ARTIST=Queen|TITLE=Under Pressure - Live"
+    ],
+    [
+      "%tracknumber%. %title%",
+      "D:\\m\\07. A.B.mp3",
+      "TRACKNUMBER=7|TITLE=A.B"
+    ],
+    [
+      "%tracknumber%. %title%",
+      "x. y.mp3",
+      "none"
+    ],
+    [
+      "%artist%/%album%/%title%",
+      "/m/A/B/C.d.ogg",
+      "ARTIST=A|ALBUM=B|TITLE=C.d"
+    ],
+    [
+      "%year% %album%/%dummy% %title%",
+      "/1999 Best [of]/01 (x) y.wav",
+      "DATE=1999|ALBUM=Best [of]|TITLE=(x) y"
+    ],
+    [
+      "%title% [%comment%]",
+      "/a b [c+d].mp3",
+      "TITLE=a b|COMMENT=c+d"
+    ],
+    [
+      "%album%/%title%",
+      "song.mp3",
+      "none"
+    ],
+    [
+      "%discnumber%-%tracknumber% %title%",
+      "/2-011 t.mp3",
+      "DISCNUMBER=2|TRACKNUMBER=11|TITLE=t"
+    ],
+    [
+      "(%date%) %title%",
+      "/(2003) 晴天.mp3",
+      "DATE=2003|TITLE=晴天"
+    ],
+    [
+      "%title%",
+      "/.hidden",
+      "TITLE=.hidden"
+    ]
+  ],
+  "formats": [
+    {
+      "name": "Flac",
+      "shown": "FLAC",
+      "ending": ".flac",
+      "qualities": [
+        "L8",
+        "L0",
+        "L5",
+        "L12"
+      ],
+      "bits": [
+        16,
+        24
+      ],
+      "rates": [
+        8000,
+        22050,
+        37800,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000,
+        352800
+      ]
+    },
+    {
+      "name": "Alac",
+      "shown": "ALAC",
+      "ending": ".m4a",
+      "qualities": [
+        ""
+      ],
+      "bits": [
+        16,
+        24
+      ],
+      "rates": [
+        8000,
+        22050,
+        37800,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000,
+        352800
+      ]
+    },
+    {
+      "name": "Wav",
+      "shown": "WAV",
+      "ending": ".wav",
+      "qualities": [
+        ""
+      ],
+      "bits": [
+        16,
+        24,
+        32
+      ],
+      "rates": [
+        8000,
+        22050,
+        37800,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000,
+        705600
+      ]
+    },
+    {
+      "name": "WavPack",
+      "shown": "WavPack",
+      "ending": ".wv",
+      "qualities": [
+        "L1",
+        "L0",
+        "L3",
+        "L6"
+      ],
+      "bits": [
+        16,
+        24,
+        32
+      ],
+      "rates": [
+        8000,
+        22050,
+        37800,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        176400,
+        192000,
+        352800,
+        384000,
+        705600
+      ]
+    },
+    {
+      "name": "Mp3",
+      "shown": "MP3",
+      "ending": ".mp3",
+      "qualities": [
+        "V0",
+        "V2",
+        "V4",
+        "320",
+        "256",
+        "192",
+        "128"
+      ],
+      "bits": [],
+      "rates": [
+        8000,
+        22050,
+        44100,
+        44100,
+        48000,
+        32000,
+        44100,
+        48000,
+        44100,
+        48000,
+        44100,
+        48000,
+        44100
+      ]
+    },
+    {
+      "name": "Aac",
+      "shown": "AAC",
+      "ending": ".m4a",
+      "qualities": [
+        "256",
+        "320",
+        "192",
+        "160",
+        "128",
+        "96"
+      ],
+      "bits": [],
+      "rates": [
+        8000,
+        22050,
+        44100,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        88200,
+        96000,
+        88200,
+        96000,
+        88200
+      ]
+    },
+    {
+      "name": "Opus",
+      "shown": "Opus",
+      "ending": ".opus",
+      "qualities": [
+        "160",
+        "256",
+        "192",
+        "128",
+        "96",
+        "64"
+      ],
+      "bits": [],
+      "rates": [
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000,
+        48000
+      ]
+    },
+    {
+      "name": "Vorbis",
+      "shown": "Ogg Vorbis",
+      "ending": ".ogg",
+      "qualities": [
+        "Q6",
+        "Q10",
+        "Q8",
+        "Q5",
+        "Q3",
+        "Q0"
+      ],
+      "bits": [],
+      "rates": [
+        8000,
+        22050,
+        37800,
+        44100,
+        48000,
+        64000,
+        88200,
+        96000,
+        176400,
+        192000,
+        176400,
+        192000,
+        176400
+      ]
+    }
+  ],
+  "rates": [
+    8000,
+    22050,
+    37800,
+    44100,
+    48000,
+    64000,
+    88200,
+    96000,
+    176400,
+    192000,
+    352800,
+    384000,
+    705600
+  ],
+  "specs": [
+    "Flac 44100/2/16 -> 44100/2/16/L8 exact",
+    "Flac 96000/6/24 -> 96000/6/24/L8 exact",
+    "Flac 48000/2/0 -> 48000/2/16/L8 changed",
+    "Flac 2822400/2/1 -> 176400/2/24/L8 changed",
+    "Flac 192000/1/32 -> 192000/1/24/L8 changed",
+    "Flac 44100/2/20 -> 44100/2/24/L8 exact",
+    "Alac 44100/2/16 -> 44100/2/16/ exact",
+    "Alac 96000/6/24 -> 96000/6/24/ exact",
+    "Alac 48000/2/0 -> 48000/2/16/ changed",
+    "Alac 2822400/2/1 -> 176400/2/24/ changed",
+    "Alac 192000/1/32 -> 192000/1/24/ changed",
+    "Alac 44100/2/20 -> 44100/2/24/ exact",
+    "Wav 44100/2/16 -> 44100/2/16/ exact",
+    "Wav 96000/6/24 -> 96000/6/24/ exact",
+    "Wav 48000/2/0 -> 48000/2/16/ changed",
+    "Wav 2822400/2/1 -> 176400/2/24/ changed",
+    "Wav 192000/1/32 -> 192000/1/32/ exact",
+    "Wav 44100/2/20 -> 44100/2/24/ exact",
+    "WavPack 44100/2/16 -> 44100/2/16/L1 exact",
+    "WavPack 96000/6/24 -> 96000/6/24/L1 exact",
+    "WavPack 48000/2/0 -> 48000/2/16/L1 changed",
+    "WavPack 2822400/2/1 -> 176400/2/24/L1 changed",
+    "WavPack 192000/1/32 -> 192000/1/32/L1 exact",
+    "WavPack 44100/2/20 -> 44100/2/24/L1 exact",
+    "Mp3 44100/2/16 -> 44100/2/0/V0 changed",
+    "Mp3 96000/6/24 -> 48000/2/0/V0 changed",
+    "Mp3 48000/2/0 -> 48000/2/0/V0 changed",
+    "Mp3 2822400/2/1 -> 44100/2/0/V0 changed",
+    "Mp3 192000/1/32 -> 48000/1/0/V0 changed",
+    "Mp3 44100/2/20 -> 44100/2/0/V0 changed",
+    "Aac 44100/2/16 -> 44100/2/0/256 changed",
+    "Aac 96000/6/24 -> 96000/6/0/256 changed",
+    "Aac 48000/2/0 -> 48000/2/0/256 changed",
+    "Aac 2822400/2/1 -> 88200/2/0/256 changed",
+    "Aac 192000/1/32 -> 96000/1/0/256 changed",
+    "Aac 44100/2/20 -> 44100/2/0/256 changed",
+    "Opus 44100/2/16 -> 48000/2/0/160 changed",
+    "Opus 96000/6/24 -> 48000/6/0/160 changed",
+    "Opus 48000/2/0 -> 48000/2/0/160 changed",
+    "Opus 2822400/2/1 -> 48000/2/0/160 changed",
+    "Opus 192000/1/32 -> 48000/1/0/160 changed",
+    "Opus 44100/2/20 -> 48000/2/0/160 changed",
+    "Vorbis 44100/2/16 -> 44100/2/0/Q6 changed",
+    "Vorbis 96000/6/24 -> 96000/6/0/Q6 changed",
+    "Vorbis 48000/2/0 -> 48000/2/0/Q6 changed",
+    "Vorbis 2822400/2/1 -> 176400/2/0/Q6 changed",
+    "Vorbis 192000/1/32 -> 192000/1/0/Q6 changed",
+    "Vorbis 44100/2/20 -> 44100/2/0/Q6 changed"
+  ],
+  "presets": [
+    [
+      "[{\"name\":\"a\",\"format\":\"Mp3\",\"quality\":\"V2\",\"rate\":44100,\"channels\":1,\"pattern\":\"%title%\",\"tags\":false,\"cover\":false,\"effects\":true,\"gain\":\"Album\",\"merge\":true,\"exists\":\"Number\"},{\"name\":\"a\",\"format\":\"Flac\"},{\"name\":\" \",\"format\":\"Flac\"},{\"name\":\"b\",\"format\":\"Nope\"},{\"name\":\"c\",\"format\":\"Wav\",\"bits\":32,\"quality\":\"V9\"},{\"name\":\"d\",\"format\":\"Alac\",\"bits\":32,\"rate\":-5,\"exists\":\"x\",\"gain\":\"x\"},{\"name\":\"e\",\"format\":\"Opus\",\"bits\":16,\"channels\":99}]",
+      "[{\"name\":\"a\",\"format\":\"Mp3\",\"quality\":\"V2\",\"bits\":0,\"rate\":44100,\"channels\":1,\"pattern\":\"%title%\",\"tags\":false,\"cover\":false,\"effects\":true,\"gain\":\"Album\",\"merge\":true,\"exists\":\"Number\"},{\"name\":\"c\",\"format\":\"Wav\",\"quality\":\"\",\"bits\":32,\"rate\":0,\"channels\":0,\"pattern\":\"[%tracknumber% - ]%title%\",\"tags\":true,\"cover\":true,\"effects\":false,\"gain\":\"Off\",\"merge\":false,\"exists\":\"Skip\"},{\"name\":\"d\",\"format\":\"Alac\",\"quality\":\"\",\"bits\":0,\"rate\":0,\"channels\":0,\"pattern\":\"[%tracknumber% - ]%title%\",\"tags\":true,\"cover\":true,\"effects\":false,\"gain\":\"Off\",\"merge\":false,\"exists\":\"Skip\"},{\"name\":\"e\",\"format\":\"Opus\",\"quality\":\"160\",\"bits\":0,\"rate\":0,\"channels\":0,\"pattern\":\"[%tracknumber% - ]%title%\",\"tags\":true,\"cover\":true,\"effects\":false,\"gain\":\"Off\",\"merge\":false,\"exists\":\"Skip\"}]"
+    ],
+    [
+      "{}",
+      "[]"
+    ],
+    [
+      "nonsense",
+      "[]"
+    ],
+    [
+      "[]",
+      "[]"
+    ]
+  ],
+  "cue": "REM GENRE \"Rock\"\r\nREM DATE 1999\r\nPERFORMER \"Band\"\r\nTITLE \"Album\"\r\nFILE \"a 'b'.flac\" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE \"One\"\r\n    PERFORMER \"Band\"\r\n    INDEX 01 00:00:00\r\n  TRACK 02 AUDIO\r\n    TITLE \"Two '2'\"\r\n    INDEX 01 03:21:30\r\n  TRACK 03 AUDIO\r\n    PERFORMER \"Guest\"\r\n    INDEX 01 100:00:01\r\n",
+  "chances": [
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      5,
+      5,
+      0.03125
+    ],
+    [
+      8,
+      10,
+      0.0546875
+    ],
+    [
+      12,
+      16,
+      0.038406372
+    ],
+    [
+      0,
+      7,
+      1
+    ],
+    [
+      50,
+      100,
+      0.539794619
+    ]
+  ],
+  "queries": [
+    "release:\"Hot \\\"Space\\\"\" AND artist:\"Queen\" OR (release:\"Hot \\\"Space\\\"\" AND artist:\"Queen\" AND tracks:11)",
+    "release:\"a\\\\b\"",
+    "",
+    "recording:\"y\" AND artist:\"x\"",
+    "recording:\"y\""
+  ],
+  "replies": {
+    "releases": "{\"count\":3,\"releases\":[{\"id\":\"r1\",\"score\":100,\"title\":\"Hot Space\",\"artist-credit\":[{\"name\":\"Queen\",\"artist\":{\"id\":\"q\",\"name\":\"Queen\"}}],\"date\":\"1982-05-21\",\"country\":\"GB\",\"track-count\":3,\"media\":[{\"format\":\"12\\\" Vinyl\",\"track-count\":3}]},{\"id\":\"r2\",\"title\":\"Hot Space\",\"artist-credit\":[{\"name\":\"\",\"joinphrase\":\" & \",\"artist\":{\"name\":\"Queen\"}},{\"name\":\"Friends\"}],\"media\":[{\"format\":\"CD\",\"track-count\":2},{\"track-count\":4},{\"format\":\"DVD\"}]},{\"title\":\"no id\"}]}",
+    "songs": "{\"recordings\":[{\"id\":\"s1\",\"score\":98,\"title\":\"Yesterday\",\"artist-credit\":[{\"name\":\"The Beatles\"}],\"releases\":[{\"id\":\"r7\",\"title\":\"Help!\",\"date\":\"1965\"},{\"id\":\"r8\",\"title\":\"1962–1966\",\"artist-credit\":[{\"name\":\"Various\"}]}]},{\"id\":\"s2\",\"score\":50,\"releases\":[{\"id\":\"r7\",\"title\":\"Help! again\"}]},{\"id\":\"s3\"}]}",
+    "release": "{\"id\":\"r1\",\"title\":\"Hot Space\",\"date\":\"1982-05-21\",\"country\":\"GB\",\"barcode\":\"0123\",\"artist-credit\":[{\"name\":\"Queen\",\"artist\":{\"id\":\"q\"}}],\"release-group\":{\"id\":\"g1\",\"genres\":[{\"name\":\"pop\",\"count\":1},{\"name\":\"funk rock\",\"count\":4}]},\"label-info\":[{\"catalog-number\":\"EMA 797\",\"label\":{\"name\":\"EMI\"}}],\"media\":[{\"position\":1,\"tracks\":[{\"id\":\"t1\",\"position\":1,\"title\":\"Staying Power\",\"length\":250000,\"recording\":{\"id\":\"c1\",\"title\":\"x\"}},{\"id\":\"t2\",\"position\":2,\"recording\":{\"id\":\"c2\",\"title\":\"Bohemian Rhapsody\",\"length\":354000}}]},{\"position\":2,\"tracks\":[{\"id\":\"t3\",\"position\":1,\"title\":\"Under Pressure\",\"length\":null,\"artist-credit\":[{\"name\":\"Queen\",\"joinphrase\":\" & \"},{\"name\":\"David Bowie\"}],\"recording\":{\"id\":\"c3\"}},{\"id\":\"t4\",\"position\":3,\"title\":\"晴天！\",\"length\":268000,\"recording\":{\"id\":\"c4\"}}]}]}",
+    "sound": "{\"status\":\"ok\",\"results\":[{\"id\":\"f1\",\"score\":0.5,\"recordings\":[{\"id\":\"c9\",\"title\":\"Low\",\"artists\":[{\"name\":\"A\"}]}]},{\"id\":\"f2\",\"score\":0.97,\"recordings\":[{\"id\":\"c3\",\"title\":\"Under Pressure\",\"artists\":[{\"name\":\"Queen\",\"joinphrase\":\" & \"},{\"name\":\"David Bowie\"}],\"releases\":[{\"id\":\"r1\"},{\"id\":\"r2\"}]},{\"id\":\"c0\"}]},{\"id\":\"f3\",\"score\":0.9}]}"
+  },
+  "hits": [
+    "r1|Hot Space|Queen|1982-05-21|GB|12\" Vinyl|3|100",
+    "r2|Hot Space|Queen & Friends|||CD + DVD|6|0"
+  ],
+  "songHits": [
+    "r7|Help!|The Beatles|1965|||0|98",
+    "r8|1962–1966|Various||||0|98"
+  ],
+  "release": "r1|g1|Hot Space|Queen|q|1982-05-21|GB|EMI|EMA 797|0123|Funk Rock",
+  "tracks": [
+    "1|1|Staying Power|Queen|250000|c1|t1",
+    "1|2|Bohemian Rhapsody|Queen|354000|c2|t2",
+    "2|1|Under Pressure|Queen & David Bowie|0|c3|t3",
+    "2|3|晴天！|Queen|268000|c4|t4"
+  ],
+  "tags": [
+    "ALBUM=Hot Space|ALBUMARTIST=Queen|ARTIST=Queen|BARCODE=0123|CATALOGNUMBER=EMA 797|DATE=1982-05-21|DISCNUMBER=1|GENRE=Funk Rock|LABEL=EMI|MUSICBRAINZ_ALBUMARTISTID=q|MUSICBRAINZ_ALBUMID=r1|MUSICBRAINZ_RELEASEGROUPID=g1|MUSICBRAINZ_RELEASETRACKID=t1|MUSICBRAINZ_TRACKID=c1|TITLE=Staying Power|TOTALDISCS=2|TOTALTRACKS=2|TRACKNUMBER=1",
+    "ALBUM=Hot Space|ALBUMARTIST=Queen|ARTIST=Queen|BARCODE=0123|CATALOGNUMBER=EMA 797|DATE=1982-05-21|DISCNUMBER=1|GENRE=Funk Rock|LABEL=EMI|MUSICBRAINZ_ALBUMARTISTID=q|MUSICBRAINZ_ALBUMID=r1|MUSICBRAINZ_RELEASEGROUPID=g1|MUSICBRAINZ_RELEASETRACKID=t2|MUSICBRAINZ_TRACKID=c2|TITLE=Bohemian Rhapsody|TOTALDISCS=2|TOTALTRACKS=2|TRACKNUMBER=2",
+    "ALBUM=Hot Space|ALBUMARTIST=Queen|ARTIST=Queen & David Bowie|BARCODE=0123|CATALOGNUMBER=EMA 797|DATE=1982-05-21|DISCNUMBER=2|GENRE=Funk Rock|LABEL=EMI|MUSICBRAINZ_ALBUMARTISTID=q|MUSICBRAINZ_ALBUMID=r1|MUSICBRAINZ_RELEASEGROUPID=g1|MUSICBRAINZ_RELEASETRACKID=t3|MUSICBRAINZ_TRACKID=c3|TITLE=Under Pressure|TOTALDISCS=2|TOTALTRACKS=2|TRACKNUMBER=1",
+    "ALBUM=Hot Space|ALBUMARTIST=Queen|ARTIST=Queen|BARCODE=0123|CATALOGNUMBER=EMA 797|DATE=1982-05-21|DISCNUMBER=2|GENRE=Funk Rock|LABEL=EMI|MUSICBRAINZ_ALBUMARTISTID=q|MUSICBRAINZ_ALBUMID=r1|MUSICBRAINZ_RELEASEGROUPID=g1|MUSICBRAINZ_RELEASETRACKID=t4|MUSICBRAINZ_TRACKID=c4|TITLE=晴天！|TOTALDISCS=2|TOTALTRACKS=2|TRACKNUMBER=3"
+  ],
+  "match": [
+    1,
+    3,
+    -1,
+    -1,
+    2
+  ],
+  "likeness": [
+    [
+      0.09375,
+      0.7936,
+      0.24375,
+      0
+    ],
+    [
+      0,
+      0,
+      0.15,
+      0.98
+    ],
+    [
+      0.083333,
+      0.0625,
+      0.265385,
+      0
+    ],
+    [
+      0.041667,
+      0.125,
+      0.226923,
+      0
+    ],
+    [
+      0.075,
+      0.1,
+      0.475,
+      0
+    ]
+  ],
+  "sound": [
+    "f2|0.97|c3|Under Pressure|Queen & David Bowie|r1,r2",
+    "f1|0.5|c9|Low|A|"
+  ]
+}

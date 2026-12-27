@@ -17,6 +17,34 @@ public sealed record TagEdit
     public string? Lyrics { get; init; }
     /// <summary>Empty array removes the cover.</summary>
     public byte[]? Cover { get; init; }
+    /// <summary>Any other tag by its name in capitals. Several values are joined with " / "; empty ones remove the tag.</summary>
+    public IReadOnlyDictionary<string, string>? Fields { get; init; }
+
+    /// <summary>Sorts names and values into the properties above.</summary>
+    public static TagEdit From(IReadOnlyDictionary<string, string> tags)
+    {
+        string? Text(string name) => tags.GetValueOrDefault(name);
+        int? Number(string name) => Text(name) is { } v ? (int)Math.Clamp(TitleFormat.Int(v), 0, 99999) : null;
+        var own = new HashSet<string> { TagFields.Title, TagFields.Artist, TagFields.Album, TagFields.AlbumArtist, TagFields.Genre, TagFields.Composer, TagFields.TrackNo, TagFields.DiscNo, "LYRICS" };
+        return new TagEdit
+        {
+            Title = Text(TagFields.Title), Artist = Text(TagFields.Artist), Album = Text(TagFields.Album), AlbumArtist = Text(TagFields.AlbumArtist), Genre = Text(TagFields.Genre),
+            Composer = Text(TagFields.Composer), TrackNo = Number(TagFields.TrackNo), DiscNo = Number(TagFields.DiscNo), Lyrics = Text("LYRICS"),
+            Year = Text(TagFields.Date) is { } date ? (int)TitleFormat.Int(date.Length > 4 ? date[..4] : date) : null,
+            Fields = tags.Where(t => !own.Contains(t.Key)).ToDictionary(),
+        };
+    }
+
+    public static Dictionary<string, string> GainTags(ReplayGain gain)
+    {
+        var all = new Dictionary<string, string>();
+        void Put(string name, double? v, string form, string unit) { if (v is { } n) all[name] = n.ToString(form, System.Globalization.CultureInfo.InvariantCulture) + unit; }
+        Put("REPLAYGAIN_TRACK_GAIN", gain.TrackDb, "0.00", " dB");
+        Put("REPLAYGAIN_TRACK_PEAK", gain.TrackPeak, "0.000000", "");
+        Put("REPLAYGAIN_ALBUM_GAIN", gain.AlbumDb, "0.00", " dB");
+        Put("REPLAYGAIN_ALBUM_PEAK", gain.AlbumPeak, "0.000000", "");
+        return all;
+    }
 }
 
 public static class TagService
@@ -174,7 +202,7 @@ public static class TagService
             catch (Exception e) when (e is not IOException) { throw new NotSupportedException(Tr("这个文件里的标签结构不规范，无法安全改写", "The tags in this file are malformed and cannot be rewritten safely"), e); }
             using (file)
             {
-                Apply(file.Tag, edit);
+                Apply(file, edit);
                 file.Save();
             }
 
@@ -189,6 +217,28 @@ public static class TagService
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    /// <summary>Tags for a file that was just made and that nobody has yet. No copy is needed for those.</summary>
+    internal static void WriteNew(string path, TagEdit edit)
+    {
+        using var file = TagLib.File.Create(path);
+        Apply(file, edit);
+        file.Save();
+    }
+
+    /// <summary>Everything a file says, long values included, for handing it on to another file.</summary>
+    internal static SortedDictionary<string, string> ReadAll(Track track)
+    {
+        var tags = TagFields.Of(track);
+        if (track.IsNetwork || track.IsCue) return tags;
+        try
+        {
+            using var file = TagLib.File.Create(track.Uri, TagLib.ReadStyle.None);
+            foreach (var (name, value) in ExtraTags.Read(file, true).Items) tags[name] = value;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { /* what the library knows has to do */ }
+        return tags;
     }
 
     /// <summary>
@@ -230,8 +280,9 @@ public static class TagService
         return changed;
     }
 
-    private static void Apply(TagLib.Tag tag, TagEdit e)
+    internal static void Apply(TagLib.File file, TagEdit e)
     {
+        var tag = file.Tag;
         if (e.Title != null) tag.Title = e.Title;
         if (e.Artist != null) tag.Performers = Split(e.Artist);
         if (e.Album != null) tag.Album = e.Album;
@@ -245,6 +296,21 @@ public static class TagService
         if (e.Cover != null)
             tag.Pictures = e.Cover.Length == 0 ? []
                 : [new TagLib.Picture(new TagLib.ByteVector(e.Cover)) { Type = TagLib.PictureType.FrontCover }];
+        foreach (var (name, value) in e.Fields ?? new Dictionary<string, string>())
+        {
+            uint Count() => (uint)Math.Clamp(TitleFormat.Int(value), 0, 9999);
+            double Level() => double.TryParse(value.Split(' ')[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : double.NaN;
+            switch (name)
+            {
+                case "TOTALTRACKS": tag.TrackCount = Count(); break;
+                case "TOTALDISCS": tag.DiscCount = Count(); break;
+                case "REPLAYGAIN_TRACK_GAIN": tag.ReplayGainTrackGain = Level(); break;
+                case "REPLAYGAIN_TRACK_PEAK": tag.ReplayGainTrackPeak = Level(); break;
+                case "REPLAYGAIN_ALBUM_GAIN": tag.ReplayGainAlbumGain = Level(); break;
+                case "REPLAYGAIN_ALBUM_PEAK": tag.ReplayGainAlbumPeak = Level(); break;
+                default: ExtraTags.Write(file, name, Split(value)); break;
+            }
+        }
     }
 
     private static string[] Split(string s) =>

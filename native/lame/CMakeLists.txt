@@ -1,0 +1,10 @@
+# LAME comes with autotools only. This builds its encoder, unchanged, for whatever cmake is aimed at.
+cmake_minimum_required(VERSION 3.22)
+project(mp3lame C)
+file(GLOB SOURCES "${LAME}/libmp3lame/*.c")
+add_library(mp3lame STATIC ${SOURCES})
+target_include_directories(mp3lame PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${LAME}/include" "${LAME}/libmp3lame")
+target_compile_definitions(mp3lame PRIVATE HAVE_CONFIG_H)
+target_compile_options(mp3lame PRIVATE -w)
+install(TARGETS mp3lame ARCHIVE DESTINATION lib)
+install(FILES "${LAME}/include/lame.h" DESTINATION include/lame)

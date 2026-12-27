@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds audio-only, LGPL FFmpeg shared libraries for Android.
-# Run from the MSYS2 shell (needs make):  build-ffmpeg-android.sh [abi ...]
+# Run from the MSYS2 MINGW64 shell (needs make, and gcc for tools that run while building):  build-ffmpeg-android.sh [abi ...]
 set -euo pipefail
+CODECS_HERE="$(cd "$(dirname "$0")" && pwd)"
+source "$CODECS_HERE/codecs.sh"
 
 OP_TOOLS=${OP_TOOLS:-/f/oldplayer-tools}
 VER=8.1.4
@@ -10,6 +12,8 @@ SRC="$OP_TOOLS/ffmpeg-$VER"
 OUT="$OP_TOOLS/ffmpeg-android"
 NDK_BIN="$OP_TOOLS/ndk/toolchains/llvm/prebuilt/windows-x86_64/bin"
 export TMPDIR="$OP_TOOLS/tmp"
+export PATH="$OP_TOOLS/cmake/bin:$PATH"
+fetch_codecs "$OP_TOOLS/download" "$OP_TOOLS/codecs"
 
 ABIS=("$@")
 [ ${#ABIS[@]} -gt 0 ] || ABIS=(arm64-v8a armeabi-v7a x86_64)
@@ -38,20 +42,14 @@ for abi in "${ABIS[@]}"; do
     "$NDK_BIN/llvm-ar.exe" rcs "$mod/libopenmpt.a" "$mod"/*.o
     rm -f "$mod"/*.o
   fi
+  # Writing MP3, Opus and Vorbis, and fingerprints. Static as well, so they end up inside FFmpeg's own libraries.
+  codecs="$OP_TOOLS/build-codecs/$abi"
+  echo "=== $abi: codecs"
+  build_codecs "$OP_TOOLS/codecs" "$codecs" "$codecs/work" \
+    "-DCMAKE_TOOLCHAIN_FILE=$(cygpath -m "$OP_TOOLS/ndk")/build/cmake/android.toolchain.cmake" "-DANDROID_ABI=$abi" "-DANDROID_PLATFORM=android-$API" -DANDROID_STL=c++_static
+
   # FFmpeg only finds the library through pkg-config, which answers these few questions.
-  cat > "$mod/pkg-config" <<END
-#!/bin/sh
-case "\$*" in
-  --version) echo 1.0; exit 0 ;;
-  *libopenmpt*) ;;
-  *) exit 1 ;;
-esac
-case "\$1" in
-  --cflags) echo "-I$OP_TOOLS/openmpt/src" ;;
-  --libs) echo "-L$mod -lopenmpt -lc++_static -lc++abi -lz -lm" ;;
-esac
-END
-  chmod +x "$mod/pkg-config"
+  write_pkg_config "$mod/pkg-config" "$codecs" "-lc++_static -lc++abi" "-I$OP_TOOLS/openmpt/src|-L$mod -lopenmpt -lc++_static -lc++abi -lz -lm"
   # FFmpeg adds -lstdc++, which would mean libc++_shared.so. Found first, this turns it into the static one.
   echo 'INPUT(-lc++_static -lc++abi)' > "$mod/libc++.a"
 
@@ -59,7 +57,7 @@ END
   rm -rf "$build"; mkdir -p "$build"; cd "$build"
   echo "=== $abi: configure"
 
-  # Every audio decoder/demuxer/parser stays in; video, encoders, muxers, filters and network go.
+  # Every audio decoder/demuxer/parser stays in; video, filters, network and all but a few encoders and muxers go.
   # Network files reach FFmpeg through our own AVIO callbacks.
   "$SRC/configure" \
     --prefix="$OUT/$abi" \
@@ -75,13 +73,15 @@ END
     --disable-network --disable-encoders --disable-muxers --disable-bsfs \
     --disable-hwaccels --disable-vulkan --disable-mediacodec --disable-jni \
     --disable-protocols --enable-protocol=file \
-    --enable-libopenmpt --pkg-config="$mod/pkg-config" \
-    --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,--as-needed" \
-    ${extra[@]+"${extra[@]}"} > configure.log 2>&1 || { tail -40 configure.log ffbuild/config.log; exit 1; }
+    --enable-libopenmpt "${CODEC_FLAGS[@]}" --pkg-config="$mod/pkg-config" \
+    --extra-cflags="-I$codecs/include" \
+    --extra-ldflags="-L$codecs/lib -Wl,-z,max-page-size=16384 -Wl,--as-needed" \
+    ${extra[@]+"${extra[@]}"} > configure.log 2>&1 || { tail -n 20 configure.log; tail -n 40 ffbuild/config.log; exit 1; }
   grep -E '^License|^Enabled decoders' configure.log || true
+  grep -E '^#define CONFIG_(FLAC|ALAC|AAC|WAVPACK|LIBMP3LAME|LIBOPUS|LIBVORBIS)_ENCODER' config_components.h
 
   echo "=== $abi: make"
-  make -j"${JOBS:-$(nproc)}" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -20 make.log; exit 1; }
+  make -j"${JOBS:-$(nproc)}" > make.log 2>&1 || { grep -nE 'error|Error' make.log | head -20; tail -n 20 make.log; exit 1; }
   rm -rf "${OUT:?}/$abi"
   make install > install.log 2>&1
   # Anything beyond these is not on the phone and not in the APK.

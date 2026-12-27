@@ -64,6 +64,29 @@ public sealed partial record CueSheet(string Album, string AlbumArtist, string G
         return new CueSheet(album, albumArtist, genre, year, result);
     }
 
+    /// <summary>A sheet for one file that holds all of the tracks. Read back by <see cref="Parse"/>, shared/testdata/tools.json checks it.</summary>
+    public static string Write(string file, string album, string albumArtist, string genre, int year, IReadOnlyList<(string Title, string Artist, TimeSpan Start)> tracks)
+    {
+        static string Quoted(string s) => $"\"{s.Replace('"', '\'').Replace('\n', ' ').Replace('\r', ' ')}\"";
+        var text = new System.Text.StringBuilder();
+        void Line(string s) => text.Append(s).Append("\r\n");
+        if (genre.Length > 0) Line($"REM GENRE {Quoted(genre)}");
+        if (year > 0) Line($"REM DATE {year}");
+        if (albumArtist.Length > 0) Line($"PERFORMER {Quoted(albumArtist)}");
+        if (album.Length > 0) Line($"TITLE {Quoted(album)}");
+        Line($"FILE {Quoted(file)} WAVE");
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var t = tracks[i];
+            Line($"  TRACK {i + 1:00} AUDIO");
+            if (t.Title.Length > 0) Line($"    TITLE {Quoted(t.Title)}");
+            if (t.Artist.Length > 0) Line($"    PERFORMER {Quoted(t.Artist)}");
+            var frames = (long)Math.Round(t.Start.TotalSeconds * 75);
+            Line($"    INDEX 01 {frames / 4500:00}:{frames / 75 % 60:00}:{frames % 75:00}");
+        }
+        return text.ToString();
+    }
+
     private static string Value(string s)
     {
         var m = ValueRegex().Match(s.Trim());

@@ -1,7 +1,7 @@
 namespace OldPlayer.Core.Library;
 
 /// <summary>
-/// Reads the tags TagLib# has no property for. Names follow TagLib's property map, which the Android version reads,
+/// Reads and writes the tags TagLib# has no property for. Names follow TagLib's property map, which the Android version reads,
 /// so a search written on one side finds the same songs on the other.
 /// </summary>
 internal static class ExtraTags
@@ -20,9 +20,65 @@ internal static class ExtraTags
         ["soal"] = "ALBUMSORT", ["soar"] = "ARTISTSORT", ["sonm"] = "TITLESORT", ["soaa"] = "ALBUMARTISTSORT",
     };
 
-    public static TagSet Read(TagLib.File file)
+    /// <summary>What MusicBrainz tags are called where names are written out. Elsewhere they have no spaces.</summary>
+    private static readonly Dictionary<string, string> SpokenNames = new()
     {
-        try { return TagSet.From(All(file).ToList()); }
+        ["MUSICBRAINZ_ALBUMID"] = "MusicBrainz Album Id", ["MUSICBRAINZ_ARTISTID"] = "MusicBrainz Artist Id", ["MUSICBRAINZ_ALBUMARTISTID"] = "MusicBrainz Album Artist Id",
+        ["MUSICBRAINZ_RELEASEGROUPID"] = "MusicBrainz Release Group Id", ["MUSICBRAINZ_RELEASETRACKID"] = "MusicBrainz Release Track Id", ["MUSICBRAINZ_TRACKID"] = "MusicBrainz Track Id",
+        ["MUSICBRAINZ_DISCID"] = "MusicBrainz Disc Id", ["ACOUSTID_ID"] = "Acoustid Id", ["ACOUSTID_FINGERPRINT"] = "Acoustid Fingerprint",
+    };
+
+    /// <summary>Replaces a tag, under whatever name the file has it. No values remove it.</summary>
+    public static void Write(TagLib.File file, string name, string[] values)
+    {
+        bool Same(string? raw) => raw != null && TagSet.NameOf(raw.Trim('\0')) == name;
+        var spoken = SpokenNames.GetValueOrDefault(name, name);
+        if (file.GetTag(TagLib.TagTypes.Id3v2) is TagLib.Id3v2.Tag id3)
+        {
+            var id = Id3Names.FirstOrDefault(p => p.Value == name).Key;
+            foreach (var old in id3.GetFrames().ToArray())
+                if (old is TagLib.Id3v2.UserTextInformationFrame own ? Same(own.Description)
+                    : old is TagLib.Id3v2.TextInformationFrame ? id != null && Id3Names.GetValueOrDefault(old.FrameId.ToString()) == name
+                    : old is TagLib.Id3v2.CommentsFrame { Description: null or "" } && name == "COMMENT") id3.RemoveFrame(old);
+            if (values.Length == 0) { }
+            else if (name == "COMMENT") id3.AddFrame(new TagLib.Id3v2.CommentsFrame("", "eng", TagLib.StringType.UTF16) { Text = string.Join(" / ", values) });
+            else if (id != null) id3.AddFrame(new TagLib.Id3v2.TextInformationFrame(id, TagLib.StringType.UTF16) { Text = values });
+            else id3.AddFrame(new TagLib.Id3v2.UserTextInformationFrame(spoken, TagLib.StringType.UTF16) { Text = values });
+        }
+        if (file.GetTag(TagLib.TagTypes.Xiph) is TagLib.Ogg.XiphComment xiph)
+        {
+            foreach (var old in xiph.Where(Same).ToArray()) xiph.RemoveField(old);
+            if (values.Length > 0) xiph.SetField(name, values);
+        }
+        if (file.GetTag(TagLib.TagTypes.Ape) is TagLib.Ape.Tag ape)
+        {
+            foreach (var old in ape.Where(Same).ToArray()) ape.RemoveItem(old);
+            if (values.Length > 0) ape.SetValue(name, values);
+        }
+        if (file.GetTag(TagLib.TagTypes.Apple) is TagLib.Mpeg4.AppleTag apple)
+        {
+            if (name == "BPM") apple.BeatsPerMinute = values.Length > 0 ? (uint)Math.Clamp(TitleFormat.Int(values[0]), 0, 65535) : 0;
+            else if (AppleNames.FirstOrDefault(p => p.Value == name).Key is { } box) apple.SetText(new TagLib.ByteVector(System.Text.Encoding.Latin1.GetBytes(box)), values);
+            else
+            {
+                foreach (var old in apple.Where(b => b.BoxType.ToString(TagLib.StringType.Latin1) == "----").ToArray())
+                    if (Same(old.Children?.OfType<TagLib.Mpeg4.AppleAdditionalInfoBox>().FirstOrDefault(b => b.BoxType.ToString(TagLib.StringType.Latin1) == "name")?.Text)
+                        && old.Children!.OfType<TagLib.Mpeg4.AppleAdditionalInfoBox>().ToArray() is [var mean, var called, ..])
+                        apple.SetDashBox(mean.Text.Trim('\0'), called.Text.Trim('\0'), "");
+                if (values.Length > 0) apple.SetDashBox("com.apple.iTunes", spoken, string.Join(" / ", values));
+            }
+        }
+        if (file.GetTag(TagLib.TagTypes.Asf) is TagLib.Asf.Tag asf)
+        {
+            var known = asf.ExtendedContentDescriptionObject.Select(d => d.Name).Where(Same).ToArray();
+            foreach (var old in known) asf.RemoveDescriptors(old);
+            if (values.Length > 0) asf.SetDescriptors(known.FirstOrDefault() ?? name, [.. values.Select(v => new TagLib.Asf.ContentDescriptor(known.FirstOrDefault() ?? name, v))]);
+        }
+    }
+
+    public static TagSet Read(TagLib.File file, bool whole = false)
+    {
+        try { return TagSet.From(All(file).ToList(), whole); }
         catch (Exception e) when (e is TagLib.CorruptFileException or ArgumentException or IndexOutOfRangeException or OverflowException or NullReferenceException)
         {
             return TagSet.Empty; // extras are never worth losing the song for

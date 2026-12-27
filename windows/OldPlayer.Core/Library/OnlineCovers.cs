@@ -87,26 +87,12 @@ public static class OnlineCovers
         try
         {
             var query = artist.Length > 0 ? $"releasegroup:\"{EscapeQuery(album)}\" AND artist:\"{EscapeQuery(artist)}\"" : $"releasegroup:\"{EscapeQuery(album)}\"";
-            string mbJson;
-            await RateGate.WaitAsync(cancel);
-            try
-            {
-                var wait = TimeSpan.FromMilliseconds(1100) - (DateTimeOffset.UtcNow - _lastQuery);
-                if (wait > TimeSpan.Zero) await Task.Delay(wait, cancel);
-                _lastQuery = DateTimeOffset.UtcNow;
-                var url = $"https://musicbrainz.org/ws/2/release-group/?query={Uri.EscapeDataString(query)}&fmt=json&limit=3";
-                mbJson = await Http.GetStringAsync(url, cancel);
-            }
-            finally { RateGate.Release(); }
+            var mbJson = await AskMusicBrainz($"release-group/?query={Uri.EscapeDataString(query)}&fmt=json&limit=3", cancel);
 
             var mbid = ParseMbid(mbJson);
             if (mbid is null) return null;
 
-            using var resp = await Http.GetAsync($"https://coverartarchive.org/release-group/{mbid}/front-500", HttpCompletionOption.ResponseHeadersRead, cancel);
-            if (!resp.IsSuccessStatusCode) return null;
-            if (resp.Content.Headers.ContentLength is > MaxBytes) return null;
-            var bytes = await resp.Content.ReadAsByteArrayAsync(cancel);
-            return bytes.Length is > 0 and <= MaxBytes ? bytes : null;
+            return await Front($"release-group/{mbid}/front-500", cancel);
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException && !cancel.IsCancellationRequested)
         {
@@ -114,5 +100,28 @@ public static class OnlineCovers
         }
     }
 
-    private static string EscapeQuery(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+    /// <summary>One question a second, whoever asks: that is what MusicBrainz wants.</summary>
+    internal static async Task<string> AskMusicBrainz(string path, CancellationToken cancel)
+    {
+        await RateGate.WaitAsync(cancel);
+        try
+        {
+            var wait = TimeSpan.FromMilliseconds(1100) - (DateTimeOffset.UtcNow - _lastQuery);
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, cancel);
+            _lastQuery = DateTimeOffset.UtcNow;
+            return await Http.GetStringAsync("https://musicbrainz.org/ws/2/" + path, cancel);
+        }
+        finally { RateGate.Release(); }
+    }
+
+    /// <summary>A picture from the Cover Art Archive; null when it has none.</summary>
+    internal static async Task<byte[]?> Front(string path, CancellationToken cancel)
+    {
+        using var resp = await Http.GetAsync("https://coverartarchive.org/" + path, HttpCompletionOption.ResponseHeadersRead, cancel);
+        if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength is > MaxBytes) return null;
+        var bytes = await resp.Content.ReadAsByteArrayAsync(cancel);
+        return bytes.Length is > 0 and <= MaxBytes ? bytes : null;
+    }
+
+    internal static string EscapeQuery(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
 }

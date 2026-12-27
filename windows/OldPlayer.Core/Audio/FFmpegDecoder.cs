@@ -62,13 +62,19 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         }
     }
 
-    public FFmpegDecoder(string path, bool dop = false) : this(path, null, dop) { }
+    /// <summary>Looks at every checksum there is, to find damage rather than to play over it.</summary>
+    private readonly bool _strict;
+    /// <summary>Pieces that did not decode.</summary>
+    public int Damage => _damage + _unread;
 
-    public FFmpegDecoder(Stream input, string nameHint, bool dop = false) : this(nameHint, input, dop) { }
+    public FFmpegDecoder(string path, bool dop = false, bool strict = false) : this(path, null, dop, strict) { }
 
-    private FFmpegDecoder(string name, Stream? input, bool dop)
+    public FFmpegDecoder(Stream input, string nameHint, bool dop = false, bool strict = false) : this(nameHint, input, dop, strict) { }
+
+    private FFmpegDecoder(string name, Stream? input, bool dop, bool strict)
     {
         _input = input;
+        _strict = strict;
         try
         {
             Open(name);
@@ -144,6 +150,7 @@ public sealed unsafe class FFmpegDecoder : IDisposable
         Check(ffmpeg.avcodec_parameters_to_context(_codec, _stream->codecpar), Tr("解码参数无效", "Invalid decoder parameters"));
         // Needed for the decoder to trim encoder delay and padding, which is what makes MP3/AAC gapless.
         _codec->pkt_timebase = _stream->time_base;
+        if (_strict) _codec->err_recognition = ffmpeg.AV_EF_CRCCHECK | ffmpeg.AV_EF_BITSTREAM | ffmpeg.AV_EF_BUFFER | ffmpeg.AV_EF_EXPLODE;
         Check(ffmpeg.avcodec_open2(_codec, decoder, null), Tr("解码器打开失败", "Cannot open the decoder"));
 
         _packet = ffmpeg.av_packet_alloc();
@@ -277,12 +284,15 @@ public sealed unsafe class FFmpegDecoder : IDisposable
                 continue;
             }
             // A damaged packet is dropped so one bad frame does not end the song.
-            ffmpeg.avcodec_send_packet(_codec, _packet);
+            if (ffmpeg.avcodec_send_packet(_codec, _packet) is < 0 and var sent && sent != ffmpeg.AVERROR(ffmpeg.EAGAIN)) _unread++;
             ffmpeg.av_packet_unref(_packet);
         }
     }
 
-    private int _damage;
+    /// <summary>What a FLAC file says about itself, the checksum of its music at the end; empty for other formats.</summary>
+    public byte[] StreamInfo => _stream->codecpar is var par && par->codec_id == AVCodecID.AV_CODEC_ID_FLAC && par->extradata_size >= 34 ? new Span<byte>(par->extradata, 34).ToArray() : [];
+
+    private int _damage, _unread;
 
     private void SkipDamage(int error)
     {
