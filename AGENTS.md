@@ -14,10 +14,15 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 当前状态（2026-12-27，分支 `library-query`，已并入 `main` 的 1.13.0）
 
-- **`main`（1.13.0，`f3aaf31`）已并入 `library-query`**，`main` 本身没有改动。下面的“1.13、1.14、1.15、1.16”是本分支四个阶段的计划编号，不是已发布的版本；分支内容还没有发布。
+- **`main`（1.13.0，`f3aaf31`）已并入 `library-query`（`65246f0`）**，`main` 本身没有改动。下面的“1.13、1.14、1.15、1.16”是本分支四个阶段的计划编号，不是已发布的版本；分支内容还没有发布。
   - 歌词只留一行读音和一组开关：文件自带的音译优先，没有时在本机生成。见 [lyrics](docs/cards/lyrics.md)。
   - 智能过渡与本分支的变调、片段循环、续播、淡入淡出、SoX 重采样一起工作的规则见 [playback](docs/cards/playback.md)。
-  - 合并后的测试：Windows 268/268；Android `:core` 107 项（`SmbTest` 跳过）、`:app` 32 项，全部无失败。看过八套 Windows 皮肤的歌词和中英文设置页，以及安卓的歌词、播放页和车载界面截图。iOS 等构建结果。实时人声分离测试在机器很忙时会失败，单独重跑即可。
+  - `c719f99` 补齐三端备份兼容：旧测试版 `lyricRoman`/`lyricTranslation` 可正常回退读取，与主线 `showReading`/`showTranslation` 同时存在时优先主线字段。
+  - 合并及兼容修复后的验证：
+    - Windows：隔离 `VoiceTests`/`MixTests` 共用的 `VoiceNet.Open` 静态加载器并 `try/finally` 恢复后，全套 **269/269 通过**，定向复跑 `VoiceTests`+`MixTests` 17 项全部通过（待提交）。
+    - Android（`c719f99` 单 worker）：`:core` **108 项无失败（1 项 `SmbTest` 跳过）**（含 `lyricSwitchesAcceptOldNamesButPreferCurrentValues`）、`:app` **32 项全部通过**，`app-debug.apk` 重编成功（`101,893,062` 字节）。看过安卓歌词、播放页和 8 套皮肤车载界面截图。
+    - iOS：run `52089432197`（`c719f99`）的 `media` + `ios` 全部通过，`swift test` **94 项无失败（1 项跳过）**（含 `testLyricSwitchesAcceptOldNamesButPreferCurrentValues`），arm64 无签名 IPA 编译成功（`29,536,012` 字节）。run `52082195534`（`65246f0`）模拟器截图（61 张 + `take.mp4`，无错误日志）已目检文件工具、歌词/读音/翻译、播放设置、打轴、分享图、Selfie Sing 及 8 套皮肤车载界面。
+    - 双端安装包校验（`packages.py`）：iOS IPA 与 Android APK 校验和、版本（`1.13.0`/`11300`）、arm64 架构 / 3 种 ABI（24 个原生库）及内置 `voice.bin`、`readings.dat`、`licences.txt` 均与源码逐字节一致。
 - **第四阶段文件工具已接入三端**。使用方法和系统限制见[文件工具](docs/wiki/file-tools.md)。Windows 自带 FFmpeg，Android 三种 ABI 已重编。移动端使用 `shared/media/`，iOS 通过 `CMedia`、`MediaFile` 和 `OPMedia.xcframework` 接入 FFmpeg 与 TagLib。
 - Windows 全套 248 项通过，Android 内核 103 项通过、1 项跳过，界面 29 项通过。已检查 Windows 八套皮肤中英文截图、Android 手机和平板工具页。iOS 运行 `52074903040`（提交 `b351672`）全部成功：`swift test` 89 项无失败、1 项跳过，无签名 IPA 含 arm64 的 `OPMedia.framework`，模拟器里看过七个文件工具页和设置页（只看了英文，没有实际点按执行转换、写标签或移动）。
 - GitHub 的 Apple Silicon Mac 经常排不到，约 15 分钟后任务会被取消，重跑即可。`media` 任务放在 Intel 上；只有模拟器截图 `look` 需要 Apple Silicon。

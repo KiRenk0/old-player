@@ -26,10 +26,10 @@ verified: e85faa1
 - **显示只有一种样子**，没有样式可选：大字靠左，正在唱的行亮，其余按距离变暗变模糊，停在视图高度的 0.3 处；≥ 4 秒的间奏显示三个点。
 - `LyricMotion`（三端各一份）管行的位置：弹簧 k=100、c=16.7，下面的行依次晚 0.05 秒出发；`LyricFlow` 管词的排版、扫光边缘、字母起伏和发光。界面只测量和绘制：`LyricsView.cs`、`LyricPainter.kt`、`LyricPainter.swift`。
 - 逐词变亮的条件：歌词自带逐字时间，**或者**唱歌已打开（这时由 `KaraokeWords()` 按字词分配时间）。否则整行变亮。
-- **读音行**（三端）：原文下面一行罗马字或拼音，界面只显示 `LyricLine.Reading`（带逐词时间，与原文的词一起亮）。有 `Roman` 时由它排成，没有时在本机生成。编辑和写出只用 `Roman`，所以生成的读音不会被存进歌词。`Readings` + `shared/readings/readings.dat`（2.4 MB，由 `native/make-readings.py` 生成）。
+- **读音行**（三端）：原文下面一行罗马字或拼音，界面只显示 `LyricLine.Reading`（带逐词时间，与原文的词一起亮）。有 `Roman` 时由它排成，没有时在本机生成。编辑和写出只用 `Roman`，所以生成的读音不会被存进歌词。`Readings` + `shared/readings/readings.dat`（约 6.5 MiB，由 `native/make-readings.py` 生成）。
   - 日语：缩减的 IPADIC + 维特比 → 平文式罗马字；中文：短语 + 相邻字 → 拼音；韩语：文化观光部式，含音变；俄语、希腊语等按表转写。
   - 不认识的文字（如泰语）只有歌词自带音译时才有读音行。
-  - 三个开关：`ShowReading`、`ShowTranslation`（默认开）、`ChineseReading`（中文歌词标拼音，默认只在英文界面打开）。入口：歌词旁的“文A”按钮、设置、车载界面的“更多”。前两个进入备份。`LyricLook.Roman` 和 `Translation` 不单独保存，取自这两个开关。
+  - 三个开关：`ShowReading`、`ShowTranslation`（默认开）、`ChineseReading`（中文歌词标拼音，默认只在英文界面打开）。入口：歌词旁的“文A”按钮、设置、车载界面的“更多”。读音和翻译开关以 `showReading`、`showTranslation` 进入备份。三端兼容旧测试版的 `lyricRoman`、`lyricTranslation`，新旧字段同时存在时优先用新字段。`LyricLook.Roman` 和 `Translation` 跟随这两个开关。
   - 准确率：日语 92.5% 的句子全对（同一测试集上 MeCab 是 92.1%），中文多音字 96.9%。人名、当て字、一字多训仍会错。
 - **Selfie Sing**（三端）：摄像头 + 歌词 + 人声滑块 + 录制 MP4（1280×720 或 720×1280，30 帧）。`TakeMixer` 把“听到的歌”和麦克风按时钟对齐。画面效果只有 `SelfieEffect.All` 四个颜色矩阵。没有摄像头时用模糊封面，没有麦克风时只录歌。文件只存在本机。
   - Windows：`SelfieSingWindow`、`TakeRecorder.cs`（MediaTranscoder）→ `视频\Old Player`。

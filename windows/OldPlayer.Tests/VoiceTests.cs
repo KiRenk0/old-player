@@ -5,7 +5,12 @@ using Xunit.Abstractions;
 
 namespace OldPlayer.Tests;
 
+// These tests replace the process-wide model loader. Real-time playback also needs the CPU to itself.
+[CollectionDefinition("Voice model", DisableParallelization = true)]
+public sealed class VoiceModelCollection { }
+
 /// <summary>Taking the voice out of the music. shared/testdata/voice.json holds what ONNX Runtime gets from the same network.</summary>
+[Collection("Voice model")]
 public class VoiceTests(ITestOutputHelper log)
 {
     internal static readonly string Shared = FindShared();
@@ -45,7 +50,17 @@ public class VoiceTests(ITestOutputHelper log)
     /// <summary>Plays through the engine like a listener would and takes off the silence it started with.</summary>
     private static (float[] Heard, SingState State) Play(string file, float level, bool sing = true)
     {
-        VoiceNet.Open = () => File.OpenRead(Path.Combine(Shared, "sing", "voice.bin"));
+        var previous = VoiceNet.Open;
+        try
+        {
+            VoiceNet.Open = () => File.OpenRead(Path.Combine(Shared, "sing", "voice.bin"));
+            return PlayWithModel(file, level, sing);
+        }
+        finally { VoiceNet.Open = previous; }
+    }
+
+    private static (float[] Heard, SingState State) PlayWithModel(string file, float level, bool sing)
+    {
         var heard = new List<float>();
         using var done = new ManualResetEventSlim();
         using var engine = new PlaybackEngine(_ => null, (r, f) => new FakeOutput(r, f, heard));

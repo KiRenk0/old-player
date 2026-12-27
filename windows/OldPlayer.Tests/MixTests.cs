@@ -7,6 +7,7 @@ namespace OldPlayer.Tests;
 /// Joins made-up songs. shared/testdata/mix.json holds what is decided for them; the C++ port for Android and iOS
 /// (native/mix-check.cpp) must come to the same. Set OP_WRITE_TESTDATA=1 to write it anew after a deliberate change.
 /// </summary>
+[Collection("Voice model")]
 public class MixTests
 {
     private const int Rate = 44100;
@@ -205,6 +206,7 @@ public class MixTests
         var (a, _) = Song(120, 46, 0.1, 0, 0, 0, 0);
         var (b, _) = Song(123, 46, 0.3, 0, 0, 0, 0);
         string one = Save("a", a), two = Save("b", b);
+        var previous = VoiceNet.Open;
         try
         {
             PlayItem first = Item(one, 1), second = Item(two, 5);
@@ -232,7 +234,7 @@ public class MixTests
             for (var i = 2 * (int)plan.Resume + Rate; i < b.Length; i += 997) Assert.Equal(b[i], all[begin + cut + plan.Samples.Length + i - 2 * (int)plan.Resume], 0.0005f);
             lock (started) Assert.Equal([one, two], started);
         }
-        finally { File.Delete(one); File.Delete(two); }
+        finally { VoiceNet.Open = previous; File.Delete(one); File.Delete(two); }
     }
 
     /// <summary>The way into a song is worked out for its beginning, so one that goes on elsewhere follows plainly.</summary>
