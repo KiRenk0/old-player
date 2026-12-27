@@ -97,8 +97,13 @@ public struct PictureInk: LyricInk {
             context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: alpha))
             CTLineDraw(line, context)
         case .fade(let from, let to, let light, let dark):
-            context.setTextDrawingMode(.clip)
+            // CTLineDraw takes no notice of a clipping text mode, so the letters are drawn apart and the light is laid into them.
+            let size = Double(CTFontGetSize(font)), width = CTLineGetTypographicBounds(line, nil, nil, nil)
+            context.beginTransparencyLayer(in: CGRect(x: x - size * 0.3, y: baseline - size * 1.3, width: width + size * 0.6, height: size * 1.9), auxiliaryInfo: nil)
+            defer { context.endTransparencyLayer() }
+            context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
             CTLineDraw(line, context)
+            context.setBlendMode(.sourceIn)
             let colors = [CGColor(srgbRed: 1, green: 1, blue: 1, alpha: light), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: dark)]
             if let space = CGColorSpace(name: CGColorSpace.sRGB), let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) {
                 context.drawLinearGradient(gradient, start: CGPoint(x: from, y: 0), end: CGPoint(x: to, y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])

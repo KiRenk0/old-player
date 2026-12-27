@@ -21,8 +21,9 @@
 - **可视化效果**：炼金术、波形、条形、海雾、火焰风暴、环境、电池，共 14 个，两端共用同一套着色器。
 - **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
-- **歌词与卡拉 OK**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词；**三端均支持逐字卡拉 OK 动画**，可选 **Apple Music 样式**（柔光逐字浮动 + `• • •` 间奏提示）、**老式卡拉 OK / KTV 样式**（粗描边青金擦除 + `3 · 2 · 1` 倒计时）与标准样式；Windows 桌面歌词，Android 悬浮歌词。在线查找（LRCLIB）默认关闭。
-- **唱歌模式与 Selfie Sing**：三端内置**本机实时人声衰减**（Apple Music 唱歌 / Sing：零延迟 3 段 TPT SVF 自适应 Mid/Side，`0%–100%` 实时人声滑块，极低 CPU 开销）以及 **Selfie Sing 摄像头舞台**（5 种舞台滤镜、镜像/切镜、无摄像头时自动降级为封面舞台背景）。
+- **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词。三端都按 Apple Music 的方式显示：大字滚动，逐字扫光，长音发光，对唱分左右，和声用小字，间奏显示三个点。Windows 有桌面歌词，Android 有悬浮歌词。在线查找（LRCLIB）默认关闭。
+- **唱歌**：边播放边用神经网络把人声从歌曲里分离出来，人声音量从 0% 到 100% 随时调节，伴奏不受影响。全部在本机计算，不联网。
+- **Selfie Sing**：对着摄像头跟着歌词唱，录成带歌词的 MP4 短片，可以分享。文件只存在你的设备上；录制时戴耳机效果最好。
 - **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、多时间范围本地听歌统计与 **Last.fm 听歌记录及统计**（默认关闭）、1080×1920 听歌年报。
 - **流媒体下载**：把 QQ音乐、网易云音乐、酷狗、酷我等软件下载的普通音频（MP3、FLAC、M4A、OGG）加入曲库播放。Windows 自动查找下载文件夹，Android 在常见位置打开文件夹选择器，iOS 从“文件”或电脑导入。会员歌曲常见的加密格式和 YouTube Music 的离线内容不能播放，扫描时会说明原因。
 - **插件**：用一个 JSON 文件加上可选的 JavaScript，增加可视化效果、均衡器预设、歌词来源、歌曲菜单命令和听歌记录。同一个插件两端通用，见[编写插件](docs/plugins.md)。

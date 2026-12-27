@@ -2,7 +2,7 @@
 id: lyrics
 title: 歌词
 when: 改歌词解析、查找或显示
-files: [windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
+files: [windows/OldPlayer.Core/Lyrics/LyricMotion.cs, windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
 verified: e85faa1
 ---
 
@@ -16,8 +16,14 @@ verified: e85faa1
 - 编码：UTF-8 → Shift-JIS（含假名时）→ GB18030 → Big5。
 - 每首歌单独保存歌词时间偏移 `lyric_offset_ms`（存于数据库，重扫保留）；界面调整和点击歌词跳转均按当前歌曲的偏移计算。
 - 在线歌词（LRCLIB）两端都有磁盘缓存，按 `SHA-1(artist + "\n" + title + "\n" + durationMs/4000)` 存入缓存目录的 `lyrics/`。
-- **逐字卡拉OK样式**（Windows / Android / iOS 三端）：`LyricStyle` 支持 `apple`（Apple Music 逐字柔光、微浮与 `• • •` 间奏圆点，默认）、`retro`（老式卡拉OK粗描边青金擦除与 `3 · 2 · 1` 倒计时）和 `standard`（标准简洁）。若歌词自带逐字时间则直接使用；若仅有整行时间，则由 `LyricLine.KaraokeWords()` 按中日韩单字 / 英文单词确定性拆分并均匀分配时长。`LyricStyle` 已加入 `BackupSettings` 可选字段。
-- **Selfie Sing 唱歌舞台**（三端）：Windows 使用 WinRT `MediaCapture`（仅视频，不影响 WASAPI），Android 使用 Camera2 → GPU `TextureView`（零拷贝，`ColorMatrixColorFilter` 滤镜），iOS 使用 `AVCaptureSession`（仅视频，`automaticallyConfiguresApplicationAudioSession = false`，不中断 `AVAudioEngine`）→ `AVCaptureVideoPreviewLayer`。无摄像头或未授权时自动降级为封面舞台背景，并支持 5 种滤镜（自然/霓虹舞台/复古 KTV/黑白/暖光）。
+- 对唱：LRC 行首 `v1:` / `v2:`、TTML `ttm:agent` → `LyricLine.Right`（第二个人靠右）。和声：LRC `[bg:<…>…]`、TTML `x-bg` → `LyricLine.Background`，括号去掉。
+- **显示只有一种样子**，没有样式可选：大字靠左，正在唱的行亮，其余按距离变暗变模糊，停在视图高度的 0.3 处；≥ 4 秒的间奏显示三个点。
+- `LyricMotion`（三端各一份）管行的位置：弹簧 k=100、c=16.7，下面的行依次晚 0.05 秒出发；`LyricFlow` 管词的排版、扫光边缘、字母起伏和发光。界面只测量和绘制：`LyricsView.cs`、`LyricPainter.kt`、`LyricPainter.swift`。
+- 逐词变亮的条件：歌词自带逐字时间，**或者**唱歌已打开（这时由 `KaraokeWords()` 按字词分配时间）。否则整行变亮。
+- **Selfie Sing**（三端）：摄像头 + 歌词 + 人声滑块 + 录制 MP4（1280×720 或 720×1280，30 帧）。`TakeMixer` 把“听到的歌”和麦克风按时钟对齐。画面效果只有 `SelfieEffect.All` 四个颜色矩阵。没有摄像头时用模糊封面，没有麦克风时只录歌。文件只存在本机。
+  - Windows：`SelfieSingWindow`、`TakeRecorder.cs`（MediaTranscoder）→ `视频\Old Player`。
+  - Android：`SelfieStage.kt`（Camera2 → GLES → 屏幕和编码器）、`TakeRecorder.kt`（MediaCodec）→ `Movies/Old Player`。外放时用系统回声消除。
+  - iOS：`SelfieStage.swift`、`TakeRecorder.swift`（AVAssetWriter）→ “文件”里的 `Old Player/Selfie Sing`。没有回声消除，提示用户戴耳机。
 
 ## 不变式
 

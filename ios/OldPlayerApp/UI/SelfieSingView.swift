@@ -231,6 +231,7 @@ enum SelfieTest {
         }
         await store.rescan(force: true)
         if let track = store.tracks.first { store.play(tracks: [track]) }
+        while store.repeatMode != .all { store.cycleRepeat() }
         store.setSing(enabled: true, vocalLevel: 0.3)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         store.showSelfieSing = !lyricsOnly
@@ -238,9 +239,9 @@ enum SelfieTest {
 
     static func run(record: () -> Void) async {
         guard running else { return }
-        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
         record()
-        try? await Task.sleep(nanoseconds: 12_000_000_000)
+        try? await Task.sleep(nanoseconds: 25_000_000_000)
         record()
     }
 }

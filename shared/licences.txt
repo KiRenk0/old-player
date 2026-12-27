@@ -2,6 +2,10 @@ Old Player uses the open-source software listed here. The licence texts follow a
 
 The LGPL parts (FFmpeg, TagLib, TagLibSharp) are separate library files that you may replace with your own builds. Their source code is at the addresses given; native/build-ffmpeg-android.sh in the source of Old Player shows how the Android build of FFmpeg was made, from unchanged sources.
 
+Spleeter, pretrained 2-stem model (weights rounded to 8 bits)  [Windows, Android, iOS]
+MIT · © 2019-present Deezer SA
+https://github.com/deezer/spleeter
+
 FFmpeg 8.1, LGPL shared build by BtbN  [Windows]
 LGPL 3.0 · © the FFmpeg developers
 https://ffmpeg.org, https://github.com/BtbN/FFmpeg-Builds

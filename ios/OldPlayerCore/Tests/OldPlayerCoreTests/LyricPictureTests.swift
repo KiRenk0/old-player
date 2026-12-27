@@ -52,6 +52,8 @@ final class LyricPictureTests: XCTestCase {
             painter(at: ms, width: 720, height: 560, em: 50, plain: true).draw(&ink, height: 560, byWord: false)
             let image = try XCTUnwrap(c.makeImage())
             try keep(image, name)
+            // Nothing but letters: beside them the background stays as it was.
+            XCTAssertLessThan(try light(image, CGRect(x: 0, y: 0, width: 10, height: 560)), 60, name)
             // The line being sung stands at three tenths of the height and is the brightest.
             if ms == 9900 { XCTAssertGreaterThan(try light(image, CGRect(x: 0, y: 168, width: 300, height: 64)), 240) }
         }

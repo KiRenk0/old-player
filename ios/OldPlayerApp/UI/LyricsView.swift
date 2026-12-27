@@ -219,7 +219,7 @@ struct VocalControl: View {
     }
 
     private func microphone(_ color: Color) -> some View {
-        Image(systemName: "music.mic").font(.system(size: 19, weight: .semibold)).foregroundColor(color)
+        Image(systemName: "mic.fill").font(.system(size: 19, weight: .semibold)).foregroundColor(color)
             .opacity(faint ? 0.35 : 1)
             .frame(width: round, height: round)
     }

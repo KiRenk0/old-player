@@ -26,6 +26,7 @@ The LGPL parts (FFmpeg, TagLib, TagLibSharp) are separate library files that you
 
 # name and version, where, licence, holder, source
 PARTS = [
+    ("Spleeter, pretrained 2-stem model (weights rounded to 8 bits)", "Windows, Android, iOS", "MIT", "2019-present Deezer SA", "https://github.com/deezer/spleeter"),
     ("FFmpeg 8.1, LGPL shared build by BtbN", "Windows", "LGPL 3.0", "the FFmpeg developers", "https://ffmpeg.org, https://github.com/BtbN/FFmpeg-Builds\n(this build also contains the libraries named there, among them libopenmpt, game-music-emu, soxr and dav1d)"),
     ("FFmpeg 8.1.4, audio only", "Android", "LGPL 2.1 or later", "the FFmpeg developers", "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz"),
     ("libopenmpt 0.8.11", "Android", "BSD 3-Clause", "OpenMPT Project Developers and Contributors, Olivier Lapicque", "https://lib.openmpt.org"),

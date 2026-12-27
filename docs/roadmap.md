@@ -42,6 +42,9 @@
 **歌词**
 
 - [x] W A 每首歌单独调整歌词时间。现在是所有歌共用一个值
+- [x] W A iOS 歌词按 Apple Music 的方式滚动和逐字变亮，对唱分左右，和声另起小字
+- [x] W A iOS 唱歌：边放边分离人声，人声音量可调；Selfie Sing 可以录成短片
+- [ ] iOS Selfie Sing 外放录制时的回声消除（Android 用系统的，Windows 也还没有）
 - [x] W 保存在线找到的歌词。Android 已经会保存，Windows 每次都重新查找
 
 **已知的问题**

@@ -18,6 +18,8 @@ ios/
 │   │   ├── TextFile.swift       # BOM / UTF-8 / Shift-JIS / GB18030 / Big5 / Latin-1 解码
 │   │   ├── CueSheet.swift       # CUE 分轨解析（75 fps）
 │   │   ├── Lyrics.swift         # LRC / 逐字增强 LRC / SPL / SRT / TTML 解析
+│   │   ├── LyricMotion.swift、LyricPainter.swift # 歌词动画与绘制（屏幕和录制共用）
+│   │   ├── SongStream.swift、Take.swift # 环形缓冲播放引擎 + 人声分离；录制混音（C++ 网络在 CVoice）
 │   │   ├── Dsp.swift            # 10 段 EQ、Limiter、ReplayGain、AudioTap
 │   │   ├── Loudness.swift       # EBU R128 / ITU-R BS.1770-4 响度测量
 │   │   ├── LibraryDb.swift      # SQLite3 C API（v3 表结构 + v1→v2→v3 迁移 + setAlbumGain）
@@ -50,7 +52,7 @@ ios/
     ├── OldPlayerApp.swift       # @main 入口、6 个独立 fileImporter、TrackInfoSheet、onOpenURL、Toast
     ├── Info.plist               # 后台音频、文件共享、打开音频文档、本地网络与 Bonjour、媒体库权限
     ├── Assets.xcassets/         # AppIcon.appiconset（1024×1024 不透明 RGB AppIcon-1024.png → Assets.car）
-    ├── Engine/                  # 双卡座 AVAudioEngine（含系统音乐引擎回退）、MediaLibrarySync（含 512 MB PCM .caf 缓存）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
+    ├── Engine/                  # AudioEngineController（SongStream + 系统音乐引擎回退）、SelfieStage、TakeRecorder、MediaLibrarySync（含 512 MB PCM .caf 缓存）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
     ├── Visuals/                 # Metal 着色器（OldPlayerViz.metal）+ MTKView 渲染器
     ├── UI/                      # SharedUI（AirPlayRoutePicker/TrackInfoSheet/IndexStrip/BatchSelectionBar）、CoverFlowView、SettingsSheet、YearReportView、ToolsSheets（含 CastSheetView 与官方插件目录）
     └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin（6/7 代拉丝铝原版风格 + UIKit 原生低延迟转盘防误触/惯性滚动/真实电量/菱形拖进度）、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
@@ -60,7 +62,7 @@ ios/
 
 - **零重复共享数据**：`ios/project.yml` 直接引用 `../shared/viz-presets.json`、`../shared/eq-presets.json` 和 `../shared/plugin-api.js`（均置于 `sources` 并设 `buildPhase: resources`），并链接 `JavaScriptCore.framework`、`Security.framework`、`Network.framework`。
 - **凭据安全与默认离线**：WebDAV / Subsonic / WebDAV 同步密码、Last.fm `apiSecret` & `sessionKey` 以及插件 `kind: "secret"` 设置均存入 iOS **Keychain**（`KeychainStore`）；在线歌词、在线封面、Last.fm、插件目录、检查更新均默认关闭或仅在用户点击时发起请求。
-- **双卡座 AVAudioEngine**：`playerA` / `playerB` → `deckMixer` → `timePitch` → 10 段 `eqNode` → 16 段 `parametricEqNode` → `mainMixerNode`（含 `AudioTap`）。当 `crossfadeSeconds > 0.1` 时平滑 50 ms 交叉淡入淡出，否则无缝预排下一曲；支持 ReplayGain 前级增益（-6~+6 dB）与 EBU R128 曲库响度扫描。
+- **播放引擎**：`SongStream`（解码线程 → 5 秒环形缓冲，与另外两端同构，含无缝、淡化、人声分离）→ `AVAudioSourceNode` → `timePitch` → 10 段 `eqNode` → 16 段 `parametricEqNode` → `mainMixerNode`（`AudioTap`）。
 - **系统媒体库同步与双引擎播放（`MediaLibrarySync`）**：默认关闭，用户开启并授权 `NSAppleMusicUsageDescription` 后，将 iPhone「音乐」/ Finder / 爱思助手同步歌曲与播放列表以 `media://item/<persistentID>` 写入 `library.db`（本地 `LibraryScanner` 仅清理 `file://` 失效记录，避免误删媒体库与网络曲目）。非 DRM 本地曲目通过 `AVAssetReader → AVAssetWriter` 解码至 512 MB LRU `.caf` 缓存走 `AVAudioEngine`（保留 EQ、AutoEq、ReplayGain、Crossfade 与 Metal 可视化）；受版权保护的 FairPlay DRM / Apple Music 云端曲目自动回退至 `MPMusicPlayerController.applicationMusicPlayer` 播放（iCloud 云端曲目默认关闭）。
 - **局域网投送**：`AirPlayRoutePicker`（`AVRoutePickerView`）负责 AirPlay 2 无线音频路由；`CastMediaServer`（`Network.framework` `NWListener` 随机端口与令牌路径）配合 `DlnaCaster` 支持 DLNA/UPnP 投送与 `206 Partial Content` 拖动播放。
 - **Metal 坐标系**：`OldPlayerViz.metal` 保持与 OpenGL 相同的 `vUv`（左下 `(0,0)`、右上 `(1,1)`），仅在采样 `uPrev` 渲染目标纹理时翻转 Y（`1.0 - uv.y`）；暂停时冻结帧与 `AudioAnalyzer`。
@@ -72,7 +74,8 @@ Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workf
 1. `swift test --package-path ios/OldPlayerCore`（覆盖 `SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
 3. `xcodebuild` 编译无签名 Release `.app`（`generic/platform=iOS`，`arm64`）
-4. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`
+4. 手动运行时加 `-f look=true`，另有一个任务在模拟器里放一首合成的歌，保存歌词和 Selfie Sing 的截图与录制的短片（产物 `look`）
+5. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`、`voice.bin`
 
 ## 真机实测记录（iPhone 12，iOS 27.4 / `24D5036h`）
 
