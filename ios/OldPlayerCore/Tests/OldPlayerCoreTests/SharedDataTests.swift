@@ -55,15 +55,69 @@ final class SharedDataTests: XCTestCase {
                 let wantTrans = (want["translation"] is NSNull) ? nil : (want["translation"] as? String)
                 XCTAssertEqual(got.translation, wantTrans, "case \(n) line \(i) translation")
 
-                let wantWords = (want["words"] as? [[String: Any]]) ?? []
-                XCTAssertEqual(got.words.count, wantWords.count, "case \(n) line \(i) words count")
-                for (wIdx, ww) in wantWords.enumerated() {
-                    let gw = got.words[wIdx]
-                    XCTAssertEqual(gw.startMs, ww["start"] as? Int, "case \(n) line \(i) word \(wIdx) start")
-                    XCTAssertEqual(gw.endMs, ww["end"] as? Int, "case \(n) line \(i) word \(wIdx) end")
-                    XCTAssertEqual(gw.text, ww["text"] as? String, "case \(n) line \(i) word \(wIdx) text")
-                }
+                check(got.words, want["words"], "case \(n) line \(i)")
+                XCTAssertEqual(got.right, want["right"] as? Bool, "case \(n) line \(i) right")
+                let back = want["background"] as? [String: Any]
+                XCTAssertEqual(got.background?.startMs, back?["start"] as? Int, "case \(n) line \(i) background")
+                XCTAssertEqual(got.background?.endMs, back?["end"] as? Int, "case \(n) line \(i) background")
+                XCTAssertEqual(got.background?.text, back?["text"] as? String, "case \(n) line \(i) background")
+                if let back { check(got.background?.words ?? [], back["words"], "case \(n) line \(i) background") }
             }
+        }
+    }
+
+    private func check(_ got: [LyricWord], _ want: Any?, _ place: String) {
+        let want = (want as? [[String: Any]]) ?? []
+        XCTAssertEqual(got.count, want.count, "\(place) words count")
+        for (g, w) in zip(got, want) {
+            XCTAssertEqual(g.startMs, w["start"] as? Int, "\(place) word start")
+            XCTAssertEqual(g.endMs, w["end"] as? Int, "\(place) word end")
+            XCTAssertEqual(g.text, w["text"] as? String, "\(place) word text")
+        }
+    }
+
+    private func near(_ got: [Double], _ want: Any?, _ place: String) throws {
+        let want = try XCTUnwrap(want as? [NSNumber], place).map(\.doubleValue)
+        XCTAssertEqual(got.count, want.count, place)
+        for (g, w) in zip(got, want) { XCTAssertEqual(g, w, accuracy: 0.0015, place) }
+    }
+
+    func testLyricMotion() throws {
+        let want = try XCTUnwrap(try loadCoreJson()["motion"] as? [String: Any])
+        let d = LyricParser.parse(try XCTUnwrap(want["text"] as? String))
+        let m = LyricMotion()
+        m.lay(d, heights: [60, 40, 40, 80, 40])
+        let frames = try XCTUnwrap(want["frames"] as? [[String: Any]])
+        var ms = 4000.0
+        for n in 0..<700 {
+            if n == 500 { ms = 5200 }
+            if n == 600 { m.browse(by: 35) }
+            m.step(0.016, ms: (ms / 20).rounded(.down) * 20, speed: 1, view: 400, em: 30, browsing: n >= 600 && n < 640)
+            ms += 16
+            if n % 23 != 0 { continue }
+            let f = frames[n / 23]
+            XCTAssertEqual(m.current, f["current"] as? Int, "frame \(n)")
+            XCTAssertEqual(m.now, try XCTUnwrap(f["now"] as? NSNumber).doubleValue, accuracy: 0.0015, "frame \(n)")
+            try near([m.dots.y, m.dots.scale, m.dots.progress], f["dots"], "frame \(n) dots")
+            let rows = try XCTUnwrap(f["rows"] as? [Any])
+            for i in 0..<5 { try near([m.y(i), m.active(i), m.opacity(i), m.blur(i)], rows[i], "frame \(n) row \(i)") }
+        }
+
+        let words = d.lines[0].karaokeWords()
+        let full = [50.0, 40, 45], bare = [44.0, 34, 45]
+        for side in ["left", "right"] {
+            let rows = try XCTUnwrap(want[side] as? [Any])
+            for (i, p) in LyricFlow.place(full: full, bare: bare, width: 100, right: side == "right").enumerated() {
+                try near([Double(p.row), p.x, p.width], rows[i], "\(side) \(i)")
+            }
+        }
+        for e in try XCTUnwrap(want["edges"] as? [[NSNumber]]) {
+            let got = LyricFlow.edge(words, LyricFlow.place(full: full, bare: bare, width: 100, right: false), ms: e[0].doubleValue, soft: 8)
+            try near([e[0].doubleValue, Double(got.row), got.x], e, "edge \(e[0])")
+        }
+        for e in try XCTUnwrap(want["poses"] as? [[NSNumber]]) {
+            let got = LyricFlow.pose(words[0], last: false, letter: 2, of: 5, ms: e[0].doubleValue)
+            try near([e[0].doubleValue, got.rise, got.scale, got.glow], e, "pose \(e[0])")
         }
     }
 

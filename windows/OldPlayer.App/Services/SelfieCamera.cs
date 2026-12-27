@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using OldPlayer.Core.Audio;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -15,7 +15,7 @@ public sealed record CameraChoice(string Id, string Name);
 
 /// <summary>
 /// Low-overhead local video-only camera capture for Selfie Sing using built-in WinRT MediaCapture.
-/// Never opens the microphone, so WASAPI playback is completely unaffected.
+/// The microphone belongs to TakeRecorder and is only opened for a recording.
 /// </summary>
 public sealed class SelfieCamera : IDisposable
 {
@@ -27,9 +27,31 @@ public sealed class SelfieCamera : IDisposable
     private int _busy;
     private long _lastCopyTick;
     private bool _disposed;
+    private readonly Lock _lastLock = new();
+    private byte[]? _last;
+    private int _lastWidth, _lastHeight;
 
-    public bool Mirror { get; set; } = true;
-    public bool Monochrome { get; set; }
+    /// <summary>The newest picture, cut to the wanted shape and mirrored like the preview. Any thread. False when there is none.</summary>
+    public bool CopyTo(byte[] bgra, int width, int height)
+    {
+        lock (_lastLock)
+        {
+            if (_last is not { } from) return false;
+            var scale = Math.Min(_lastWidth / (double)width, _lastHeight / (double)height);
+            double left = (_lastWidth - width * scale) / 2, top = (_lastHeight - height * scale) / 2;
+            var columns = new int[width];
+            for (var x = 0; x < width; x++) columns[x] = Math.Clamp((int)(left + (width - 1 - x + 0.5) * scale), 0, _lastWidth - 1);
+            Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y =>
+            {
+                var a = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(from.AsSpan(Math.Clamp((int)(top + (y + 0.5) * scale), 0, _lastHeight - 1) * _lastWidth * 4, _lastWidth * 4));
+                var b = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(bgra.AsSpan(y * width * 4, width * 4));
+                for (var x = 0; x < width; x++) b[x] = a[columns[x]];
+            });
+            return true;
+        }
+    }
+
+    public SelfieEffect Effect { get; set; } = SelfieEffect.All[0];
     public event Action<ImageSource>? FrameReady;
     public event Action<string>? StatusChanged;
 
@@ -85,10 +107,11 @@ public sealed class SelfieCamera : IDisposable
                 return false;
             }
 
-            // Pick smallest format >= 320px wide and <= 1280px wide, preferring ~640x480 for minimal CPU.
+            // 1280x720 or what comes closest, at 24 pictures a second or more where there is a choice.
             var bestFormat = colorSource.SupportedFormats
                 .Where(f => f.VideoFormat != null && f.VideoFormat.Width >= 320 && f.VideoFormat.Width <= 1280)
-                .OrderBy(f => Math.Abs((int)f.VideoFormat.Width - 640) + Math.Abs((int)f.VideoFormat.Height - 480))
+                .OrderBy(f => f.FrameRate.Denominator > 0 && f.FrameRate.Numerator / (double)f.FrameRate.Denominator >= 24 ? 0 : 1)
+                .ThenBy(f => Math.Abs((int)f.VideoFormat.Width - 1280) + Math.Abs((int)f.VideoFormat.Height - 720))
                 .FirstOrDefault();
             if (bestFormat != null)
             {
@@ -154,7 +177,8 @@ public sealed class SelfieCamera : IDisposable
                     _pixelScratch = new byte[size];
                 src.CopyToBuffer(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(_pixelScratch));
 
-                if (Monochrome) ApplyNoir(_pixelScratch, w * h);
+                Paint(_pixelScratch, w, h, Effect);
+                lock (_lastLock) { if (_last?.Length != size) _last = new byte[size]; _pixelScratch.CopyTo(_last, 0); (_lastWidth, _lastHeight) = (w, h); }
                 _lastCopyTick = now;
 
                 var buffer = _pixelScratch;
@@ -184,15 +208,22 @@ public sealed class SelfieCamera : IDisposable
         }
     }
 
-    private static void ApplyNoir(byte[] bgra, int pixels)
+    private static void Paint(byte[] bgra, int width, int height, SelfieEffect effect)
     {
-        for (var i = 0; i < pixels * 4; i += 4)
+        if (effect == SelfieEffect.All[0]) return;
+        var m = effect.Matrix.Select(v => (int)Math.Round(v * 1024)).ToArray();
+        Parallel.For(0, height, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y =>
         {
-            var luma = (byte)((bgra[i + 2] * 77 + bgra[i + 1] * 150 + bgra[i] * 29) >> 8);
-            // Gentle contrast curve
-            var c = Math.Clamp((int)((luma - 128) * 1.18 + 128), 0, 255);
-            bgra[i] = bgra[i + 1] = bgra[i + 2] = (byte)c;
-        }
+            var line = bgra.AsSpan(y * width * 4, width * 4);
+            for (var i = 0; i < line.Length; i += 4)
+            {
+                int b = line[i], g = line[i + 1], r = line[i + 2];
+                line[i + 2] = Byte(m[0] * r + m[1] * g + m[2] * b + m[3] * 255);
+                line[i + 1] = Byte(m[4] * r + m[5] * g + m[6] * b + m[7] * 255);
+                line[i] = Byte(m[8] * r + m[9] * g + m[10] * b + m[11] * 255);
+            }
+        });
+        static byte Byte(int v) => (byte)Math.Clamp(v >> 10, 0, 255);
     }
 
     public async Task StopAsync()

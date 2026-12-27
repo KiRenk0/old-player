@@ -10,6 +10,7 @@ struct OldPlayerApp: App {
         WindowGroup {
             RootSkinHost(store: store, settings: store.settings)
                 .environmentObject(store)
+                .task { await SelfieTest.begin(store) }
         }
     }
 }
@@ -21,7 +22,9 @@ private struct RootSkinHost: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if store.isCarModeActive {
+            if SelfieTest.lyricsOnly {
+                LyricsView().background(Color.black.ignoresSafeArea())
+            } else if store.isCarModeActive {
                 CarModeView()
             } else {
                 skinView
@@ -59,7 +62,7 @@ private struct RootSkinHost: View {
                 store.promptedUpdateRelease = nil
             }
         } message: { rel in
-            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.11.0"
+            let curVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.12.0"
             Text(Tr("有新版本 v\(rel.version) 可用（当前 v\(curVer)）。可前往 GitHub Release 页面下载新版安装包。", "Version v\(rel.version) is available (current v\(curVer)). Visit the GitHub Release page to download the update."))
         }
         .fullScreenCover(isPresented: $store.showSelfieSing) {

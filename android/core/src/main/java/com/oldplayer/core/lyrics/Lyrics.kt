@@ -5,63 +5,20 @@ import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.w3c.dom.NodeList
 import kotlin.math.max
-
-enum class LyricStyle(val id: String) {
-    AppleMusic("apple"),
-    RetroKaraoke("retro"),
-    Standard("standard");
-
-    companion object {
-        fun normalize(id: String?): String = when (id?.lowercase()) {
-            RetroKaraoke.id -> RetroKaraoke.id
-            Standard.id -> Standard.id
-            else -> AppleMusic.id
-        }
-
-        fun parse(id: String?): LyricStyle = when (normalize(id)) {
-            RetroKaraoke.id -> RetroKaraoke
-            Standard.id -> Standard
-            else -> AppleMusic
-        }
-
-        fun next(id: String?): String = when (normalize(id)) {
-            AppleMusic.id -> RetroKaraoke.id
-            RetroKaraoke.id -> Standard.id
-            else -> AppleMusic.id
-        }
-    }
-}
-
-enum class SelfieFilter(val id: String) {
-    Natural("natural"),
-    StageNeon("stage"),
-    RetroKtv("retro"),
-    Noir("noir"),
-    WarmConcert("warm");
-
-    companion object {
-        fun normalize(id: String?): String = when (id?.lowercase()) {
-            StageNeon.id -> StageNeon.id
-            RetroKtv.id -> RetroKtv.id
-            Noir.id -> Noir.id
-            WarmConcert.id -> WarmConcert.id
-            else -> Natural.id
-        }
-
-        fun parse(id: String?): SelfieFilter = entries.firstOrNull { it.id == normalize(id) } ?: Natural
-    }
-}
 
 data class LyricWord(val startMs: Int, val endMs: Int, val text: String)
 
 data class KaraokeToken(val startMs: Int, val endMs: Int, val text: String, val charStart: Int, val charLength: Int)
 
-data class ActiveWordState(val tokenIndex: Int, val progress: Double, val charStart: Int, val charLength: Int)
-
 data class CountdownState(val active: Boolean, val nextLineIndex: Int, val remainingMs: Int, val progress: Double)
 
-data class LyricLine(val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?) {
+/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. */
+data class LyricLine(
+    val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?,
+    val right: Boolean = false, val background: LyricLine? = null,
+) {
     val hasWords get() = words.size > 1
 
     /** How much of the line has been sung, 0..1, measured in characters. */
@@ -122,9 +79,9 @@ data class LyricLine(val startMs: Int, val endMs: Int, val text: String, val wor
         var acc = 0.0
         for (i in pieces.indices) {
             val p = pieces[i]
-            val t0 = startMs + Math.round(span * acc / totalWeight).toInt()
+            val t0 = startMs + Math.rint(span * acc / totalWeight).toInt()
             acc += weights[i]
-            val t1 = if (i == pieces.lastIndex) effEnd else startMs + Math.round(span * acc / totalWeight).toInt()
+            val t1 = if (i == pieces.lastIndex) effEnd else startMs + Math.rint(span * acc / totalWeight).toInt()
             tokens.add(KaraokeToken(t0, max(t0 + 1, t1), p.third, p.first, p.second))
         }
         return tokens
@@ -144,20 +101,6 @@ data class LyricLine(val startMs: Int, val endMs: Int, val text: String, val wor
             break
         }
         return (done / total).coerceIn(0.0, 1.0)
-    }
-
-    fun activeWordState(ms: Int): ActiveWordState? {
-        val tokens = karaokeWords()
-        if (tokens.isEmpty() || ms < tokens.first().startMs || ms > tokens.last().endMs) return null
-        for (i in tokens.indices) {
-            val t = tokens[i]
-            if (ms < t.startMs) return null
-            if (ms <= t.endMs || i == tokens.lastIndex) {
-                val p = ((ms - t.startMs) / max(1, t.endMs - t.startMs).toDouble()).coerceIn(0.0, 1.0)
-                return ActiveWordState(i, p, t.charStart, t.charLength)
-            }
-        }
-        return null
     }
 
     private fun isCjk(c: Char): Boolean =
@@ -220,10 +163,10 @@ data class LyricDocument(val lines: List<LyricLine>, val synced: Boolean) {
         return found
     }
 
-    /** Interlude / intro countdown indicator state (Apple Music `• • •` and KTV `3 · 2 · 1`). */
+    /** The rest before the first line or between two lines, shown as three dots. */
     fun countdownState(ms: Int): CountdownState {
         if (!synced || lines.isEmpty()) return CountdownState(false, -1, 0, 0.0)
-        if (ms < lines[0].startMs && lines[0].startMs >= 2400) {
+        if (ms < lines[0].startMs && lines[0].startMs >= LEAST_REST_MS) {
             val gap = max(1, lines[0].startMs).toDouble()
             return CountdownState(true, 0, lines[0].startMs - ms, (ms / gap).coerceIn(0.0, 1.0))
         }
@@ -231,7 +174,7 @@ data class LyricDocument(val lines: List<LyricLine>, val synced: Boolean) {
         if (cur >= 0 && cur + 1 < lines.size) {
             val next = lines[cur + 1]
             val curEnd = lines[cur].effectiveEndMs
-            if (ms > curEnd && ms < next.startMs && next.startMs - curEnd >= 2400) {
+            if (ms > curEnd && ms < next.startMs && next.startMs - curEnd >= LEAST_REST_MS) {
                 val gap = max(1, next.startMs - curEnd).toDouble()
                 return CountdownState(true, cur + 1, next.startMs - ms, ((ms - curEnd) / gap).coerceIn(0.0, 1.0))
             }
@@ -239,7 +182,10 @@ data class LyricDocument(val lines: List<LyricLine>, val synced: Boolean) {
         return CountdownState(false, -1, 0, 0.0)
     }
 
-    companion object { val EMPTY = LyricDocument(emptyList(), false) }
+    companion object {
+        val EMPTY = LyricDocument(emptyList(), false)
+        private const val LEAST_REST_MS = 4000
+    }
 }
 
 /** LRC, enhanced LRC, SPL, TTML and SRT. Must agree with the C# parser on shared/lyrics-testdata. */
@@ -249,9 +195,14 @@ object LyricParser {
     private val OFFSET = Regex("""^\s*\[offset:\s*([+-]?\d+)\s*]""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
     private val META = Regex("""^\s*\[[a-zA-Z#]+:.*]\s*$""")
     private val SRT = Regex("""(\d+):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{1,3})""")
+    private val SINGER = Regex("""^\s*v([12]):\s*""", RegexOption.IGNORE_CASE)
+    private val BACKING = Regex("""^\s*\[bg:\s*(.*)]\s*$""", RegexOption.IGNORE_CASE)
     private val MARKUP = Regex("<[^>]+>")
 
-    private class Draft(var start: Int, var end: Int? = null, var text: String = "", val words: MutableList<LyricWord> = ArrayList(), var translation: String? = null)
+    private class Draft(
+        var start: Int, var end: Int? = null, var text: String = "", val words: MutableList<LyricWord> = ArrayList(), var translation: String? = null,
+        var right: Boolean = false, var background: Draft? = null,
+    )
 
     fun parse(source: String): LyricDocument {
         val text = source.replace("\r\n", "\n").replace('\r', '\n').trim('\uFEFF', '\n', ' ')
@@ -274,6 +225,11 @@ object LyricParser {
         for (raw in text.split('\n')) {
             val line = raw.trim()
             if (line.isEmpty()) { previous = emptyList(); continue }
+            val backing = BACKING.find(line)
+            if (backing != null) {
+                for (d in previous) d.background = backingLine(backing.groupValues[1], d.start - previous.last().start)
+                continue
+            }
             val stamps = STAMP.findAll(line).toList()
             if (stamps.isEmpty()) {
                 // SPL: a line with no time right after a timed one is its translation.
@@ -291,8 +247,14 @@ object LyricParser {
                 cursor = stamps[next].range.last + 1
                 next++
             }
+            // "v1:" and "v2:" name the singers of a duet.
+            val singer = SINGER.find(line.substring(cursor))
+            if (singer != null) {
+                cursor += singer.value.length
+                if (next < stamps.size && stamps[next].range.first < cursor) cursor = stamps[next].range.first
+            }
             previous = lead.map { start ->
-                val d = Draft(start)
+                val d = Draft(start, right = singer?.groupValues?.get(1) == "2")
                 val shift = start - lead.last() // word times are written for the last leading stamp
                 var at = cursor
                 var time = start
@@ -314,6 +276,29 @@ object LyricParser {
         return finish(drafts, -offset)
     }
 
+    /** [bg:<00:12.00>ooh <00:12.50>yeah<00:13.00>] */
+    private fun backingLine(line: String, shift: Int): Draft? {
+        val stamps = STAMP.findAll(line).toList()
+        if (stamps.isEmpty() || stamps[0].range.first != 0) return null
+        val d = Draft(time(stamps[0]) + shift)
+        for ((i, s) in stamps.withIndex()) {
+            val following = stamps.getOrNull(i + 1)
+            val piece = line.substring(s.range.last + 1, following?.range?.first ?: line.length)
+            if (piece.isNotEmpty()) d.words.add(LyricWord(time(s) + shift, following?.let { time(it) + shift } ?: -1, piece))
+            else if (following == null) d.end = time(s) + shift
+        }
+        return d.takeIf(::unwrap)
+    }
+
+    /** Backing vocals are written in brackets, which the smaller letters replace. False when nothing is left. */
+    private fun unwrap(d: Draft): Boolean {
+        if (d.words.isEmpty()) return false
+        d.words[0] = d.words[0].let { it.copy(text = it.text.trimStart('(', '（')) }
+        d.words[d.words.lastIndex] = d.words.last().let { it.copy(text = it.text.trimEnd().trimEnd(')', '）')) }
+        d.text = d.words.joinToString("") { it.text }.trim()
+        return d.text.isNotEmpty()
+    }
+
     private fun finish(drafts: List<Draft>, shift: Int): LyricDocument {
         // A second line with the same time is a translation of the first. The sort is stable, so file order survives.
         val merged = ArrayList<Draft>()
@@ -328,11 +313,16 @@ object LyricParser {
         val lines = merged.mapIndexedNotNull { i, d ->
             val end = d.end ?: merged.getOrNull(i + 1)?.start ?: (d.start + LAST_LINE_MS)
             if (d.text.isEmpty()) return@mapIndexedNotNull null // blank timed lines only mark where the previous one ends
-            val words = if (d.words.size > 1 || d.end != null)
-                d.words.map { LyricWord(max(0, it.startMs + shift), max(0, (if (it.endMs < 0) end else it.endMs) + shift), it.text) } else emptyList()
-            LyricLine(max(0, d.start + shift), max(0, end + shift), d.text, words, d.translation)
+            line(d, end, shift)
         }
         return LyricDocument(lines, lines.isNotEmpty())
+    }
+
+    private fun line(d: Draft, end: Int, shift: Int): LyricLine {
+        val words = if (d.words.size > 1 || d.end != null)
+            d.words.map { LyricWord(max(0, it.startMs + shift), max(0, (if (it.endMs < 0) end else it.endMs) + shift), it.text) } else emptyList()
+        return LyricLine(max(0, d.start + shift), max(0, end + shift), d.text, words, d.translation, d.right,
+            d.background?.let { line(it, it.end ?: max(it.start, end), shift) })
     }
 
     private fun parseSrt(text: String): LyricDocument {
@@ -356,33 +346,55 @@ object LyricParser {
                 .newDocumentBuilder().apply { setErrorHandler(null); setEntityResolver { _, _ -> InputSource(StringReader("")) } }
                 .parse(InputSource(StringReader(text)))
         } catch (_: Exception) { return LyricDocument.EMPTY }
+        // The first person to sing stands on the left, everyone else on the right; a group sings from the left.
+        val agents = elements(xml.getElementsByTagNameNS("*", "agent")).associate { attribute(it, "id") to attribute(it, "type") }
+        var first: String? = null
         val drafts = ArrayList<Draft>()
-        val paragraphs = xml.getElementsByTagNameNS("*", "p")
-        for (n in 0 until paragraphs.length) {
-            val p = paragraphs.item(n) as Element
-            val d = Draft(0)
-            var node: Node? = p.firstChild
-            while (node != null) {
-                val value = node.textContent ?: ""
-                if (node.nodeType == Node.TEXT_NODE || node.nodeType == Node.CDATA_SECTION_NODE) {
-                    // Spaces between spans separate words; indentation does not.
-                    if (d.words.isNotEmpty() && value.isNotEmpty() && '\n' !in value) d.words[d.words.lastIndex] = d.words.last().let { it.copy(text = it.text + value) }
-                    else if (value.isNotBlank()) d.text += value.trim()
-                } else if (node is Element) {
-                    val role = attribute(node, "role")
-                    val begin = clock(attribute(node, "begin"))
-                    val end = clock(attribute(node, "end"))
-                    if (role == "x-translation") d.translation = value.trim()
-                    else if (role != "x-roman" && role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
-                }
-                node = node.nextSibling
+        for (p in elements(xml.getElementsByTagNameNS("*", "p"))) {
+            val d = spans(p)
+            for (span in elements(p.childNodes)) {
+                if (attribute(span, "role") != "x-bg") continue
+                val b = spans(span)
+                if (b.words.isEmpty()) continue
+                b.start = clock(attribute(span, "begin")) ?: b.words.first().startMs
+                b.end = clock(attribute(span, "end")) ?: b.words.last().endMs
+                if (unwrap(b)) d.background = b
             }
             d.start = clock(attribute(p, "begin")) ?: d.words.firstOrNull()?.startMs ?: continue
             d.end = clock(attribute(p, "end")) ?: d.words.lastOrNull()?.endMs
             if (d.words.isNotEmpty()) d.text = d.words.joinToString("") { it.text }.trim()
+            val agent = attribute(p, "agent")
+            if (agent != null && agents[agent].let { it != "group" && it != "other" }) {
+                if (first == null) first = agent
+                d.right = agent != first
+            }
             drafts.add(d)
         }
         return finish(drafts, 0)
+    }
+
+    private fun elements(nodes: NodeList) = (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
+
+    /** The timed words right inside [p], with its translation. */
+    private fun spans(p: Element): Draft {
+        val d = Draft(0)
+        var node: Node? = p.firstChild
+        while (node != null) {
+            val value = node.textContent ?: ""
+            if (node.nodeType == Node.TEXT_NODE || node.nodeType == Node.CDATA_SECTION_NODE) {
+                // Spaces between spans separate words; indentation does not.
+                if (d.words.isNotEmpty() && value.isNotEmpty() && '\n' !in value) d.words[d.words.lastIndex] = d.words.last().let { it.copy(text = it.text + value) }
+                else if (value.isNotBlank()) d.text += value.trim()
+            } else if (node is Element) {
+                val role = attribute(node, "role")
+                val begin = clock(attribute(node, "begin"))
+                val end = clock(attribute(node, "end"))
+                if (role == "x-translation") d.translation = value.trim()
+                else if (role != "x-roman" && role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
+            }
+            node = node.nextSibling
+        }
+        return d
     }
 
     private fun attribute(e: Element, local: String): String? {

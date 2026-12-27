@@ -33,7 +33,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].assets.directories += "../../shared"
-    androidResources { ignoreAssetsPatterns += "!testdata" }
+    androidResources { ignoreAssetsPatterns += listOf("!testdata", "!voice.h"); noCompress += "bin" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {

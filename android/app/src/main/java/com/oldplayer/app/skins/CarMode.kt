@@ -516,10 +516,9 @@ private fun CarRightPane(
                 }
                 LyricsView(
                     active = CarText,
-                    idle = Color(0x70C8D6E8),
-                    size = 21.sp,
+                    size = 28.sp,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
-                    adjust = false,
+                    tools = false,
                 )
             }
 

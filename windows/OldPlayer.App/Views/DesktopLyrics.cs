@@ -67,7 +67,6 @@ public sealed class DesktopLyrics : Window
     private sealed class Face : FrameworkElement
     {
         private static readonly Brush Fill = Gradient("#FFFFFF", "#BFD9F2"), Sung = Gradient("#FFF3B0", "#FF9A2E");
-        private static readonly Brush RetroSung = Gradient("#00E5FF", "#FFE066"), AppleSung = Gradient("#FFFFFF", "#FFF1C8");
         private static readonly Pen Edge = Outline();
         private readonly MainViewModel _model;
         private (LyricDocument? Doc, int Index) _shown = (null, -2);
@@ -114,8 +113,11 @@ public sealed class DesktopLyrics : Window
                 Lay(doc, index);
                 InvalidateVisual();
             }
-            else if (_model.IsPlaying && index >= 0 && (doc.Lines[index].HasWords || LyricStyles.Parse(_model.LyricStyle) != LyricStyle.Standard)) InvalidateVisual();
+            else if (_model.IsPlaying && index >= 0 && ByWord(doc.Lines[index])) InvalidateVisual();
         }
+
+        /// <summary>Words light up one by one when the lyrics time them, or while singing.</summary>
+        private bool ByWord(LyricLine line) => line.HasWords || _model.SingEnabled;
 
         private void Lay(LyricDocument doc, int index)
         {
@@ -154,10 +156,7 @@ public sealed class DesktopLyrics : Window
             if (_line is null || _text is null) return;
             dc.DrawGeometry(null, Edge, _line);
             var (doc, index) = _shown;
-            var style = LyricStyles.Parse(_model.LyricStyle);
-            var progress = index >= 0
-                ? (style == LyricStyle.Standard ? (doc!.Lines[index].HasWords ? doc.Lines[index].Progress(NowMs) : 1) : doc!.Lines[index].KaraokeProgress(NowMs))
-                : 0;
+            var progress = index < 0 ? 0 : ByWord(doc!.Lines[index]) ? doc.Lines[index].KaraokeProgress(NowMs) : 1;
             if (progress < 1) dc.DrawGeometry(Fill, null, _line);
             if (progress > 0)
             {
@@ -165,9 +164,8 @@ public sealed class DesktopLyrics : Window
                 var whole = Math.Min((int)done, _text.Text.Length);
                 double RightEdge(int n) => n <= 0 ? _at.X : _text.BuildHighlightGeometry(_at, 0, n)?.Bounds.Right ?? _at.X;
                 var x = whole >= _text.Text.Length ? ActualWidth : RightEdge(whole) + (RightEdge(whole + 1) - RightEdge(whole)) * (done - whole);
-                var brush = style switch { LyricStyle.RetroKaraoke => RetroSung, LyricStyle.AppleMusic => AppleSung, _ => Sung };
                 dc.PushClip(new RectangleGeometry(new Rect(0, 0, Math.Max(0, x), ActualHeight)));
-                dc.DrawGeometry(brush, null, _line);
+                dc.DrawGeometry(Sung, null, _line);
                 dc.Pop();
             }
             if (_next is null) return;

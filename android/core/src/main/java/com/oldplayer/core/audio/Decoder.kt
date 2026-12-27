@@ -44,6 +44,11 @@ internal object Native {
     external fun seek(handle: Long, seconds: Double)
     external fun tags(handle: Long): Array<ByteArray>
     external fun picture(handle: Long): ByteArray?
+    external fun voiceOpen(assets: android.content.res.AssetManager, name: String, rate: Int): Long
+    external fun voiceHop(handle: Long): Int
+    external fun voiceReset(handle: Long)
+    external fun voiceRun(handle: Long, mix: FloatArray, first: Int, count: Int, voice: FloatArray)
+    external fun voiceClose(handle: Long)
 }
 
 /** FFmpeg on one file or stream. Not thread safe; owned by whoever opened it. */

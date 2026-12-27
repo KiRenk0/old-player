@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.IOException
+import kotlin.math.roundToInt
 
 /** Everything takes effect at once; there is no separate apply step. */
 @Composable
@@ -58,16 +59,9 @@ fun SettingsPage() {
             SwitchRow(t("悬浮歌词，显示在其他应用上面", "Floating lyrics above other apps"), s.floatingLyrics && ui.floating.allowed) { v -> changed { s.floatingLyrics = v; if (v && !ui.floating.allowed) ui.wish(Wish.AllowOverlay) else ui.floating.update() } }
             SwitchRow(t("锁定悬浮歌词，触摸会穿过它", "Lock it, touches go through"), s.floatingLocked) { v -> changed { s.floatingLocked = v; ui.floating.update() } }
             PickRow(t("悬浮歌词字号", "Floating text size"), s.floatingSize, listOf(16, 19, 22, 26, 30, 36).map { it to "$it" }) { changed { s.floatingSize = it; ui.floating.update() } }
-            PickRow(
-                t("卡拉OK歌词样式", "Karaoke lyric style"),
-                ui.lyricStyle,
-                listOf(
-                    com.oldplayer.core.lyrics.LyricStyle.AppleMusic.id to t("Apple Music 逐字", "Apple Music Sing"),
-                    com.oldplayer.core.lyrics.LyricStyle.RetroKaraoke.id to t("老式卡拉OK (KTV)", "Retro Karaoke (KTV)"),
-                    com.oldplayer.core.lyrics.LyricStyle.Standard.id to t("标准简洁", "Standard"),
-                ),
-            ) { changed { ui.setLyricStyle(it) } }
-            GoRow(t("打开 Selfie Sing（唱歌模式）", "Open Selfie Sing (Karaoke Stage)")) { ui.openSelfieSing() }
+            SwitchRow(t("唱歌：实时分离人声", "Sing: separate the vocals while playing"), ui.singEnabled) { ui.setSing(it) }
+            PickRow(t("人声音量", "Volume of the vocals"), (ui.vocalLevel * 20).roundToInt() * 5, (0..100 step 5).map { it to "$it%" }) { ui.setSing(ui.singEnabled, it / 100f) }
+            GoRow(t("Selfie Sing：对着镜头唱，录成短片…", "Selfie Sing: sing to the camera and record a clip…")) { ui.openSelfieSing() }
         }
         Block(t("音乐文件夹", "Music folders"), t("自己选的文件夹能读到更多内容，例如歌词文件、CUE 和少见的格式。点一下可以移除，里面的文件不会被删除。", "Folders you pick give access to more, such as lyric files, CUE sheets and rare formats. Tap one to remove it from the library; its files stay.")) {
             SwitchRow(t("使用系统的音乐列表", "Use the system's music list"), s.useIndex) { v -> changed { s.useIndex = v; ui.music.rescan(true) } }

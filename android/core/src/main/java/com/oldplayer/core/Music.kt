@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import com.oldplayer.core.audio.NativeVoiceCutter
 import com.oldplayer.core.audio.AndroidOutput
 import com.oldplayer.core.audio.LoudnessMeter
 import com.oldplayer.core.audio.PlaybackState
@@ -44,7 +45,7 @@ class Music private constructor(val context: Context) {
     /** Counts up when plays, playlists or statistics change. */
     val changes = MutableStateFlow(0)
 
-    val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, AndroidOutput.factory(context))
+    val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, { rate -> NativeVoiceCutter(context.assets, rate) }, AndroidOutput.factory(context))
     val lastFm = com.oldplayer.core.sources.LastFmScrobbler(File(context.filesDir, "lastfm-queue.json"))
     private val focus = FocusKeeper(context, player)
     private val restored = CompletableDeferred<Unit>()

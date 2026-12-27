@@ -13,7 +13,7 @@ data class BackupSettings(
     val replayGain: String? = null, val replayGainPreampDb: Double? = null, val crossfadeSeconds: Double? = null,
     val playbackSpeed: Double? = null, val onlineLyrics: Boolean? = null, val onlineCovers: Boolean? = null,
     val lyricOffsetMs: Int? = null, val shuffle: Boolean? = null, val repeat: String? = null, val wheelClicks: Boolean? = null,
-    val vizLowRes: Boolean? = null, val lyricStyle: String? = null,
+    val vizLowRes: Boolean? = null,
 )
 
 data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: String, val title: String, val artist: String, val album: String, val durationMs: Long) {
@@ -118,7 +118,6 @@ object Backup {
                 settings.repeat?.let { put("repeat", it) }
                 settings.wheelClicks?.let { put("wheelClicks", it) }
                 settings.vizLowRes?.let { put("vizLowRes", it) }
-                settings.lyricStyle?.let { put("lyricStyle", it) }
             })
             val (playlists, smart) = lists(db)
             put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
@@ -170,7 +169,6 @@ object Backup {
             repeat = if (s.has("repeat") && !s.isNull("repeat")) s.getString("repeat") else null,
             wheelClicks = if (s.has("wheelClicks") && !s.isNull("wheelClicks")) s.getBoolean("wheelClicks") else null,
             vizLowRes = if (s.has("vizLowRes") && !s.isNull("vizLowRes")) s.getBoolean("vizLowRes") else null,
-            lyricStyle = if (s.has("lyricStyle") && !s.isNull("lyricStyle")) s.getString("lyricStyle") else null,
         )
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()

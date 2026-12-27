@@ -99,12 +99,6 @@
                     <TextBlock Text="{c:Tr '桌面歌词字号', 'Desktop lyrics size'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <ComboBox x:Name="DesktopSize" Width="90" DisplayMemberPath="Label" SelectionChanged="OnLyrics"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                    <TextBlock Text="{c:Tr '歌词动画样式', 'Karaoke lyric style'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <ComboBox x:Name="LyricStyleBox" Width="190" DisplayMemberPath="Label" SelectionChanged="OnLyrics"/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource Hint}" Text="{c:Tr 'Apple Music 样式支持柔光逐字浮动与间奏圆点；老式卡拉OK 样式为经典粗描边青金擦除与 3·2·1 倒计时。', 'Apple Music style features luminous word-by-word lift and interlude dots; Retro KTV features bold outline cyan/gold wipe and 3·2·1 cue countdown.'}"/>
-                <Button Style="{StaticResource GlossButton}" Content="{c:Tr '打开 Selfie Sing（唱歌模式）…', 'Open Selfie Sing (Karaoke Stage)…'}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnOpenSelfieSing"/>
             </StackPanel>
 
             <DockPanel Visibility="Collapsed">

@@ -75,20 +75,15 @@ class FloatingLyrics(private val ui: Ui) {
             val text = line?.text ?: ui.track?.let { "${it.displayTitle} - ${it.displayArtist}" } ?: ""
             val under = line?.translation?.lineSequence()?.firstOrNull() ?: if (doc.synced) doc.lines.getOrNull(i + 1)?.text.orEmpty() else ""
             val top = 6 * dp - big.ascent()
-            val style = com.oldplayer.core.lyrics.LyricStyle.parse(ui.settings.lyricStyle)
-            val progress = if (line == null) 0f else if (style == com.oldplayer.core.lyrics.LyricStyle.Standard) line.progress(ms).toFloat() else line.karaokeProgress(ms).toFloat()
-            val sungColor = when (style) {
-                com.oldplayer.core.lyrics.LyricStyle.RetroKaraoke -> 0xFFFFE066.toInt()
-                com.oldplayer.core.lyrics.LyricStyle.AppleMusic -> 0xFFFFF4CC.toInt()
-                com.oldplayer.core.lyrics.LyricStyle.Standard -> 0xFF6FD3FF.toInt()
-            }
-            write(c, big, text, top, 0xFFFFFFFF.toInt(), progress, sungColor)
-            write(c, small, under, top + big.descent() - small.ascent() + 2 * dp, 0xFFE4E8EC.toInt(), 0f, sungColor)
+            val byWord = line != null && (line.hasWords || ui.singEnabled)
+            val progress = if (line == null) 0f else if (byWord) line.karaokeProgress(ms).toFloat() else 1f
+            write(c, big, text, top, if (line == null) 0xFFFFFFFF.toInt() else 0x80FFFFFF.toInt(), progress)
+            write(c, small, under, top + big.descent() - small.ascent() + 2 * dp, 0xFFE4E8EC.toInt(), 0f)
             // Words light up smoothly; whole lines only need a look now and then.
-            if (windowVisibility == VISIBLE && isAttachedToWindow) if (ui.playing && (line?.hasWords == true || style != com.oldplayer.core.lyrics.LyricStyle.Standard)) postInvalidateOnAnimation() else postInvalidateDelayed(if (ui.playing || showsTools) 120 else 600)
+            if (windowVisibility == VISIBLE && isAttachedToWindow) if (ui.playing && byWord) postInvalidateOnAnimation() else postInvalidateDelayed(if (ui.playing || showsTools) 120 else 600)
         }
 
-        private fun write(c: Canvas, p: TextPaint, text: String, y: Float, ink: Int, sung: Float, sungColor: Int) {
+        private fun write(c: Canvas, p: TextPaint, text: String, y: Float, ink: Int, sung: Float) {
             if (text.isEmpty()) return
             val room = width - 32 * dp
             val normal = p.textSize
@@ -102,7 +97,7 @@ class FloatingLyrics(private val ui: Ui) {
             if (sung > 0) {
                 c.save()
                 c.clipRect(x, 0f, x + wide * min(1f, sung), height.toFloat())
-                p.color = sungColor
+                p.color = 0xFFFFFFFF.toInt()
                 c.drawText(shown, x, y, p)
                 c.restore()
             }

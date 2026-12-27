@@ -8,8 +8,11 @@ verified: e85faa1
 
 ## 事实
 
-- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（均衡器 → 参数均衡器 → `VocalRemover` 人声衰减 → `AudioTap` → 音量 → 限幅）。
-- **唱歌模式（Apple Music Sing 本地人声衰减）**（三端）：`VocalRemover` 使用零延迟、零内存分配的 3 段 TPT 状态变量滤波器（SVF，180 Hz / 6800 Hz 严格互补拆分）+ 自适应 Mid/Side 衰减（保留低频鼓点与宽声场伴奏），支持 `0%–100%` 实时人声滑块调节；关闭或 `100%` 时零开销直通。Windows 在 `FillDevice`、Android 在 `fill`、iOS 通过零分配 `VocalRemoverAudioUnit`（`AUAudioUnit`）在音频渲染线程内执行；比特完美输出时自动旁路。
+- 数据流：解码线程（解码、重采样、ReplayGain、淡化）→ 环形缓冲 → 声卡回调（减去人声 → 均衡器 → 参数均衡器 → `AudioTap` → 音量 → 限幅）。
+- **唱歌（实时人声分离）**：`SingStage`（iOS 在 `SongStream` 里）用单独的线程沿环形缓冲往前跑 Spleeter 2-stem 网络（`shared/sing/voice.bin`，int8，19.7 MB，离线），结果写进第二个环，帧号与第一个环相同。回调里输出 `mix − (1 − gain) × voice`，gain = 音量²；100% 时逐位不变。
+  - 每次看 64 帧频谱、用中间 32 帧（前 20、后 12），所以解码要多提前：Windows 1 秒、手机 3 秒。缓冲都是 5 秒，因为还要回看。
+  - 跳转后重新对准，`epoch` 防止用到旧的结果。跟不上时报 `TooSlow` 并自动关闭；比特完美、多声道和 iOS 受保护的 Apple Music 歌曲不能唱（`CanSing`）。
+  - 网络在 Windows 是 `VoiceNet.cs`，Android 和 iOS 共用 `shared/sing/voice.h`。标准答案 `shared/testdata/voice.json`；模型由 `native/make-voice-model.py` 生成。
 - 剩余 < 5 秒 + 淡化时长时，用 `next(after)` 要下一首并提前打开，写进同一个缓冲，这就是无缝衔接。
 - 每首歌一个 `Segment`。位置、`ItemStarted`、可视化都按“听到的帧”算：`_read - LatencyFrames`。
 - 下一首的设备格式不合适：设 `_reopenWith`，缓冲放完后重开设备。只发生在跟随歌曲采样率的输出上。

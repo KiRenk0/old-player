@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         ui.cameraGranted = granted
     }
+    private val askMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ui.afterMicrophone?.invoke(); ui.afterMicrophone = null }
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         if (folder == null) return@registerForActivityResult
         contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -199,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     Wish.AllowOverlay -> startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                     Wish.ReadMusic -> askToRead()
                     Wish.AskCamera -> askCamera.launch(Manifest.permission.CAMERA)
+                    Wish.AskMicrophone -> askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }
         }
@@ -206,7 +208,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { if (ui.playing) ui.refreshPosition(); delay(200) } } }
         setContent {
             CompositionLocalProvider(LocalUi provides ui) {
-                val dark = ui.inCarMode || (ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod) // pale skins need dark clock and battery
+                val dark = ui.inCarMode || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing || (ui.skin != Skin.Wmp9 && ui.skin != Skin.Wmp12 && ui.skin != Skin.Ipod) // pale skins need dark clock and battery
                 LaunchedEffect(dark, ui.inCarMode) {
                     val clear = androidx.compose.ui.graphics.Color.Transparent.toArgb()
                     val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
@@ -297,7 +299,7 @@ fun Skins() {
                 when (ui.skin) { Skin.Iphone -> IphoneSkin(); Skin.Ipod -> IpodSkin(); else -> WmpSkin(ui.skin) }
                 Windows()
                 if (ui.windows.isNotEmpty()) {
-                    val toastPad = if (ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing) 178.dp else 0.dp
+                    val toastPad = if (ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing) 110.dp else 0.dp
                     Toast(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = toastPad))
                 }
                 MenuSheet()

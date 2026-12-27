@@ -134,6 +134,8 @@ public partial class App
             case "filter": model.FiltersOpen = parts[1] == "on"; break;
             case "group": model.SongGrouping = parts[1]; break;
             case "open": model.OpenGroup = (model.Section == ViewModels.Section.Playlists ? model.Playlists : model.Groups).FirstOrDefault(g => g.Title == parts[1]); break;
+            case "sing": model.SingEnabled = parts[1] != "off"; if (float.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var vocals)) model.VocalLevel = vocals; break;
+            case "selfie": SelfieSingWindow.StageOnly = parts[1] != "on"; SelfieSingWindow.Open(model, Shell); if (parts[1] == "record") SelfieSingWindow.ToggleTake(); break; // stage and record leave camera and microphone alone
             case "pose": (Shell as IphoneWindow)?.Pose(parts[1]); (Shell as IpodWindow)?.Pose(parts[1]); break;
             case "dialog":
                 var songs = model.AllTracks.Where(t => !t.IsNetwork && !t.IsCue).Take(6).ToList();

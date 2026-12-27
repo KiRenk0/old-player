@@ -1,30 +1,41 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using OldPlayer.App.Controls;
 using OldPlayer.App.Services;
 using OldPlayer.App.ViewModels;
 using OldPlayer.Core.Audio;
-using OldPlayer.Core.Lyrics;
 
 namespace OldPlayer.App.Views;
 
-public partial class SelfieSingWindow : Window
+/// <summary>Selfie Sing: the camera with the lyrics on it, the volume of the vocals, and a button that records a clip.</summary>
+public partial class SelfieSingWindow
 {
     private static SelfieSingWindow? _open;
+    /// <summary>For tests: neither camera nor microphone.</summary>
+    internal static bool StageOnly;
+    internal static void ToggleTake() => _open?.OnRecord(_open, new RoutedEventArgs());
     private readonly MainViewModel _model;
     private readonly SelfieCamera _camera;
-    private readonly DispatcherTimer _beatTimer;
-    private readonly float[] _left = new float[256];
-    private readonly float[] _right = new float[256];
-    private bool _mirror = true;
+    private readonly DispatcherTimer _frames;
+    private List<CameraChoice> _cameras = [];
+    private int _cameraIndex, _effect;
     private bool _fullScreen;
-    private bool _hudHidden;
-    private WindowStyle _savedStyle;
-    private WindowState _savedState;
-    private ResizeMode _savedResize;
-    private double _smoothEnergy;
+
+    // Recording: the lyrics are drawn here, on the window's thread, and laid over the picture on the recorder's.
+    private const int WordsHeight = 360;
+    private readonly LyricsView _takeWords = new() { FontSize = 44, Plain = true, ActiveBrush = Brushes.White, Width = TakeRecorder.Width - 80, Height = WordsHeight };
+    private readonly RenderTargetBitmap _wordsPicture = new(TakeRecorder.Width - 80, WordsHeight, 96, 96, PixelFormats.Pbgra32);
+    private readonly Lock _wordsLock = new();
+    private readonly byte[] _words = new byte[(TakeRecorder.Width - 80) * WordsHeight * 4];
+    private byte[]? _backdrop;
+    private TakeRecorder? _take;
+    private bool _busy;
+    private TimeSpan _lastFrame;
 
     public static void Open(MainViewModel model, Window? owner)
     {
@@ -40,196 +51,216 @@ public partial class SelfieSingWindow : Window
 
     private SelfieSingWindow(MainViewModel model)
     {
-        _model = model;
-        DataContext = model;
+        DataContext = _model = model;
         InitializeComponent();
-
+        _takeWords.DataContext = model;
         _camera = new SelfieCamera(Dispatcher);
-        _camera.FrameReady += src =>
+        _camera.FrameReady += picture =>
         {
-            CameraImage.Source = src;
-            if (CameraImage.Visibility != Visibility.Visible)
-            {
-                CameraImage.Visibility = Visibility.Visible;
-                FallbackStage.Visibility = Visibility.Collapsed;
-            }
+            CameraImage.Source = picture;
+            CameraImage.Visibility = Visibility.Visible;
         };
-        _camera.StatusChanged += msg => Dispatcher.BeginInvoke(() =>
+        _camera.StatusChanged += text => Dispatcher.BeginInvoke(() =>
         {
-            CameraStatus.Text = msg;
-            if (!string.IsNullOrEmpty(msg))
-            {
-                CameraImage.Visibility = Visibility.Collapsed;
-                FallbackStage.Visibility = Visibility.Visible;
-            }
+            CameraStatus.Text = text;
+            if (text.Length > 0) CameraImage.Visibility = Visibility.Collapsed;
         });
-
-        _beatTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Render, (_, _) => UpdateBeatGlow(), Dispatcher);
-        ApplyFilter(_model.SelfieFilter);
-
+        _frames = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => DrawWords(), Dispatcher) { IsEnabled = false };
+        ShowEffect();
         Loaded += async (_, _) =>
         {
-            _beatTimer.Start();
-            await InitCamerasAsync();
+            if (StageOnly) return;
+            _cameras = await SelfieCamera.ListCamerasAsync();
+            CameraButton.Visibility = _cameras.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            await _camera.StartAsync(_cameras.FirstOrDefault()?.Id);
+        };
+        Closing += async (_, e) =>
+        {
+            if (_take == null) return;
+            e.Cancel = true; // the file has to be finished first
+            await EndTake();
+            Close();
         };
         Closed += (_, _) =>
         {
-            _beatTimer.Stop();
+            _frames.Stop();
             _camera.Dispose();
-            if (ReferenceEquals(_open, this)) _open = null;
+            _open = null;
         };
     }
 
-    private async Task InitCamerasAsync()
+    private async void OnNextCamera(object sender, RoutedEventArgs e)
     {
-        var cameras = await SelfieCamera.ListCamerasAsync();
-        if (cameras.Count > 1)
+        _cameraIndex = (_cameraIndex + 1) % _cameras.Count;
+        await _camera.StartAsync(_cameras[_cameraIndex].Id);
+    }
+
+    private void OnEffect(object sender, RoutedEventArgs e)
+    {
+        _effect = (_effect + 1) % SelfieEffect.All.Length;
+        ShowEffect();
+    }
+
+    private void ShowEffect()
+    {
+        var effect = SelfieEffect.All[_effect];
+        _camera.Effect = effect;
+        EffectButton.Content = Tr($"效果：{effect.Chinese}", $"Effect: {effect.English}");
+    }
+
+    // ---- recording -----------------------------------------------------------------------------
+
+    private async void OnRecord(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
         {
-            CameraPicker.ItemsSource = cameras;
-            CameraPicker.SelectedIndex = 0;
-            CameraPicker.Visibility = Visibility.Visible;
+            if (_take != null) await EndTake();
+            else await BeginTake();
         }
-        var ok = await _camera.StartAsync(cameras.FirstOrDefault()?.Id);
-        if (!ok)
+        finally { _busy = false; }
+    }
+
+    private async Task BeginTake()
+    {
+        Done.Visibility = Visibility.Collapsed;
+        var title = string.Concat((_model.Current?.DisplayTitle ?? "Selfie Sing").Split(Path.GetInvalidFileNameChars())).Trim();
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Old Player", $"{title} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.mp4");
+        _backdrop = StagePicture();
+        var take = new TakeRecorder(_model.Player.Engine, path, Compose);
+        try
         {
-            CameraImage.Visibility = Visibility.Collapsed;
-            FallbackStage.Visibility = Visibility.Visible;
+            _takeWords.Measure(new Size(_takeWords.Width, _takeWords.Height));
+            _takeWords.Arrange(new Rect(0, 0, _takeWords.Width, _takeWords.Height));
+            _lastFrame = TimeSpan.Zero;
+            DrawWords();
+            await take.StartAsync(!StageOnly);
         }
-    }
-
-    private async void OnCameraPicked(object sender, SelectionChangedEventArgs e)
-    {
-        if (!IsLoaded || CameraPicker.SelectedItem is not CameraChoice c) return;
-        await _camera.StartAsync(c.Id);
-    }
-
-    private void OnToggleMirror(object sender, RoutedEventArgs e)
-    {
-        _mirror = !_mirror;
-        _camera.Mirror = _mirror;
-        CameraScale.ScaleX = _mirror ? -1 : 1;
-    }
-
-    private void OnPickFilter(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string id }) return;
-        _model.SelfieFilter = id;
-        ApplyFilter(id);
-    }
-
-    private void ApplyFilter(string rawId)
-    {
-        var id = SelfieFilters.Normalize(rawId);
-        _camera.Monochrome = id == SelfieFilters.Noir;
-        ScanlinesOverlay.Visibility = id == SelfieFilters.RetroKtv ? Visibility.Visible : Visibility.Collapsed;
-        FilterOverlay.Fill = id switch
+        catch (Exception x)
         {
-            SelfieFilters.StageNeon => new LinearGradientBrush(
-                Color.FromArgb(0x52, 0x7A, 0x00, 0xFF),
-                Color.FromArgb(0x48, 0x00, 0xD4, 0xFF),
-                45),
-            SelfieFilters.RetroKtv => new LinearGradientBrush(
-                Color.FromArgb(0x38, 0xFF, 0x33, 0x99),
-                Color.FromArgb(0x38, 0x00, 0xCC, 0xFF),
-                90),
-            SelfieFilters.Noir => new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0x00, 0x00)),
-            SelfieFilters.WarmConcert => new RadialGradientBrush(
-                Color.FromArgb(0x18, 0xFF, 0xC6, 0x5C),
-                Color.FromArgb(0x68, 0x3A, 0x16, 0x04)),
-            _ => Brushes.Transparent,
-        };
-
-        foreach (var btn in new[] { FilterNatural, FilterStage, FilterRetro, FilterNoir, FilterWarm })
-        {
-            var active = (string)btn.Tag == id;
-            btn.Background = new SolidColorBrush(active ? Color.FromArgb(0xCC, 0xFF, 0x3B, 0x6B) : Color.FromArgb(0x4D, 0x1A, 0x20, 0x2E));
-            btn.BorderBrush = new SolidColorBrush(active ? Color.FromRgb(0xFF, 0x8E, 0xA8) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
-        }
-    }
-
-    private void UpdateBeatGlow()
-    {
-        if (_model.Player.Engine.State != PlaybackState.Playing)
-        {
-            _smoothEnergy *= 0.85;
-            if (_smoothEnergy < 0.01) BeatBorder.BorderBrush = Brushes.Transparent;
+            ErrorLog.Write("take", x.Message, x);
+            take.Dispose();
+            CameraStatus.Text = Tr($"无法录制：{x.Message}", $"Cannot record: {x.Message}");
             return;
         }
-        if (!_model.Player.Engine.SnapshotAudible(_left, _right)) return;
-        double sum = 0;
-        for (var i = 0; i < _left.Length; i++)
-        {
-            var s = 0.5 * (_left[i] + _right[i]);
-            sum += s * s;
-        }
-        var rms = Math.Sqrt(sum / _left.Length);
-        var target = Math.Clamp(rms * 3.0, 0, 1);
-        _smoothEnergy += (target - _smoothEnergy) * (target > _smoothEnergy ? 0.5 : 0.14);
-
-        var alpha = (byte)(Math.Clamp(_smoothEnergy, 0, 1) * 190);
-        var color = _model.SelfieFilter switch
-        {
-            SelfieFilters.StageNeon => Color.FromArgb(alpha, 0x00, 0xE5, 0xFF),
-            SelfieFilters.RetroKtv => Color.FromArgb(alpha, 0xFF, 0xE0, 0x66),
-            SelfieFilters.Noir => Color.FromArgb(alpha, 0xEE, 0xEE, 0xEE),
-            SelfieFilters.WarmConcert => Color.FromArgb(alpha, 0xFF, 0xA8, 0x3C),
-            _ => Color.FromArgb(alpha, 0xFF, 0x4D, 0x88),
-        };
-        BeatBorder.BorderBrush = new SolidColorBrush(color);
+        _take = take;
+        CameraStatus.Text = take.HasMicrophone ? "" : Tr("没有可用的麦克风，只录歌曲和画面", "No microphone: only the song and the picture are recorded");
+        _frames.Start();
+        TimeBadge.Visibility = Visibility.Visible;
+        (RecordDot.Width, RecordDot.Height, RecordDot.CornerRadius) = (26, 26, new CornerRadius(6));
+        if (_model is { IsPlaying: false, HasTrack: true }) _model.PlayPauseCommand.Execute(null);
     }
 
-    private void OnToggleHud(object sender, RoutedEventArgs e)
+    private async Task EndTake()
     {
-        _hudHidden = !_hudHidden;
-        TopHud.Visibility = _hudHidden ? Visibility.Collapsed : Visibility.Visible;
-        BottomHud.Visibility = _hudHidden ? Visibility.Collapsed : Visibility.Visible;
-        ShowHudBtn.Visibility = _hudHidden ? Visibility.Visible : Visibility.Collapsed;
+        if (_take is not { } take) return;
+        _frames.Stop();
+        TimeBadge.Visibility = Visibility.Collapsed;
+        (RecordDot.Width, RecordDot.Height, RecordDot.CornerRadius) = (46, 46, new CornerRadius(23));
+        try
+        {
+            await take.StopAsync();
+            DoneText.Text = Tr($"已保存到 视频\\Old Player\\{Path.GetFileName(take.Path)}", $"Saved to Videos\\Old Player\\{Path.GetFileName(take.Path)}");
+            Done.Tag = take.Path;
+            Done.Visibility = Visibility.Visible;
+        }
+        catch (Exception x)
+        {
+            ErrorLog.Write("take", x.Message, x);
+            CameraStatus.Text = Tr($"录制失败：{x.Message}", $"Recording failed: {x.Message}");
+        }
+        _take = null;
     }
 
-    private void OnToggleFullScreen(object sender, RoutedEventArgs e) => SetFullScreen(!_fullScreen);
-
-    private void SetFullScreen(bool on)
+    private void DrawWords()
     {
-        if (on == _fullScreen) return;
-        _fullScreen = on;
-        if (on)
+        if (_take is { } take)
         {
-            _savedStyle = WindowStyle;
-            _savedState = WindowState;
-            _savedResize = ResizeMode;
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
-            WindowState = WindowState.Maximized;
+            TimeText.Text = take.Elapsed.ToString(@"m\:ss");
+            var dt = _lastFrame == TimeSpan.Zero ? 0.033 : (take.Elapsed - _lastFrame).TotalSeconds;
+            _lastFrame = take.Elapsed;
+            _takeWords.Advance(_model, Math.Clamp(dt, 0, 0.1));
         }
-        else
-        {
-            WindowStyle = _savedStyle;
-            ResizeMode = _savedResize;
-            WindowState = _savedState;
-        }
+        else _takeWords.Advance(_model, 0);
+        _wordsPicture.Clear();
+        _wordsPicture.Render(_takeWords);
+        lock (_wordsLock) _wordsPicture.CopyPixels(_words, _wordsPicture.PixelWidth * 4, 0);
     }
+
+    /// <summary>One picture of the recording, on its thread.</summary>
+    private bool Compose(byte[] bgra)
+    {
+        const int width = TakeRecorder.Width, height = TakeRecorder.Height, left = 40, top = height - WordsHeight - 10;
+        if (!_camera.CopyTo(bgra, width, height))
+        {
+            if (_backdrop is { } b) b.CopyTo(bgra, 0); else Array.Clear(bgra);
+        }
+        lock (_wordsLock)
+            for (var y = height / 3; y < height; y++)
+            {
+                // Darker towards the bottom, so that the letters can be read.
+                var shade = 256 - 150 * (y - height / 3) / (height - height / 3);
+                var line = bgra.AsSpan(y * width * 4, width * 4);
+                for (var i = 0; i < line.Length; i++) line[i] = (byte)(line[i] * shade >> 8);
+                if (y < top || y >= top + WordsHeight) continue;
+                var from = _words.AsSpan((y - top) * (width - 80) * 4, (width - 80) * 4);
+                var to = line[(left * 4)..];
+                for (var i = 0; i < from.Length; i += 4)
+                {
+                    var rest = 255 - from[i + 3];
+                    if (rest == 255) continue;
+                    for (var c = 0; c < 3; c++) to[i + c] = (byte)Math.Min(255, from[i + c] + to[i + c] * rest / 255);
+                }
+            }
+        return true;
+    }
+
+    /// <summary>The blurred cover, for a recording without a camera.</summary>
+    private byte[]? StagePicture()
+    {
+        if (_model.Backdrop is not { } cover) return null;
+        var picture = new RenderTargetBitmap(TakeRecorder.Width, TakeRecorder.Height, 96, 96, PixelFormats.Pbgra32);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var scale = Math.Max(TakeRecorder.Width / cover.Width, TakeRecorder.Height / cover.Height);
+            dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, TakeRecorder.Width, TakeRecorder.Height));
+            dc.PushOpacity(0.7);
+            dc.DrawImage(cover, new Rect((TakeRecorder.Width - cover.Width * scale) / 2, (TakeRecorder.Height - cover.Height * scale) / 2, cover.Width * scale, cover.Height * scale));
+        }
+        picture.Render(visual);
+        var pixels = new byte[TakeRecorder.Width * TakeRecorder.Height * 4];
+        picture.CopyPixels(pixels, TakeRecorder.Width * 4, 0);
+        return pixels;
+    }
+
+    private void OnPlayTake(object sender, RoutedEventArgs e)
+    {
+        if (_model.IsPlaying) _model.PlayPauseCommand.Execute(null);
+        Process.Start(new ProcessStartInfo((string)Done.Tag) { UseShellExecute = true })?.Dispose();
+    }
+    private void OnShowTake(object sender, RoutedEventArgs e) => Process.Start("explorer.exe", $"/select,\"{Done.Tag}\"")?.Dispose();
+    private void OnDone(object sender, RoutedEventArgs e) => Done.Visibility = Visibility.Collapsed;
+
+    // ---- window --------------------------------------------------------------------------------
+
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        switch (e.Key)
         {
-            if (_fullScreen) SetFullScreen(false);
-            else Close();
-            e.Handled = true;
+            case Key.Escape when _fullScreen: case Key.F11:
+                _fullScreen = !_fullScreen;
+                (WindowStyle, ResizeMode) = _fullScreen ? (WindowStyle.None, ResizeMode.NoResize) : (WindowStyle.SingleBorderWindow, ResizeMode.CanResize);
+                WindowState = _fullScreen ? WindowState.Maximized : WindowState.Normal;
+                break;
+            case Key.Escape: Close(); break;
+            case Key.Space: _model.PlayPauseCommand.Execute(null); break;
+            case Key.R: OnRecord(this, e); break;
+            default: return;
         }
-        else if (e.Key == Key.F11)
-        {
-            SetFullScreen(!_fullScreen);
-            e.Handled = true;
-        }
-        else if (e.Key == Key.Space)
-        {
-            _model.PlayPauseCommand.Execute(null);
-            e.Handled = true;
-        }
+        e.Handled = true;
     }
-
-    private void OnSeekStart(object sender, MouseButtonEventArgs e) => _model.BeginSeek();
-    private void OnSeekEnd(object sender, MouseButtonEventArgs e) => _model.EndSeek();
-    private void OnClose(object sender, RoutedEventArgs e) => Close();
 }

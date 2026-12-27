@@ -112,7 +112,8 @@ public class SkinWindow : Window
             case Key.OemPlus when ctrl: Model.Volume = Math.Min(1, Model.Volume + 0.05); break;
             case Key.OemMinus when ctrl: Model.Volume = Math.Max(0, Model.Volume - 0.05); break;
             case Key.O when ctrl: OpenFiles(); break;
-            case Key.K when ctrl: SelfieSingWindow.Open(Model, this); break;
+            case Key.K when ctrl && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift): SelfieSingWindow.Open(Model, this); break;
+            case Key.K when ctrl: Model.ToggleSingCommand.Execute(null); break;
             case Key.M when ctrl: App.ToggleMiniMode(); break;
             case Key.F11: FullScreenViz.Show(Model); break;
             default: e.Handled = false; break;
@@ -205,7 +206,8 @@ public class SkinWindow : Window
         menu.Items.Add(Item(Tr("查找重复歌曲…", "Find duplicate songs…"), () => new DuplicatesDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("听歌年报…", "Year in Music…"), () => new YearReportDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("投送到设备…", "Cast to device…"), () => new CastDialog(Model) { Owner = this }.ShowDialog()));
-        menu.Items.Add(Item(Tr("唱歌 / Selfie Sing…", "Sing / Selfie Sing…"), () => SelfieSingWindow.Open(Model, this), keys: "Ctrl+K"));
+        menu.Items.Add(Item(Model.SingEnabled ? Tr("关闭唱歌", "Turn Sing off") : Tr("唱歌（调低原唱人声）", "Sing (turn the vocals down)"), () => Model.ToggleSingCommand.Execute(null), keys: "Ctrl+K"));
+        menu.Items.Add(Item("Selfie Sing…", () => SelfieSingWindow.Open(Model, this), keys: "Ctrl+Shift+K"));
         menu.Items.Add(Item(Tr("迷你模式", "Mini mode"), App.ToggleMiniMode, keys: "Ctrl+M"));
         menu.Items.Add(new Separator());
         var sleepLabel = Model.SleepText.Length > 0 ? Tr($"睡眠定时器（{Model.SleepText}）", $"Sleep timer ({Model.SleepText})") : Tr("睡眠定时器", "Sleep timer");

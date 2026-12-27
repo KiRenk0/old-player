@@ -35,9 +35,9 @@ dotnet build windows/OldPlayer.App
 
 - Windows：`OldPlayer.exe --skin=ipod --page=now --section=Albums --viz=scope --do=next`，对正在运行的实例也有效。
   - 自动化时设 `OLDPLAYER_NO_FOCUS=1`，不抢键盘焦点。
-  - Debug 版另有 `--dialog=<设置页序号|tag|tags|rename|gain>`、`--pose=`、`--output=`、`--desktop=on|off`，以及 `--search=`、`--filter=on|off`、`--group=<标题格式>`、`--open=<分组名>`、`--dialog=info|rules|smart`。
+  - Debug 版另有 `--dialog=<设置页序号|tag|tags|rename|gain>`、`--pose=`、`--output=`、`--desktop=on|off`、`--sing=on|off|0.4`、`--selfie=on|stage|record`（后两个不碰摄像头和麦克风），以及 `--search=`、`--filter=on|off`、`--group=<标题格式>`、`--open=<分组名>`、`--dialog=info|rules|smart`。
   - 设 `OLDPLAYER_INSTANCE=-名字` 可以同时运行另一个实例，不打扰用户正在用的播放器。
-- Android 不需要设备：`$G :app:testDebugUnitTest --tests "*PhoneShots"`（另有 `PageShots`、`TurnedShots`、`TabletShots`、`LibraryPhoneShots`、`LibraryTabletShots`），图片在 `F:/oldplayer-tools/shots/android`。画不出可视化。
+- Android 不需要设备：`$G :app:testDebugUnitTest --tests "*PhoneShots"`（另有 `PageShots`、`SingAndKaraokeShots`、`TurnedShots`、`TabletShots`、`LibraryPhoneShots`、`LibraryTabletShots`），图片在 `F:/oldplayer-tools/shots/android`。画不出可视化。
 - 可视化：`dotnet run --project windows/VizShots -- shared windows/ffmpeg <歌曲> <秒> <输出文件夹> [预设 id…]`。
 
 ## 设备（Debug 版）
@@ -47,7 +47,7 @@ adb shell am broadcast -n com.oldplayer.app/.TestReceiver --es do NAME --es arg 
 adb shell run-as com.oldplayer.app cat files/test/NAME.txt
 ```
 
-NAME：`decode play library output crossfade pause resume next stop seek scan add remove skin viz plugin turn update install lang window status`
+NAME：`decode play library output crossfade pause resume next stop seek scan add remove skin viz plugin turn update install lang window sing selfie status`（`selfie` 默认不开摄像头，参数 `camera` 才开：模拟器的摄像头是电脑的）
 
 ## 规则
 

@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- To hand a downloaded update to the system, which asks the user. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Optional camera for Selfie Sing karaoke stage; only requested when user opens Selfie Sing. -->
+    <!-- Selfie Sing: the camera is asked for when the page is opened, the microphone when a recording begins. Both can be refused. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
@@ -29,6 +31,10 @@
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
         <meta-data android:name="android.car.app.car_compatibility" android:value="true" />
         <meta-data android:name="com.baidu.carlife.media_support" android:value="true" />
+        <!-- Lets the user share a recording on Androids that keep it in the app's own folder. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+        </provider>
         <receiver android:name=".ui.Updater$InstallAnswer" android:exported="false" />
         <receiver android:name=".Widget" android:exported="true">
             <intent-filter>
