@@ -661,7 +661,20 @@ final class AudioEngineController {
         }
     }
 
+    /// Title and artist as they are told to the system, with a line of the lyrics in place of one of them when that is wanted.
+    private var toldWords: (title: String, artist: String)?
+
+    func tellWords(_ words: (title: String, artist: String)) {
+        guard toldWords.map({ $0 != words }) ?? true else { return }
+        toldWords = words
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        info[MPMediaItemPropertyTitle] = words.title
+        info[MPMediaItemPropertyArtist] = words.artist
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
     func updateNowPlaying(track: Track) {
+        toldWords = nil
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.displayTitle,
             MPMediaItemPropertyArtist: track.displayArtist,

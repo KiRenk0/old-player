@@ -380,6 +380,9 @@ struct SettingsSheet: View {
                     } label: {
                         Label(Tr("Selfie Sing：对着镜头唱，录成短片", "Selfie Sing: sing to the camera and record a clip"), systemImage: "camera")
                     }
+                    NavigationLink { LyricLookView(desk: store.desk) } label: {
+                        Label(Tr("歌词外观、锁屏和蓝牙歌词", "Lyric Look, Lock Screen & Bluetooth"), systemImage: "textformat.size")
+                    }
                     Toggle(Tr("启用在线歌词查找（LRCLIB）", "Online Lyrics Lookup (LRCLIB)"), isOn: Binding(
                         get: { store.settings.onlineLyricsEnabled },
                         set: { store.settings.onlineLyricsEnabled = $0 }

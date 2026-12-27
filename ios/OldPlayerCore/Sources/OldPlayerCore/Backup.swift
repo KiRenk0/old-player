@@ -28,6 +28,13 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var followCursor: Bool?
     public var effects: String?
     public var soundPresets: String?
+    public var lyricScale: Double?
+    public var lyricCentered: Bool?
+    public var lyricSpacing: Double?
+    public var lyricBlur: Bool?
+    public var lyricGlow: Bool?
+    public var lyricTranslation: Bool?
+    public var lyricRoman: Bool?
 
     enum CodingKeys: String, CodingKey {
         case skin, viz, language, eqEnabled, eqPreamp, eqGains, replayGain, replayGainPreampDb
@@ -35,6 +42,7 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         case repeatMode = "repeat"
         case wheelClicks, vizLowRes, wheelHapticIntensity
         case pitchSemitones, fadeMs, smartCrossfade, skipSilence, volumeLimit, rememberPlaces, followCursor, effects, soundPresets
+        case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow, lyricTranslation, lyricRoman
     }
 
     public init(
@@ -45,7 +53,8 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         lyricOffsetMs: Int? = nil, shuffle: Bool? = nil, repeatMode: String? = nil,
         wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil,
         pitchSemitones: Double? = nil, fadeMs: Int? = nil, smartCrossfade: Bool? = nil, skipSilence: Bool? = nil, volumeLimit: Double? = nil,
-        rememberPlaces: String? = nil, followCursor: Bool? = nil, effects: String? = nil, soundPresets: String? = nil
+        rememberPlaces: String? = nil, followCursor: Bool? = nil, effects: String? = nil, soundPresets: String? = nil,
+        lyricScale: Double? = nil, lyricCentered: Bool? = nil, lyricSpacing: Double? = nil, lyricBlur: Bool? = nil, lyricGlow: Bool? = nil, lyricTranslation: Bool? = nil, lyricRoman: Bool? = nil
     ) {
         self.skin = skin; self.viz = viz; self.language = language
         self.eqEnabled = eqEnabled; self.eqPreamp = eqPreamp; self.eqGains = eqGains
@@ -64,6 +73,13 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.followCursor = followCursor
         self.effects = effects
         self.soundPresets = soundPresets
+        self.lyricScale = lyricScale
+        self.lyricCentered = lyricCentered
+        self.lyricSpacing = lyricSpacing
+        self.lyricBlur = lyricBlur
+        self.lyricGlow = lyricGlow
+        self.lyricTranslation = lyricTranslation
+        self.lyricRoman = lyricRoman
     }
 }
 

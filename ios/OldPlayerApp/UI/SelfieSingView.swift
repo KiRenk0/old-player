@@ -218,8 +218,9 @@ enum SelfieTest {
     static let song: String? = nil
     #endif
     static var running: Bool { song != nil }
-    /// Only the lyrics, or Selfie Sing.
-    static var lyricsOnly: Bool { running && ProcessInfo.processInfo.environment["OP_TEST_PAGE"] == "lyrics" }
+    /// Which page to show: "lyrics", one of `TestPage`, or Selfie Sing when nothing is said.
+    static var page: String { running ? ProcessInfo.processInfo.environment["OP_TEST_PAGE"] ?? "" : "" }
+    static var lyricsOnly: Bool { !page.isEmpty }
 
     static func begin(_ store: PlayerStore) async {
         guard let song else { return }
@@ -235,6 +236,16 @@ enum SelfieTest {
         store.setSing(enabled: true, vocalLevel: 0.3)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         store.showSelfieSing = !lyricsOnly
+        guard lyricsOnly, page != "lyrics" else { return }
+        store.setSing(enabled: false)
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        switch page {
+        case "edit": store.desk.edit()
+        case "card": store.desk.card()
+        case "look": store.desk.sheet = .look
+        case "settings": store.showSettingsSheet = true
+        default: TestPage.shared.shown = true
+        }
     }
 
     static func run(record: () -> Void) async {
@@ -243,5 +254,30 @@ enum SelfieTest {
         record()
         try? await Task.sleep(nanoseconds: 25_000_000_000)
         record()
+    }
+}
+
+/// Pages that lie deeper in the settings, for the build server to look at.
+@MainActor
+final class TestPage: ObservableObject {
+    static let shared = TestPage()
+    @Published var shown = false
+}
+
+struct TestPages: ViewModifier {
+    @EnvironmentObject private var store: PlayerStore
+    @ObservedObject private var test = TestPage.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $test.shown) {
+            NavigationStack {
+                switch SelfieTest.page {
+                case "effects": EffectsView(sound: store.sound)
+                case "playback": PlaybackView(sound: store.sound)
+                case "bookmarks": BookmarksView(sound: store.sound)
+                default: LibraryRulesView()
+                }
+            }
+        }
     }
 }

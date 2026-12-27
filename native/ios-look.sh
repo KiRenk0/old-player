@@ -13,6 +13,11 @@ export SIMCTL_CHILD_OP_TEST_SONG=$song
 SIMCTL_CHILD_OP_TEST_PAGE=lyrics xcrun simctl launch --terminate-running-process --stdout="$out/lyrics.txt" --stderr="$out/lyrics.txt" "$id" "$bundle"
 for i in $(seq 1 12); do sleep 2; xcrun simctl io "$id" screenshot "$out/lyrics-$i.png" 2>/dev/null; done
 
+for page in edit card look settings effects playback bookmarks rules; do
+    SIMCTL_CHILD_OP_TEST_PAGE=$page xcrun simctl launch --terminate-running-process --stdout="$out/$page.txt" --stderr="$out/$page.txt" "$id" "$bundle"
+    sleep 14; xcrun simctl io "$id" screenshot "$out/page-$page.png" 2>/dev/null
+done
+
 xcrun simctl launch --terminate-running-process --stdout="$out/selfie.txt" --stderr="$out/selfie.txt" "$id" "$bundle"
 for i in $(seq 1 14); do sleep 2; xcrun simctl io "$id" screenshot "$out/selfie-$i.png" 2>/dev/null; done
 xcrun simctl spawn "$id" launchctl list | grep -i oldplayer || echo "the app is not running any more"

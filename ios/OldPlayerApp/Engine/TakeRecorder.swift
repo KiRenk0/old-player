@@ -12,6 +12,7 @@ final class TakeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         var ms = 0.0
         var speed = 0.0
         var singing = false
+        var look = LyricLook()
         var taken = CACurrentMediaTime()
     }
 
@@ -208,7 +209,7 @@ final class TakeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         let em = size.width > size.height ? 46.0 : 50
         if lines == nil || now.lyrics != lineSource {
             lineSource = now.lyrics
-            lines = LyricPainter(lineSource, width: size.width, em: em, side: 40, plain: true)
+            lines = LyricPainter(lineSource, width: size.width, em: em, side: 40, plain: true, look: now.look)
         }
         if let lines, lineSource.synced {
             let top = Double(height) * 0.18, tall = Double(height) - top - 24

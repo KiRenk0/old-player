@@ -135,6 +135,8 @@ private struct RootSkinHost: View {
             store.openExternalFile(url)
         }
         .modifier(LibraryPrompts(shelf: store.shelf))
+        .modifier(LyricSheets(desk: store.desk))
+        .modifier(TestPages())
     }
 
     @ViewBuilder

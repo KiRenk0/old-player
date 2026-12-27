@@ -1,12 +1,15 @@
 """Writes a made-up song with lyrics for the simulator run in .github/workflows/ios.yml: practice.wav and practice.lrc."""
 import math, os, struct, sys, wave
 
-LYRICS = """[00:05.00]<00:05.00>夜<00:05.26>色<00:05.52>慢<00:05.78>慢<00:06.04>落<00:06.30>在<00:06.56>窗<00:06.82>台<00:07.72>
+LYRICS = """[roman:yes]
+[00:05.00]<00:05.00>夜<00:05.26>色<00:05.52>慢<00:05.78>慢<00:06.04>落<00:06.30>在<00:06.56>窗<00:06.82>台<00:07.72>
 Night comes slowly to the window
+ye se man man luo zai chuang tai
 [00:08.20]<00:08.20>We <00:08.48>keep <00:08.76>a <00:09.04>little <00:09.32>light <00:09.60>inside<00:11.40>
 我们心里留着一点光
 [00:12.60]v2:<00:12.60>你<00:12.83>的<00:13.06>声<00:13.29>音<00:13.52>像<00:13.75>远<00:13.98>处<00:14.21>的<00:14.44>海<00:15.84>
 Your voice is like the distant sea
+ni de sheng yin xiang yuan chu de hai
 [00:16.30]<00:16.30>And <00:16.60>every <00:16.90>wave <00:17.20>is <00:17.50>calling <00:17.80>me <00:18.10>home<00:20.10>
 [bg:<00:18.10>(calling <00:18.70>home)<00:19.90>]
 每一道浪都在唤我回家

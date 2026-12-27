@@ -61,6 +61,7 @@ jobs:
           for required in OldPlayer Info.plist Assets.car default.metallib viz-presets.json eq-presets.json plugin-api.js voice.bin; do
             test -f "ios/payload/Payload/OldPlayer.app/$required" || { echo "Missing $required in OldPlayer.app"; exit 1; }
           done
+          test -f ios/payload/Payload/OldPlayer.app/PlugIns/OldPlayerLive.appex/OldPlayerLive || { echo "Missing the lyrics extension in OldPlayer.app"; exit 1; }
           plutil -extract CFBundleIcons raw ios/payload/Payload/OldPlayer.app/Info.plist >/dev/null || { echo "Missing CFBundleIcons in Info.plist"; exit 1; }
           plutil -extract UIApplicationSceneManifest.UISceneConfigurations.CPTemplateApplicationSceneSessionRoleApplication raw ios/payload/Payload/OldPlayer.app/Info.plist >/dev/null || { echo "Missing CarPlay scene configuration in Info.plist"; exit 1; }
           (cd ios/payload && zip -qry "$OLDPWD/$IPA" Payload)

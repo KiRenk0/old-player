@@ -144,13 +144,14 @@ public final class LyricPainter {
     private struct Row {
         let line: LyricLine
         let main: Run
+        let roman: Run?
         let translation: [Run]
         let backing: Run?
         let whole: Bool
         let height: Double
     }
 
-    private static let unsung = 0.36, small = 0.62, gap = 0.12
+    private static let unsung = 0.36, small = 0.62, gap = 0.12, spoken = 0.55, spokenGap = 0.08
 
     public let motion = LyricMotion()
     private let document: LyricDocument
@@ -158,10 +159,12 @@ public final class LyricPainter {
     private let side: Double
     private let room: Double
     private let plain: Bool
+    private let look: LyricLook
     private var rows: [Row] = []
 
     /// `plain`: without blur, glow and soft ends, for recordings, which are drawn without the graphics chip.
-    public init(_ document: LyricDocument, width: Double, em: Double, side: Double, plain: Bool = false) {
+    public init(_ document: LyricDocument, width: Double, em: Double, side: Double, plain: Bool = false, look: LyricLook = LyricLook()) {
+        self.look = look
         self.document = document
         self.em = em
         self.side = side
@@ -181,8 +184,12 @@ public final class LyricPainter {
 
     private static func width(_ text: String, _ font: CTFont) -> Double { CTLineGetTypographicBounds(line(text, font), nil, nil, nil) }
 
-    private static func font(_ size: Double) -> CTFont {
-        CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+    private func font(_ size: Double) -> CTFont {
+        if !look.font.isEmpty {
+            let bold = [kCTFontFamilyNameAttribute: look.font, kCTFontTraitsAttribute: [kCTFontSymbolicTrait: CTFontSymbolicTraits.traitBold.rawValue]] as CFDictionary
+            return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes(bold), size, nil)
+        }
+        return CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
     }
 
     /// Letters that join change when they are drawn apart.
@@ -190,23 +197,32 @@ public final class LyricPainter {
         text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) || (0x0900...0x0DFF).contains($0.value) || (0xFB1D...0xFEFC).contains($0.value) }
     }
 
+    private func align(_ line: LyricLine) -> Double { line.right ? 1 : look.centered ? 0.5 : 0 }
+
     private func build(_ line: LyricLine) -> Row {
-        let main = run(line, em, right: line.right)
+        let align = align(line)
+        let main = run(line, em, align: align)
         var height = main.height
+        var roman: Run?
+        if look.roman, let text = line.roman, !text.isEmpty {
+            let made = run(LyricLine(startMs: 0, endMs: 0, text: text, words: [], translation: nil), em * Self.spoken, align: align)
+            height += em * Self.spokenGap + made.height
+            roman = made
+        }
         var translation: [Run] = []
-        for part in (line.translation ?? "").split(separator: "\n") {
-            translation.append(run(LyricLine(startMs: 0, endMs: 0, text: String(part), words: [], translation: nil), em * Self.small, right: line.right))
+        for part in (look.translation ? line.translation ?? "" : "").split(separator: "\n") {
+            translation.append(run(LyricLine(startMs: 0, endMs: 0, text: String(part), words: [], translation: nil), em * Self.small, align: align))
         }
         if !translation.isEmpty { height += em * Self.gap + translation.map(\.height).reduce(0, +) }
-        let backing = line.background.map { run($0, em * Self.small, right: line.right) }
+        let backing = line.background.map { run($0, em * Self.small, align: align) }
         if let backing { height += em * Self.gap + backing.height }
-        height += em * (document.synced ? 0.72 : 0.3)
-        return Row(line: line, main: main, translation: translation, backing: backing, whole: !document.synced || Self.joined(line.text), height: height)
+        height += em * (document.synced ? 0.72 : 0.3) * min(4, max(0.3, look.spacing))
+        return Row(line: line, main: main, roman: roman, translation: translation, backing: backing, whole: !document.synced || Self.joined(line.text), height: height)
     }
 
-    private func run(_ line: LyricLine, _ size: Double, right: Bool) -> Run {
+    private func run(_ line: LyricLine, _ size: Double, align: Double) -> Run {
         let tokens = line.karaokeWords()
-        let font = Self.font(size)
+        let font = font(size)
         var full: [Double] = [], bare: [Double] = [], words: [Word] = []
         for token in tokens {
             var end = token.text[...]
@@ -224,7 +240,7 @@ public final class LyricPainter {
             }
             words.append(word)
         }
-        let placed = LyricFlow.place(full: full, bare: bare, width: room, right: right)
+        let placed = LyricFlow.place(full: full, bare: bare, width: room, align: align)
         var rows: [(text: String, x: Double)] = []
         for (word, at) in zip(words, placed) {
             if at.row == rows.count { rows.append((word.text, at.x)) } else { rows[at.row].text += word.text }
@@ -254,23 +270,29 @@ public final class LyricPainter {
             let left = plain ? min(1, max(0, min(y + row.height * 0.5, height - y - row.height * 0.5) / (em * 1.6))) : 1
             ink.scoped { ink in
                 ink.move(x: side, y: y)
-                ink.grow(motion.scale(i), x: row.line.right ? room : 0, y: row.height / 2)
-                if !plain { ink.haze(motion.blur(i) * em) }
+                ink.grow(motion.scale(i), x: room * align(row.line), y: row.height / 2)
+                if !plain, look.blur { ink.haze(motion.blur(i) * em) }
                 draw(&ink, row, active, (dim + (Self.unsung - dim) * active) * left, (dim + (1 - dim) * active) * left, byWord)
             }
         }
         let d = motion.dots
         guard d.scale > 0 else { return }
         let r = em * 0.17, step = em * 0.52
+        let left = look.centered ? side + room / 2 - step - r : side
         ink.scoped { ink in
-            ink.grow(d.scale, x: side + step + r, y: d.y)
-            for i in 0..<3 { ink.dot(x: side + r + Double(i) * step, y: d.y, radius: r, alpha: 0.25 + 0.75 * min(1, max(0, d.progress * 3 - Double(i)))) }
+            ink.grow(d.scale, x: left + step + r, y: d.y)
+            for i in 0..<3 { ink.dot(x: left + r + Double(i) * step, y: d.y, radius: r, alpha: 0.25 + 0.75 * min(1, max(0, d.progress * 3 - Double(i)))) }
         }
     }
 
     private func draw<Ink: LyricInk>(_ ink: inout Ink, _ row: Row, _ active: Double, _ unsung: Double, _ sung: Double, _ byWord: Bool) {
         draw(&ink, row.main, top: 0, active: active, unsung, sung, always: byWord, never: row.whole)
         var y = row.main.height
+        if let roman = row.roman {
+            y += em * Self.spokenGap
+            draw(&ink, roman, top: y, active: 0, unsung, active > 0.004 ? unsung + (sung - unsung) * 0.6 : sung * 0.85, always: false, never: true)
+            y += roman.height
+        }
         if !row.translation.isEmpty { y += em * Self.gap }
         for part in row.translation {
             draw(&ink, part, top: y, active: 0, unsung, active > 0.004 ? unsung + (sung - unsung) * 0.45 : sung * 0.8, always: false, never: true)
@@ -310,7 +332,7 @@ public final class LyricPainter {
                 let x = at.x + letter.x, up = y - pose.rise * run.size * active, glow = pose.glow * active
                 ink.scoped { ink in
                     ink.grow(1 + (pose.scale - 1) * active, x: x + letter.width / 2, y: up - run.size * 0.3)
-                    if glow > 0.01, !plain {
+                    if glow > 0.01, !plain, look.glow {
                         ink.scoped { ink in
                             ink.haze(run.size * 0.25)
                             ink.write(letter.text, font: run.font, x: x, baseline: up, fill: .flat(sung * glow))

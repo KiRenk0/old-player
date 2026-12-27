@@ -187,6 +187,39 @@ final class AppSettings: ObservableObject {
         set { defaults.set(newValue, forKey: Keys.soundDevice) }
     }
 
+    /// What headsets, cars and the lock screen are told; see `SessionWords`.
+    @Published var sessionWords: SessionWords {
+        didSet { defaults.set(sessionWords.rawValue, forKey: Keys.sessionWords) }
+    }
+    @Published var liveLyrics: Bool {
+        didSet { defaults.set(liveLyrics, forKey: Keys.liveLyrics) }
+    }
+    var lyricLook: LyricLook {
+        get {
+            var look = LyricLook()
+            func on(_ key: String, _ usual: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? usual }
+            look.scale = min(2.5, max(0.5, defaults.object(forKey: Keys.lyricScale) as? Double ?? 1))
+            look.spacing = min(4, max(0.3, defaults.object(forKey: Keys.lyricSpacing) as? Double ?? 1))
+            look.font = defaults.string(forKey: Keys.lyricFont) ?? ""
+            look.centered = on(Keys.lyricCentered, false)
+            look.blur = on(Keys.lyricBlur, true)
+            look.glow = on(Keys.lyricGlow, true)
+            look.translation = on(Keys.lyricTranslation, true)
+            look.roman = on(Keys.lyricRoman, true)
+            return look
+        }
+        set {
+            defaults.set(newValue.scale, forKey: Keys.lyricScale)
+            defaults.set(newValue.spacing, forKey: Keys.lyricSpacing)
+            defaults.set(newValue.font, forKey: Keys.lyricFont)
+            defaults.set(newValue.centered, forKey: Keys.lyricCentered)
+            defaults.set(newValue.blur, forKey: Keys.lyricBlur)
+            defaults.set(newValue.glow, forKey: Keys.lyricGlow)
+            defaults.set(newValue.translation, forKey: Keys.lyricTranslation)
+            defaults.set(newValue.roman, forKey: Keys.lyricRoman)
+        }
+    }
+
     var ignoredUpdateVersion: String {
         get { defaults.string(forKey: Keys.ignoredUpdateVersion) ?? "" }
         set { defaults.set(newValue, forKey: Keys.ignoredUpdateVersion) }
@@ -266,6 +299,16 @@ final class AppSettings: ObservableObject {
         static let rememberPlaces = "op.rememberPlaces"
         static let deviceSounds = "op.deviceSounds"
         static let soundDevice = "op.soundDevice"
+        static let sessionWords = "op.sessionWords"
+        static let liveLyrics = "op.liveLyrics"
+        static let lyricScale = "op.lyricScale"
+        static let lyricSpacing = "op.lyricSpacing"
+        static let lyricFont = "op.lyricFont"
+        static let lyricCentered = "op.lyricCentered"
+        static let lyricBlur = "op.lyricBlur"
+        static let lyricGlow = "op.lyricGlow"
+        static let lyricTranslation = "op.lyricTranslation"
+        static let lyricRoman = "op.lyricRoman"
         static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
@@ -337,6 +380,8 @@ final class AppSettings: ObservableObject {
         self.skipSilence = defaults.bool(forKey: Keys.skipSilence)
         self.volumeLimit = min(1, max(0.1, defaults.object(forKey: Keys.volumeLimit) as? Double ?? 1))
         self.followCursor = defaults.bool(forKey: Keys.followCursor)
+        self.sessionWords = SessionWords(rawValue: defaults.string(forKey: Keys.sessionWords) ?? "") ?? .off
+        self.liveLyrics = defaults.bool(forKey: Keys.liveLyrics)
         self.rememberPlaces = PlaceMemory(rawValue: defaults.string(forKey: Keys.rememberPlaces) ?? "") ?? .off
         self.deviceSounds = defaults.dictionary(forKey: Keys.deviceSounds) as? [String: String] ?? [:]
     }

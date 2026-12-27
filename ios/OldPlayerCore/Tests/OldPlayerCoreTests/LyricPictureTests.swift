@@ -18,8 +18,8 @@ final class LyricPictureTests: XCTestCase {
     [00:30.20]a line without word times
     """
 
-    private func painter(at ms: Double, width: Double, height: Double, em: Double, plain: Bool) -> LyricPainter {
-        let p = LyricPainter(LyricParser.parse(Self.song), width: width, em: em, side: 16, plain: plain)
+    private func painter(at ms: Double, width: Double, height: Double, em: Double, plain: Bool, look: LyricLook = LyricLook()) -> LyricPainter {
+        let p = LyricPainter(LyricParser.parse(Self.song), width: width, em: em, side: 16, plain: plain, look: look)
         for _ in 0..<120 { p.motion.step(1 / 60, ms: ms, speed: 0, view: height, em: em, browsing: false) }
         return p
     }
@@ -57,6 +57,22 @@ final class LyricPictureTests: XCTestCase {
             // The line being sung stands at three tenths of the height and is the brightest.
             if ms == 9900 { XCTAssertGreaterThan(try light(image, CGRect(x: 0, y: 168, width: 300, height: 64)), 240) }
         }
+    }
+
+    func testCentredPicture() throws {
+        var look = LyricLook()
+        look.centered = true
+        look.font = "Helvetica"
+        let c = try XCTUnwrap(CGContext(data: nil, width: 720, height: 560, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        c.translateBy(x: 0, y: 560)
+        c.scaleBy(x: 1, y: -1)
+        var ink = PictureInk(c)
+        painter(at: 9900, width: 720, height: 560, em: 50, plain: true, look: look).draw(&ink, height: 560, byWord: false)
+        let image = try XCTUnwrap(c.makeImage())
+        try keep(image, "take-centred")
+        // As dark at the left end as at the right one, and bright in the middle.
+        for x in [0, 700] { XCTAssertLessThan(try light(image, CGRect(x: x, y: 168, width: 20, height: 64)), 60) }
+        XCTAssertGreaterThan(try light(image, CGRect(x: 260, y: 168, width: 200, height: 64)), 240)
     }
 
     @MainActor func testScreenPicture() throws {

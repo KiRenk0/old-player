@@ -8,16 +8,17 @@ final class LyricDriver {
     private var document = LyricDocument.empty
     private var width = 0.0
     private var em = 0.0
+    private var look = LyricLook()
     private var last: Date?
     private var browsingUntil = Date.distantPast
     private var fling = 0.0 // points per second
     private var dragged = 0.0
 
     /// True while the next frame will look different.
-    func step(_ store: PlayerStore, size: CGSize, em: Double, at date: Date) -> Bool {
-        if painter == nil || store.lyrics != document || abs(size.width - width) > 0.5 || em != self.em {
-            (document, width, self.em) = (store.lyrics, size.width, em)
-            painter = LyricPainter(document, width: size.width, em: em, side: 16)
+    func step(_ store: PlayerStore, size: CGSize, em: Double, look: LyricLook, at date: Date) -> Bool {
+        if painter == nil || store.lyrics != document || abs(size.width - width) > 0.5 || em != self.em || look != self.look {
+            (document, width, self.em, self.look) = (store.lyrics, size.width, em, look)
+            painter = LyricPainter(document, width: size.width, em: em, side: 16, look: look)
         }
         guard let painter else { return false }
         let dt = min(0.1, max(0, last.map { date.timeIntervalSince($0) } ?? 0))
@@ -60,8 +61,19 @@ struct LyricsView: View {
     var color: Color = .white
     var fontSize: CGFloat = 27
     var tools = true
+
+    var body: some View { LyricsBody(desk: store.desk, color: color, fontSize: fontSize, tools: tools) }
+}
+
+private struct LyricsBody: View {
+    @EnvironmentObject private var store: PlayerStore
+    @ObservedObject var desk: LyricDesk
+    let color: Color
+    let fontSize: CGFloat
+    let tools: Bool
     @State private var driver = LyricDriver()
     @State private var still = false
+    @State private var asking = false
 
     var body: some View {
         GeometryReader { room in
@@ -70,7 +82,7 @@ struct LyricsView: View {
                 if store.lyrics.lines.isEmpty {
                     none.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    lines(em: wide ? fontSize * 1.25 : fontSize)
+                    lines(em: (wide ? fontSize * 1.25 : fontSize) * desk.look.scale)
                         .padding(.trailing, wide && tools ? 56 : 0)
                 }
                 if tools, let track = store.currentTrack {
@@ -90,7 +102,7 @@ struct LyricsView: View {
     private func lines(em: CGFloat) -> some View {
         GeometryReader { room in
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: still && store.playbackState != .playing)) { timeline in
-                let moving = driver.step(store, size: room.size, em: em, at: timeline.date)
+                let moving = driver.step(store, size: room.size, em: em, look: desk.look, at: timeline.date)
                 Canvas { context, size in
                     _ = timeline.date // a new picture for every frame
                     var ink = ScreenInk(context, color: color)
@@ -115,6 +127,9 @@ struct LyricsView: View {
             })
             .onChange(of: store.positionMs) { _, _ in if still { still = false } }
             .onChange(of: store.lyrics) { _, _ in still = false }
+            .onChange(of: desk.look) { _, _ in still = false }
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in asking = true })
+            .confirmationDialog(Tr("歌词", "Lyrics"), isPresented: $asking) { LyricMenuItems(desk: desk) }
             .accessibilityElement()
             .accessibilityLabel(driver.painter.flatMap { p in store.lyrics.lines.indices.contains(p.motion.current) ? store.lyrics.lines[p.motion.current].text : nil } ?? Tr("歌词", "Lyrics"))
         }

@@ -1079,6 +1079,7 @@ struct IpodSkin: View {
                     PodItem(title: Tr("取消循环", "Stop Repeating")) { store.sound.clearLoop() }
                 ]))
             },
+            PodItem(title: Tr("编辑歌词", "Edit Lyrics"), leads: true) { store.desk.edit() },
             PodItem(title: Tr("书签", "Bookmarks"), leads: true) {
                 let own = store.sound.bookmarks.filter { $0.trackId == store.currentTrack?.id }
                 push(PodMenuScreen(title: Tr("书签", "Bookmarks"), wide: true, items: [

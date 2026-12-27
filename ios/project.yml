@@ -17,6 +17,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: OldPlayerApp
+      - path: Shared
       - path: ../shared/viz-presets.json
         buildPhase: resources
       - path: ../shared/eq-presets.json
@@ -27,6 +28,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: OldPlayerCore
+      - target: OldPlayerLive
       - sdk: AVFoundation.framework
       - sdk: MediaPlayer.framework
       - sdk: Metal.framework
@@ -53,3 +55,27 @@ targets:
         CODE_SIGN_STYLE: Manual
         ENABLE_BITCODE: NO
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+  # Lyrics on the lock screen and in the Dynamic Island.
+  OldPlayerLive:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: OldPlayerLive
+      - path: Shared
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        PRODUCT_BUNDLE_IDENTIFIER: com.oldplayer.ios.live
+        PRODUCT_NAME: OldPlayerLive
+        MARKETING_VERSION: "1.12.0"
+        CURRENT_PROJECT_VERSION: "11200"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: OldPlayerLive/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+        SKIP_INSTALL: YES

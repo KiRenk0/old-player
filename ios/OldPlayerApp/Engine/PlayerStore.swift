@@ -86,6 +86,7 @@ final class PlayerStore: ObservableObject {
     private(set) var db: LibraryDb?
     private(set) lazy var shelf = LibraryShelf(store: self)
     private(set) lazy var sound = SoundBook(store: self)
+    private(set) lazy var desk = LyricDesk(store: self)
 
     /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
@@ -182,6 +183,7 @@ final class PlayerStore: ObservableObject {
 
         wireAudioCallbacks()
         sound.start()
+        desk.clearOldActivities()
         pluginManager.attach(store: self)
         settings.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
@@ -237,6 +239,7 @@ final class PlayerStore: ObservableObject {
         audio.onStateChange = { [weak self] st in
             guard let self else { return }
             self.playbackState = st
+            self.desk.tell()
             self.pluginManager.emitEvent(name: "state", data: ["playing": st == .playing])
         }
         audio.onProgress = { [weak self] pos, dur in
@@ -244,6 +247,7 @@ final class PlayerStore: ObservableObject {
             self.positionMs = pos
             self.durationMs = dur
             self.lastPositionTimestamp = Date()
+            self.desk.tell()
             if pos > 0 { self.settings.lastPositionMs = pos }
         }
         audio.onTrackFinished = { [weak self] in
@@ -833,7 +837,8 @@ final class PlayerStore: ObservableObject {
             lyrics: lyrics,
             ms: Double(interpolatedPositionMs(at: Date())) + Double(currentTrack?.lyricOffsetMs ?? 0),
             speed: playbackState == .playing ? settings.playbackSpeed : 0,
-            singing: singEnabled
+            singing: singEnabled,
+            look: desk.look
         )
     }
 
@@ -843,6 +848,15 @@ final class PlayerStore: ObservableObject {
         if precise > 0 { return precise }
         let elapsed = max(0, date.timeIntervalSince(lastPositionTimestamp) * 1000.0 * settings.playbackSpeed)
         return min(max(1, durationMs), positionMs + Int64(elapsed.rounded()))
+    }
+
+    /// The lyrics of a song were edited; its shift is in their times now.
+    func lyricsChanged(of t: Track) {
+        reloadFromDb()
+        guard var track = currentTrack, track.id == t.id else { return }
+        track.lyricOffsetMs = 0
+        currentTrack = track
+        loadLyrics(for: track)
     }
 
     func adjustLyricOffset(by deltaMs: Int) {
@@ -940,7 +954,9 @@ final class PlayerStore: ObservableObject {
         let sources = settings.networkSources
         lyricsTask = Task {
             let doc: LyricDocument
-            if let pid = MediaLibraryUri.parse(track.uri) {
+            if track.id > 0, let own = (try? db?.ownLyrics(trackId: track.id)) ?? nil {
+                doc = LyricParser.parse(own)
+            } else if let pid = MediaLibraryUri.parse(track.uri) {
                 if let embedded = await Task.detached(priority: .utility, operation: { MediaLibrarySync.lyrics(forPersistentId: pid) }).value {
                     doc = LyricParser.parse(embedded)
                 } else if allowOnline {
@@ -1100,7 +1116,14 @@ final class PlayerStore: ObservableObject {
             rememberPlaces: settings.rememberPlaces.rawValue,
             followCursor: settings.followCursor,
             effects: EffectBook.write(sound.effects),
-            soundPresets: SoundPreset.write(sound.presets)
+            soundPresets: SoundPreset.write(sound.presets),
+            lyricScale: desk.look.scale,
+            lyricCentered: desk.look.centered,
+            lyricSpacing: desk.look.spacing,
+            lyricBlur: desk.look.blur,
+            lyricGlow: desk.look.glow,
+            lyricTranslation: desk.look.translation,
+            lyricRoman: desk.look.roman
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1140,6 +1163,15 @@ final class PlayerStore: ObservableObject {
             if let v = s.rememberPlaces.flatMap(PlaceMemory.init(rawValue:)) { settings.rememberPlaces = v }
             if let v = s.followCursor { settings.followCursor = v }
             sound.restore(effects: s.effects, presets: s.soundPresets)
+            var look = desk.look
+            if let v = s.lyricScale { look.scale = v }
+            if let v = s.lyricCentered { look.centered = v }
+            if let v = s.lyricSpacing { look.spacing = v }
+            if let v = s.lyricBlur { look.blur = v }
+            if let v = s.lyricGlow { look.glow = v }
+            if let v = s.lyricTranslation { look.translation = v }
+            if let v = s.lyricRoman { look.roman = v }
+            desk.setLook(look)
             reloadFromDb()
             sound.reloadBookmarks()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))

@@ -338,6 +338,7 @@ struct TrackContextMenuContent: View {
             Label(Tr("歌曲信息", "Track Info"), systemImage: "info.circle")
         }
         if track.id == store.currentTrack?.id {
+            Menu(Tr("歌词", "Lyrics")) { LyricMenuItems(desk: store.desk) }
             Menu(Tr("片段循环 (A-B)", "Repeat a Passage (A-B)")) { LoopMenu(sound: store.sound) }
             Menu(Tr("书签", "Bookmarks")) { BookmarkMenu(sound: store.sound) }
         }
