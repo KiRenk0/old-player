@@ -44,8 +44,9 @@ public sealed class TakeRecorder : IDisposable
         _mixer = new TakeMixer(rate is 44100 or 48000 ? rate : 48000);
     }
 
-    public async Task StartAsync(bool microphone)
+    public async Task StartAsync(bool microphone, bool echoCancellation = true)
     {
+        _mixer.EchoCancellation = echoCancellation;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         var video = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Nv12, Width, Height);
         (video.FrameRate.Numerator, video.FrameRate.Denominator) = (FramesPerSecond, 1);

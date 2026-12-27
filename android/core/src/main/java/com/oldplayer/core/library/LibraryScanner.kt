@@ -56,7 +56,7 @@ class LibraryScanner(private val context: Context, private val db: LibraryDb, pr
         }
         db.upsert(batch)
         // Without permission the index looks empty; that must not empty the library.
-        val gone = known.keys.filter { u -> !u.startsWith("src://") && u !in audio && lost.none { u.startsWith(it) } && (useIndex || u.startsWith("content:")) }
+        val gone = known.keys.filter { u -> !u.startsWith("src://") && !ArchiveUri.isArchive(u) && u !in audio && lost.none { u.startsWith(it) } && (useIndex || u.startsWith("content:")) }
         db.remove(gone)
         ScanResult(todo.size - failed.size, gone.size, failed, locked.values.groupingBy { it }.eachCount())
     }

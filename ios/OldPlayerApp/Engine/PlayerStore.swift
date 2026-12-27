@@ -91,6 +91,7 @@ final class PlayerStore: ObservableObject {
     private(set) lazy var desk = LyricDesk(store: self)
     private(set) lazy var stage5 = UiStage5(settings: settings)
     private(set) lazy var stage6 = UiStage6(settings: settings)
+    private(set) lazy var auv3Host = AuV3Host(settings: settings)
 
     /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
@@ -228,6 +229,11 @@ final class PlayerStore: ObservableObject {
             }
             .store(in: &cancellables)
         stage6.objectWillChange
+            .sink { [weak publisher = objectWillChange] _ in
+                publisher?.send()
+            }
+            .store(in: &cancellables)
+        auv3Host.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
                 publisher?.send()
             }

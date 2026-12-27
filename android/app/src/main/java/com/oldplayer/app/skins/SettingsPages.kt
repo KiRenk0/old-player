@@ -41,7 +41,8 @@ fun SettingsPage() {
         Block(t("声音", "Sound"), t("当前输出：", "Output now: ") + ui.output.ifEmpty { t("没有在播放", "nothing playing") } + "\n" +
             t("比特完美需要 Android 14 以上、USB 解码器和厂商支持，此时均衡器、响度平衡和软件音量都不起作用。尚未在真实 USB 解码器上验证。",
               "Bit-perfect needs Android 14, a USB DAC and support by the maker of the phone. Equaliser, loudness levelling and software volume are then bypassed. Not yet verified on a real USB DAC.")) {
-            PickRow(t("输出方式", "Output"), engine.output, listOf(OutputMode.Standard to t("标准（系统混音）", "Standard (system mixer)"), OutputMode.Source to t("跟随歌曲采样率", "Follow the song's rate"), OutputMode.BitPerfect to t("USB 比特完美", "USB bit-perfect"))) { set(engine.copy(output = it)) }
+            PickRow(t("输出方式", "Output"), engine.output, listOf(OutputMode.Standard to t("标准（系统混音）", "Standard (system mixer)"), OutputMode.Source to t("跟随歌曲采样率", "Follow the song's rate"), OutputMode.BitPerfect to t("USB 比特完美", "USB bit-perfect"), OutputMode.UsbDirect to t("自有 USB 音频驱动 (UAC1/UAC2)", "Direct USB audio driver (UAC1/UAC2)"))) { set(engine.copy(output = it)) }
+            GoRow(t("USB 音频直通驱动状态…", "USB DAC driver status…")) { ui.windows.add(Window.UsbDac) }
             GoRow(t("均衡器", "Equaliser"), if (s.eqOn) t("开", "On") else t("关", "Off")) { ui.windows.add(Window.Equalizer) }
             GoRow(t("音效", "Effects"), remember(changes, ui.windows.size) { ui.music.sound.effects.count { it.on && !it.kind.isFixed } }.let { if (it == 0) t("关", "Off") else t("$it 个", "$it") }) { ui.windows.add(Window.Effects) }
             PickRow(t("响度平衡", "Loudness levelling"), engine.replayGain, listOf(ReplayGainMode.Off to t("关闭", "Off"), ReplayGainMode.Track to t("按单曲", "By song"), ReplayGainMode.Album to t("按专辑", "By album"), ReplayGainMode.Auto to t("自动（连续播放专辑时按专辑）", "Automatic (by album within albums)"))) { set(engine.copy(replayGain = it)) }

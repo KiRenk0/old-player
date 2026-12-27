@@ -49,7 +49,7 @@ final class TakeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
     var hasMicrophone: Bool { microphone != nil }
 
     @MainActor
-    init(url: URL, stage: SelfieStage, audio: AudioEngineController, wide: Bool, microphone wanted: Bool, scene: @escaping @MainActor () -> Scene) throws {
+    init(url: URL, stage: SelfieStage, audio: AudioEngineController, wide: Bool, microphone wanted: Bool, echoCancellation: Bool = true, scene: @escaping @MainActor () -> Scene) throws {
         self.url = url
         self.stage = stage
         self.audio = audio
@@ -58,6 +58,7 @@ final class TakeRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate
         audio.recordsVoice = wanted
         rate = audio.sampleRate
         mixer = TakeMixer(sampleRate: rate)
+        mixer.echoCancellation = echoCancellation && !audio.hasHeadphones
         start = CACurrentMediaTime()
         now = scene()
         super.init()

@@ -782,8 +782,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var bad = 0;
             var shut = new Dictionary<string, int>();
             foreach (var path in paths.SelectMany<string, string>(p => Directory.Exists(p)
-                         ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(AudioFiles.IsAudio).Order(StringComparer.CurrentCultureIgnoreCase) : [p]))
-                if (known[path].Any()) found.AddRange(known[path].OrderBy(t => t.CueStartMs));
+                         ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Where(f => AudioFiles.IsAudio(f) || ArchiveReader.IsArchiveFile(f)).Order(StringComparer.CurrentCultureIgnoreCase) : [p]))
+                if (ArchiveReader.IsArchiveFile(path))
+                {
+                    try
+                    {
+                        foreach (var e in ArchiveReader.ListAudio(path))
+                        {
+                            var uri = ArchiveUri.Make(path, e.Path);
+                            if (known[uri].Any()) { found.AddRange(known[uri]); continue; }
+                            var name = Path.GetFileName(e.Path);
+                            found.Add(new Track { Uri = uri, Title = Path.GetFileNameWithoutExtension(name), Album = Path.GetFileNameWithoutExtension(path), Codec = Path.GetExtension(name).TrimStart('.').ToUpperInvariant(), Size = e.Size });
+                        }
+                    }
+                    catch (Exception e) when (e is IOException or InvalidDataException) { bad++; }
+                }
+                else if (known[path].Any()) found.AddRange(known[path].OrderBy(t => t.CueStartMs));
                 else if (StreamingDownloads.LockedBy(path) is { } app) shut[app.Id] = shut.GetValueOrDefault(app.Id) + 1;
                 else
                     try { found.Add(TagService.Read(path)); }

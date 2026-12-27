@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using OldPlayer.Core.Audio;
 
 namespace OldPlayer.Core.Library;
 
@@ -21,6 +22,7 @@ public sealed class LibraryScanner(LibraryDb db)
         var known = db.Fingerprints();
         var reachable = folders.Where(Directory.Exists).ToList();
         var audio = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var archives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cues = new List<string>();
         var locked = new Dictionary<string, HashSet<string>>(); // sets, because folders may lie inside each other
         foreach (var folder in reachable)
@@ -28,6 +30,7 @@ public sealed class LibraryScanner(LibraryDb db)
             {
                 cancel.ThrowIfCancellationRequested();
                 if (AudioFiles.IsAudio(path)) audio.Add(path);
+                else if (ArchiveReader.IsArchiveFile(path)) archives.Add(path);
                 else if (path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)) cues.Add(path);
                 else if (StreamingDownloads.LockedBy(path) is { } app)
                 {
@@ -58,12 +61,63 @@ public sealed class LibraryScanner(LibraryDb db)
         });
         db.Upsert(batch);
 
+        // Scan playable tracks inside archives (.zip / .tar / .tar.gz / .tgz).
+        var seenArcUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var arcAdded = 0;
+        var arcBatch = new List<Track>();
+        foreach (var arc in archives)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (rules?.Excludes(arc) == true) continue;
+            var arcInfo = new FileInfo(arc);
+            var arcMod = new DateTimeOffset(arcInfo.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+            List<ArchiveEntry> entries;
+            try { entries = ArchiveReader.ListAudio(arc); }
+            catch (Exception e) when (e is IOException or InvalidDataException) { failed.Add((arc, e.Message)); continue; }
+            foreach (var entry in entries)
+            {
+                var uri = ArchiveUri.Make(arc, entry.Path);
+                seenArcUris.Add(uri);
+                if (known.TryGetValue(uri, out var k) && k == (entry.Size, arcMod)) continue;
+                try
+                {
+                    var name = Path.GetFileName(entry.Path);
+                    var track = new Track
+                    {
+                        Uri = uri,
+                        Title = Path.GetFileNameWithoutExtension(name),
+                        Album = Path.GetFileNameWithoutExtension(arc),
+                        Codec = Path.GetExtension(name).TrimStart('.').ToUpperInvariant(),
+                        Size = entry.Size,
+                        ModifiedAt = arcMod,
+                    };
+                    using var s = ArchiveReader.OpenSeekableStream(arc, entry.Path);
+                    using var file = new ArchiveTagFile(name, s);
+                    track = TagService.Fill(track, file, () => new FFmpegDecoder(file.ReadStream, name));
+                    arcBatch.Add(track);
+                    arcAdded++;
+                    if (arcBatch.Count >= 100) { db.Upsert(arcBatch); arcBatch.Clear(); }
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException or DecoderException) { failed.Add((uri, e.Message)); }
+            }
+        }
+        db.Upsert(arcBatch);
+
         // Only forget files whose folder is actually reachable: an unplugged drive must not empty the library.
         // Folders the user removed from the list do go.
-        var gone = known.Keys.Where(k => !k.StartsWith("src://", StringComparison.Ordinal) && !audio.Contains(k)
-            && !folders.Except(reachable).Any(f => IsUnder(k, f))).ToList();
+        var gone = known.Keys.Where(k => !k.StartsWith("src://", StringComparison.Ordinal) && !audio.Contains(k) && !seenArcUris.Contains(k)
+            && !folders.Except(reachable).Any(f => IsUnder(ArchiveUri.IsArchive(k) ? ArchiveUri.Parse(k).ArchivePath : k, f))).ToList();
         db.Remove(gone);
-        return new ScanResult(todo.Count - failed.Count, gone.Count, [.. failed], locked.ToDictionary(l => l.Key, l => l.Value.Count));
+        return new ScanResult(todo.Count - failed.Count + arcAdded, gone.Count, [.. failed], locked.ToDictionary(l => l.Key, l => l.Value.Count));
+    }
+
+    private sealed class ArchiveTagFile(string name, Stream stream) : TagLib.File.IFileAbstraction, IDisposable
+    {
+        public string Name => name;
+        public Stream ReadStream { get { stream.Position = 0; return stream; } }
+        public Stream WriteStream => throw new NotSupportedException();
+        public void CloseStream(Stream s) { }
+        public void Dispose() => stream.Dispose();
     }
 
     /// <summary>The root of a drive keeps its separator when trimmed, so it must not get a second one.</summary>

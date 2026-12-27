@@ -19,6 +19,11 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
     /** Setting [cancelled] frees whoever waits for the network. */
     fun open(uri: String, cancelled: AtomicBoolean = AtomicBoolean()): Decoder {
         if (uri.startsWith("src://")) return sources.decoder(uri, cancelled)
+        if (ArchiveUri.isArchive(uri)) {
+            val (arc, entry) = ArchiveUri.parse(uri)
+            val bytes = ArchiveReader.readBytes(arc, entry)
+            return Decoder.open(ByteArrayByteSource(bytes), Track.nameOf(entry))
+        }
         val file = try { descriptor(uri, "r") } catch (_: SecurityException) { null } catch (_: FileNotFoundException) { null }
         return Decoder(file ?: throw DecoderException(t("文件已不存在，或没有权限读取", "The file is gone, or may not be read")), Track.nameOf(uri))
     }
@@ -46,6 +51,11 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
     /** Null when the song has none; an IOException means the server could not be asked. */
     fun cover(uri: String): ByteArray? {
         if (uri.startsWith("src://")) return SourceUri.parse(uri).let { (id, path) -> sources.source(id).cover(path) }
+        if (ArchiveUri.isArchive(uri)) {
+            val (arc, entry) = ArchiveUri.parse(uri)
+            try { open(uri).use { d -> d.picture()?.let { return it } } } catch (_: IOException) { }
+            return ArchiveReader.findBeside(arc, entry, listOf("cover.jpg", "folder.jpg", "front.jpg", "cover.png", "Cover.jpg", "Folder.jpg"))
+        }
         try { open(uri).use { d -> d.picture()?.let { return it } } } catch (_: IOException) { }
         for (name in listOf("cover.jpg", "folder.jpg", "front.jpg", "cover.png", "Cover.jpg", "Folder.jpg")) beside(uri, name)?.let { return it }
         return null
@@ -54,6 +64,14 @@ class SongFiles(private val context: Context, private val sources: SourceBook) {
     /** A lyric file beside the song wins over lyrics inside its tags. */
     fun lyrics(t: Track): String? {
         if (t.isNetwork) return try { SourceUri.parse(t.uri).let { (id, path) -> sources.source(id).lyrics(path) } } catch (_: IOException) { null }
+        if (ArchiveUri.isArchive(t.uri)) {
+            val (arc, entry) = ArchiveUri.parse(t.uri)
+            val base = Track.nameOf(entry).substringBeforeLast('.')
+            val names = listOfNotNull(base, t.title.takeIf { it.isNotEmpty() && '/' !in it }).distinct()
+            val candidates = names.flatMap { n -> listOf("ttml", "spl", "lrc", "srt", "txt").map { "$n.$it" } }
+            ArchiveReader.findBeside(arc, entry, candidates)?.let { return TextFile.decode(it) }
+            return try { open(t.uri).use { lyricsIn(it.tags()) } } catch (_: IOException) { null }
+        }
         val base = Track.nameOf(t.uri).substringBeforeLast('.')
         // Tracks cut from one file look for "Title.lrc" or "Artist - Title.lrc" instead.
         val names = listOfNotNull(base.takeIf { !t.isCue }, t.title.takeIf { it.isNotEmpty() && '/' !in it }, "${t.artist} - ${t.title}".takeIf { t.artist.isNotEmpty() && '/' !in it }).distinct()

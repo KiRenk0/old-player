@@ -378,6 +378,11 @@ public sealed class Player : IDisposable
     /// <summary>Opens a song for something other than playing it.</summary>
     public FFmpegDecoder OpenApart(Track t)
     {
+        if (ArchiveUri.IsArchive(t.Uri))
+        {
+            var (arc, entry) = ArchiveUri.Parse(t.Uri);
+            return new FFmpegDecoder(ArchiveReader.OpenSeekableStream(arc, entry), Path.GetFileName(entry));
+        }
         if (!t.IsNetwork) return OpenDecoder(t, false);
         var source = SourceOf(t) ?? throw new DecoderException(Tr("这首歌所在的网络曲库已被移除", "The network library of this song has been removed"));
         var path = SourceUri.Parse(t.Uri).Path;
@@ -387,6 +392,11 @@ public sealed class Player : IDisposable
     private FFmpegDecoder OpenDecoder(Track t, bool dop)
     {
         if (CdDrive.IsCd(t.Uri)) return CdDrive.Open(t.Uri);
+        if (ArchiveUri.IsArchive(t.Uri))
+        {
+            var (arc, entry) = ArchiveUri.Parse(t.Uri);
+            return new FFmpegDecoder(ArchiveReader.OpenSeekableStream(arc, entry), Path.GetFileName(entry), dop);
+        }
         if (!t.IsNetwork) return new FFmpegDecoder(t.Uri, dop);
         var source = SourceOf(t) ?? throw new DecoderException(Tr("这首歌所在的网络曲库已被移除", "The network library of this song has been removed"));
         var path = SourceUri.Parse(t.Uri).Path;
@@ -624,6 +634,11 @@ public sealed class Player : IDisposable
     {
         try
         {
+            if (ArchiveUri.IsArchive(t.Uri))
+            {
+                var (arc, entry) = ArchiveUri.Parse(t.Uri);
+                return await Task.Run(() => ArchiveReader.FindBeside(arc, entry, ["cover.jpg", "folder.jpg", "front.jpg", "cover.png", "Cover.jpg", "Folder.jpg"]), cancel);
+            }
             return SourceOf(t) is { } s ? await s.CoverAsync(SourceUri.Parse(t.Uri).Path, cancel)
                 : t.IsNetwork ? null : await Task.Run(() => TagService.ReadCover(t.Uri), cancel);
         }
@@ -637,7 +652,16 @@ public sealed class Player : IDisposable
         {
             string? text;
             if (t.Id > 0 && Library.OwnLyrics(t.Id) is { } own) return LyricParser.Parse(own);
-            if (SourceOf(t) is { } s) text = await s.LyricsAsync(SourceUri.Parse(t.Uri).Path, cancel);
+            if (ArchiveUri.IsArchive(t.Uri))
+            {
+                var (arc, entry) = ArchiveUri.Parse(t.Uri);
+                var baseName = Path.GetFileNameWithoutExtension(entry);
+                var names = new[] { baseName, t.Title }.Where(n => !string.IsNullOrEmpty(n) && !n.Contains('/')).Distinct()
+                    .SelectMany(n => new[] { ".ttml", ".spl", ".lrc", ".srt", ".txt" }.Select(e => n + e));
+                var bytes = await Task.Run(() => ArchiveReader.FindBeside(arc, entry, names), cancel);
+                text = bytes is null ? null : TextFile.Decode(bytes);
+            }
+            else if (SourceOf(t) is { } s) text = await s.LyricsAsync(SourceUri.Parse(t.Uri).Path, cancel);
             else if (t.IsNetwork) return LyricDocument.Empty;
             else text = await Task.Run(() => LocalLyrics(t), cancel);
             return text is null ? LyricDocument.Empty : LyricParser.Parse(text);

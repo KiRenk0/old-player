@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace OldPlayer.Core.Audio;
 
-public enum EffectKind { Equalizer, Parametric, Channels, Crossfeed, Compressor, Echo, Reverb, Convolution, Limiter }
+public enum EffectKind { Equalizer, Parametric, Channels, Crossfeed, Compressor, Echo, Reverb, Convolution, Limiter, Vst3 }
 
 /// <summary>A setting of an effect. <paramref name="Step"/> 1 with a range of 0 to 1 is a switch.</summary>
 public sealed record EffectValue(string Name, string Zh, string En, double Least, double Most, double Usual, double Step, string Unit = "")
@@ -33,7 +33,7 @@ public static class EffectBook
     {
         EffectKind.Equalizer => Tr("均衡器", "Equaliser"), EffectKind.Parametric => Tr("参数均衡器", "Parametric equaliser"), EffectKind.Channels => Tr("声道", "Channels"),
         EffectKind.Crossfeed => Tr("耳机串音", "Headphone crossfeed"), EffectKind.Compressor => Tr("压缩", "Compressor"), EffectKind.Echo => Tr("回声", "Echo"),
-        EffectKind.Reverb => Tr("混响", "Reverb"), EffectKind.Convolution => Tr("卷积（房间校正）", "Convolution (room correction)"), _ => Tr("预读限幅", "Look-ahead limiter"),
+        EffectKind.Reverb => Tr("混响", "Reverb"), EffectKind.Convolution => Tr("卷积（房间校正）", "Convolution (room correction)"), EffectKind.Vst3 => Tr("VST3 插件", "VST3 plugin"), _ => Tr("预读限幅", "Look-ahead limiter"),
     };
 
     /// <summary>The two equalisers have pages of their own, and there is one of each.</summary>
@@ -57,6 +57,7 @@ public static class EffectBook
         [EffectKind.Reverb] = [new("room", "房间大小", "Room size", 0, 100, 50, 1, "%"), new("damping", "高频衰减", "Damping", 0, 100, 50, 1, "%"), new("mix", "音量", "Level", 0, 100, 25, 1, "%")],
         [EffectKind.Convolution] = [new("gain", "增益", "Gain", -30, 12, 0, 0.5, "dB"), new("mix", "比例", "Mix", 0, 100, 100, 1, "%")],
         [EffectKind.Limiter] = [new("gain", "输入增益", "Input gain", 0, 24, 0, 0.5, "dB"), new("ceiling", "上限", "Ceiling", -12, 0, -1, 0.1, "dB"), new("release", "释放", "Release", 10, 1000, 150, 10, "ms")],
+        [EffectKind.Vst3] = [new("gain", "增益", "Gain", -24, 24, 0, 0.5, "dB"), new("mix", "比例", "Mix", 0, 100, 100, 1, "%")],
     };
 
     public static IReadOnlyList<EffectValue> ValuesOf(EffectKind kind) => All[kind];
@@ -154,6 +155,7 @@ public sealed class EffectChain(int sampleRate, int channels, Equalizer equalize
         EffectKind.Channels => new ChannelEffect(channels), EffectKind.Crossfeed => new Crossfeed(sampleRate, channels), EffectKind.Compressor => new Compressor(sampleRate, channels),
         EffectKind.Echo => new Echo(sampleRate, channels), EffectKind.Reverb => new Reverb(sampleRate, channels), EffectKind.Limiter => new LookAheadLimiter(sampleRate, channels),
         EffectKind.Convolution => spec.File.Length > 0 && impulse?.Invoke(spec.File, sampleRate) is { Length: > 0 } sound && sound[0].Length > 0 ? new Convolver(channels, sound) : null,
+        EffectKind.Vst3 => new Vst3Effect(sampleRate, channels, spec.File),
         _ => null,
     };
 

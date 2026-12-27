@@ -48,7 +48,10 @@ verified: e85faa1
 | 唱歌：人声分离 | `WC/Audio/Sing.cs`、`VoiceSeparator.cs`、`VoiceNet.cs`、`WA/Controls/VocalControl.cs` | `AC/audio/Sing.kt`、`shared/sing/voice.h`、`android/core/src/main/cpp/voice.cpp`（iOS：`SongStream.swift`、`CVoice`） |
 | 歌词读音行 | `WC/Lyrics/Readings.cs`、`WA/Views/SingButtons.*` | `AC/lyrics/Readings.kt`（iOS：`Readings.swift`）；数据 `shared/readings/`、`native/make-readings.py` |
 | 智能过渡 | `WC/Audio/SmartMix.cs`、`MixPlanner.cs`、`VoiceSplit.cs` | `AC/audio/Mix.kt`、`shared/mix/smartmix.h`（iOS：`Mix.swift`、`CVoice/CMix.cpp`） |
-| Selfie Sing 与录制 | `WA/Views/SelfieSingWindow.*`、`WA/Services/TakeRecorder.cs`、`WC/Audio/Take.cs` | `AA/skins/SelfieSing.kt`、`AA/ui/SelfieStage.kt`、`AA/ui/TakeRecorder.kt`、`AC/audio/Take.kt`（iOS：`UI/SelfieSingView.swift`、`Engine/SelfieStage.swift`、`Engine/TakeRecorder.swift`） |
+| Selfie Sing 与录制 | `WA/Views/SelfieSingWindow.*`、`WA/Services/TakeRecorder.cs`、`WC/Audio/Take.cs`（含 `EchoCanceller`） | `AA/skins/SelfieSing.kt`、`AA/ui/SelfieStage.kt`、`AA/ui/TakeRecorder.kt`、`AC/audio/Take.kt`（含 `EchoCanceller`）（iOS：`UI/SelfieSingView.swift`、`Engine/SelfieStage.swift`、`Engine/TakeRecorder.swift`、`Take.swift`） |
+| 压缩包内直接播放（`.zip`/`.tar`/`.tar.gz`/`.tgz`） | `WC/Library/ArchiveAudio.cs`、`LibraryScanner.cs`、`Player.cs` | `AC/library/ArchiveAudio.kt`、`SongFiles.kt`、`LibraryScanner.kt`（iOS：`ArchiveAudio.swift`） |
+| VST3 插件（W）/ AUv3 插件（i） | `WC/Audio/Vst3Host.cs`、`WA/Dialogs/Vst3Dialog.cs` | 无（iOS：`AuV3Spec.swift`、`Engine/AuV3Host.swift`、`UI/Stage7Views.swift`） |
+| Android 自有 USB 音频驱动（UAC1/UAC2） | 无（Windows 使用 WASAPI 独占/ASIO） | `android/core/src/main/cpp/usb_audio.cpp`、`AC/audio/UsbAudioDriver.kt`、`AA/skins/Stage7Pages.kt` |
 | 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |
 | LRCLIB | `WC/Lyrics/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |
 | WebDAV、Subsonic | `WC/Sources/Sources.cs` | `AC/sources/Sources.kt` |

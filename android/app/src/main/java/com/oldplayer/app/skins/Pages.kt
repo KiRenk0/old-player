@@ -96,6 +96,7 @@ fun Windows() {
                 Window.UpnpBrowse -> UpnpPage()
                 Window.LanRemote -> LanRemotePage()
                 Window.ListenBrainz -> ListenBrainzPage()
+                Window.UsbDac -> UsbDacPage()
                 is Window.LyricEdit -> LyricEditPage(w)
                 is Window.LyricLineEdit -> LyricLinePage(w)
                 is Window.LyricCard -> LyricCardPage(w)

@@ -11,7 +11,7 @@ import kotlin.math.*
 enum class PlaybackState { Stopped, Playing, Paused }
 
 /** Standard mixes at the device's rate, Source opens the device at the song's rate, BitPerfect also skips every change to the samples. */
-enum class OutputMode { Standard, Source, BitPerfect }
+enum class OutputMode { Standard, Source, BitPerfect, UsbDirect }
 
 /** Thrown by a [ByteSource] whose reading was called off because something else is about to play. */
 class ReadCancelled : InterruptedIOException("cancelled")

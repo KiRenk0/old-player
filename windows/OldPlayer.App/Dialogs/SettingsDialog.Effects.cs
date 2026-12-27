@@ -73,7 +73,9 @@ public partial class SettingsDialog
     private UIElement EffectRow(int at)
     {
         var spec = _chain[at];
-        var name = EffectBook.NameOf(spec.Kind);
+        var name = spec.Kind == EffectKind.Vst3 && spec.File.Length > 0
+            ? $"{EffectBook.NameOf(spec.Kind)}: {Path.GetFileNameWithoutExtension(spec.File)}"
+            : EffectBook.NameOf(spec.Kind);
         var fixedKind = EffectBook.IsFixed(spec.Kind);
         var body = new StackPanel { Margin = new Thickness(22, 4, 0, 0) };
 
@@ -180,6 +182,12 @@ public partial class SettingsDialog
             menu.Items.Add(item);
         }
         menu.IsOpen = true;
+    }
+
+    private void OnManageVst3(object sender, RoutedEventArgs e)
+    {
+        new Vst3Dialog(_model) { Owner = this }.ShowDialog();
+        ShowEffects();
     }
 
     // ---- presets -------------------------------------------------------------------------------

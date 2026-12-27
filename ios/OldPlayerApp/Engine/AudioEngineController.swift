@@ -207,7 +207,10 @@ final class AudioEngineController {
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         do {
-            if recordsVoice { try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay]) }
+            if recordsVoice {
+                let mode: AVAudioSession.Mode = hasHeadphones ? .default : .voiceChat
+                try session.setCategory(.playAndRecord, mode: mode, options: [.defaultToSpeaker, .allowBluetoothA2DP, .allowAirPlay])
+            }
             else { try session.setCategory(.playback, mode: .default, options: []) }
             try session.setActive(true)
         } catch {

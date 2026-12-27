@@ -130,6 +130,9 @@ public sealed class Settings
     public string ListenBrainzProtectedToken { get; set; } = "";
     public bool DiscordPresenceEnabled { get; set; }
 
+    // Stage 7: custom VST3 plugin search folders.
+    public List<string> Vst3Folders { get; set; } = [];
+
     public List<long> QueueIds { get; set; } = [];
     public int QueueIndex { get; set; } = -1;
     public long QueuePositionMs { get; set; }

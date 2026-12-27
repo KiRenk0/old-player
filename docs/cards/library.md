@@ -9,7 +9,7 @@ verified: e85faa1
 ## 事实
 
 - 表：`tracks`、`track_tags`、`playlists`、`smart_playlists`、`playlist_folders`、`playlist_items`、`history`、`bookmarks`、`queues`，三端相同。`tracks` 唯一键 `(uri, cue_start_ms)`，普通歌曲的 `cue_start_ms` 是 0。
-- `uri`：本地路径；Android 还有 `content:`；网络歌曲是 `src://{id}/{path}`。
+- `uri`：本地路径；Android 还有 `content:`；网络歌曲是 `src://{id}/{path}`；压缩包内歌曲是 `arc://{base64url-archive-path}!{entry-path}`（`ArchiveUri` / `ArchiveReader`，拦截路径穿越与 `__MACOSX`）。
 - 指纹 = 大小 + 修改时间，CUE 计入对应音频的指纹。大小和时间写 0 表示下次扫描再读。
 - `rating` 和 `added_at` 均有界面入口：两端都支持星级评分、“我喜欢的”（评分 ≥ 4）、“最近添加”和列表排序。
 - `TitleFormat` / `TrackQuery`（查询语言，见 [search.md](../search.md)）和 `LibraryViews` / `LibraryRules`（分组、文件夹树、隐藏和拆分）三端结果必须相同：`shared/testdata/query.json`、`views.json`。

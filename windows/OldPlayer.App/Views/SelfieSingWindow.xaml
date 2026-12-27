@@ -34,6 +34,7 @@
                 <Path Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 L12,12 M12,0 L0,12"/>
             </Button>
             <Button x:Name="EffectButton" DockPanel.Dock="Right" Style="{StaticResource RoundButton}" Padding="16,0" Margin="8,0,0,0" Click="OnEffect" ToolTip="{c:Tr '画面效果', 'Picture effect'}"/>
+            <Button x:Name="EchoButton" DockPanel.Dock="Right" Style="{StaticResource RoundButton}" Padding="14,0" Margin="8,0,0,0" Click="OnToggleEcho" ToolTip="{c:Tr '外放录制时消除扬声器回声', 'Cancel speaker echo when recording without headphones'}"/>
             <Button x:Name="CameraButton" DockPanel.Dock="Right" Style="{StaticResource RoundButton}" Padding="16,0" Click="OnNextCamera" Visibility="Collapsed" Content="{c:Tr '换摄像头', 'Switch camera'}"/>
             <StackPanel VerticalAlignment="Center" Margin="14,0">
                 <TextBlock Text="{Binding Current.DisplayTitle}" Foreground="White" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>

@@ -177,6 +177,7 @@ public partial class App
                     "radio" => new Dialogs.RadioPodcastDialog(model),
                     "upnp" => new Dialogs.UpnpBrowseDialog(model),
                     "lan" => new Dialogs.LanRemoteDialog(model),
+                    "vst3" => new Dialogs.Vst3Dialog(model),
                     "layout" => new Dialogs.WmpLayoutDialog(model),
                     "palette" => new Dialogs.CommandPaletteDialog(model, Shell),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },

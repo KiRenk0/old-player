@@ -13,6 +13,88 @@ public sealed record SelfieEffect(string Id, string Chinese, string English, flo
 }
 
 /// <summary>
+/// Lightweight NLMS adaptive acoustic echo canceller for speaker bleed during Selfie Sing recording.
+/// Operates directly on the time-aligned playback reference and microphone stereo buffers without allocations.
+/// </summary>
+public sealed class EchoCanceller
+{
+    private readonly float[] _weights;
+    private readonly float[] _ref;
+    private int _pos;
+    private readonly float _step;
+    private readonly float _eps;
+    private readonly float _leakage;
+    private float _refEnergy;
+    private float _micEnergy;
+
+    public int Taps => _weights.Length;
+
+    public EchoCanceller(int taps = 256, float step = 0.35f, float eps = 1e-4f, float leakage = 0.99995f)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(taps, 8);
+        _weights = new float[taps];
+        _ref = new float[taps];
+        _step = Math.Clamp(step, 0.01f, 1.0f);
+        _eps = Math.Max(1e-7f, eps);
+        _leakage = Math.Clamp(leakage, 0.99f, 1.0f);
+    }
+
+    public void Reset()
+    {
+        Array.Clear(_weights);
+        Array.Clear(_ref);
+        _pos = 0;
+        _refEnergy = 0;
+        _micEnergy = 0;
+    }
+
+    /// <summary>Cancels speaker bleed correlated with <paramref name="referenceStereo"/> from <paramref name="voiceStereo"/> in place.</summary>
+    public void Process(Span<float> voiceStereo, ReadOnlySpan<float> referenceStereo)
+    {
+        var frames = Math.Min(voiceStereo.Length, referenceStereo.Length) / 2;
+        var n = _weights.Length;
+        for (var i = 0; i < frames; i++)
+        {
+            var x = 0.5f * (referenceStereo[2 * i] + referenceStereo[2 * i + 1]);
+            var d = 0.5f * (voiceStereo[2 * i] + voiceStereo[2 * i + 1]);
+            _ref[_pos] = x;
+
+            float y = 0, power = 0;
+            for (var k = 0; k < n; k++)
+            {
+                var idx = _pos - k;
+                if (idx < 0) idx += n;
+                var rk = _ref[idx];
+                y += _weights[k] * rk;
+                power += rk * rk;
+            }
+            if (!float.IsFinite(y)) y = 0;
+            var e = d - y;
+
+            _refEnergy = 0.995f * _refEnergy + 0.005f * x * x;
+            _micEnergy = 0.995f * _micEnergy + 0.005f * d * d;
+            if (power > _eps)
+            {
+                // Soft double-talk attenuation so near-end voice does not destabilize the filter.
+                var mu = _micEnergy > 4f * _refEnergy + 1e-5f ? _step * 0.05f : _step;
+                var gain = mu * e / (power + _eps);
+                for (var k = 0; k < n; k++)
+                {
+                    var idx = _pos - k;
+                    if (idx < 0) idx += n;
+                    var w = _weights[k] * _leakage + gain * _ref[idx];
+                    _weights[k] = float.IsFinite(w) ? Math.Clamp(w, -2f, 2f) : 0f;
+                }
+            }
+
+            voiceStereo[2 * i] = Math.Clamp(voiceStereo[2 * i] - y, -1.5f, 1.5f);
+            voiceStereo[2 * i + 1] = Math.Clamp(voiceStereo[2 * i + 1] - y, -1.5f, 1.5f);
+            if (++_pos >= n) _pos = 0;
+        }
+    }
+}
+
+/// <summary>
 /// Puts the song and the voice from the microphone together for a recording. Both come in pieces whenever they do; what goes
 /// out follows the clock. Nothing for a while counts as silence, so that both stay in step with the picture.
 /// </summary>
@@ -21,11 +103,15 @@ public sealed class TakeMixer(int sampleRate)
     private const double LateSeconds = 0.35;
     private readonly Lock _lock = new();
     private readonly Limiter _limiter = new(sampleRate, 2);
+    private readonly EchoCanceller _aec = new(sampleRate >= 32000 ? 512 : 256);
     private readonly Track _music = new(), _voice = new();
+    private float[] _musicBuf = [], _voiceBuf = [];
     private long _out;
 
     public int SampleRate => sampleRate;
     public float VoiceGain { get; set; } = 1.25f;
+    /// <summary>When enabled, cancels playback speaker bleed from the microphone using an NLMS adaptive filter.</summary>
+    public bool EchoCancellation { get; set; }
 
     private sealed class Track
     {
@@ -88,10 +174,24 @@ public sealed class TakeMixer(int sampleRate)
             if ((_out + stereo.Length / 2) > (elapsed - LateSeconds - 0.05) * sampleRate) return false;
             stereo.Clear();
             var end = _out + stereo.Length / 2;
-            foreach (var t in (ReadOnlySpan<Track>)[_music, _voice])
+            if (_music.Total < end) _music.Silence(end - _music.Total);
+            if (_voice.Total < end) _voice.Silence(end - _voice.Total);
+            if (EchoCancellation)
             {
-                if (t.Total < end) t.Silence(end - t.Total);
-                t.AddTo(stereo, t == _voice ? VoiceGain : 1);
+                if (_musicBuf.Length < stereo.Length) { _musicBuf = new float[stereo.Length]; _voiceBuf = new float[stereo.Length]; }
+                var m = _musicBuf.AsSpan(0, stereo.Length);
+                var v = _voiceBuf.AsSpan(0, stereo.Length);
+                m.Clear();
+                v.Clear();
+                _music.AddTo(m, 1);
+                _voice.AddTo(v, 1);
+                _aec.Process(v, m);
+                for (var i = 0; i < stereo.Length; i++) stereo[i] = m[i] + v[i] * VoiceGain;
+            }
+            else
+            {
+                _music.AddTo(stereo, 1);
+                _voice.AddTo(stereo, VoiceGain);
             }
             _out = end;
             _limiter.Process(stereo);

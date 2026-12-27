@@ -44,7 +44,7 @@
 - [x] W A 每首歌单独调整歌词时间。现在是所有歌共用一个值
 - [x] W A iOS 歌词按 Apple Music 的方式滚动和逐字变亮，对唱分左右，和声另起小字
 - [x] W A iOS 唱歌：边放边分离人声，人声音量可调；Selfie Sing 可以录成短片
-- [ ] iOS Selfie Sing 外放录制时的回声消除（Android 用系统的，Windows 也还没有）
+- [x] W A iOS Selfie Sing 外放录制时的回声消除（三端 `EchoCanceller` NLMS 自适应滤波器 + 开关；iOS 外放切换 `.voiceChat` 调用系统硬件 AEC；Android 使用系统能力）
 - [x] W 保存在线找到的歌词。Android 已经会保存，Windows 每次都重新查找
 
 **已知的问题**
@@ -141,7 +141,7 @@
 **以后**
 
 - [x] 1.18 网络电台、播客、更多网络曲库、UPnP、遥控和共享（已完成本地实现，详见文末「阶段六」）
-- [ ] 1.19 VST3（W）、AUv3（i）、自有 USB 驱动（A）、压缩包内播放等
+- [x] 1.19 VST3（W）、AUv3（i）、自有 USB 驱动（A）、压缩包内播放等（已完成代码实现，详见文末「阶段七」）
 
 ## 插件接口以后要加的
 
@@ -196,6 +196,16 @@
 - [x] W 扩展命令行控制（`--do=`、`--volume=`、`--speed=`、`--url=`、`--status-file=`）
 - [ ] macOS CI 编译与运行 iOS 阶段五 / 阶段六（`UiFeaturesTests`、`NetworkConnectTests` 与 `.ipa` 构建）
 - [ ] 真实设备与真实服务实测：UPnP/DLNA/Chromecast 媒体服务器与接收端、局域网双机遥控/共享、ListenBrainz 真实账号、Discord 客户端 IPC、真实 Jellyfin/Emby/FTP/SFTP 服务器与电台/播客流
+
+## 阶段七（1.19 音频扩展、压缩包直接播放与 Selfie Sing 回声消除）
+
+- [x] W A I Selfie Sing 回声消除：三端 `EchoCanceller`（NLMS 自适应 FIR、双讲保护与权重限幅）及 `TakeMixer.EchoCancellation`（单测默认关，录音开关默认开）；iOS 外放同步启用 `AVAudioSession.Mode.voiceChat`
+- [x] W A I 压缩包内直接播放（`.zip` / `.tar` / `.tar.gz` / `.tgz`，`arc://` 安全 URI，拦截路径穿越与 `__MACOSX`）；Windows 接入扫描/播放/封面/歌词/拖拽，Android 接入 `SongFiles` / `LibraryScanner`
+- [x] W VST3 插件宿主：`Vst3Scanner`（`moduleinfo.json` + PE `0x8664` 架构检查）、`Vst3Effect`（安全直通回退）、`EffectKind.Vst3`、`Vst3Dialog`（本机实测发现 12 个 64 位 VST3 插件）
+- [x] A 自有 USB 音频驱动（UAC1/UAC2）：`usb_audio.cpp`（Linux `usbdevice_fs` 等时 URB JNI）、`UsbAudioDriver.kt`（描述符解析与 16/24/32-bit 位精确打包）、`OutputMode.UsbDirect` 与 `UsbDacPage`
+- [x] I AUv3 效果插件宿主：`AuV3Spec.swift`、`AuV3Host.swift`、`AuV3PluginsView`
+- [ ] macOS CI 编译与运行 iOS 阶段五 / 阶段六 / 阶段七（`UiFeaturesTests`、`NetworkConnectTests`、`Stage7Tests` 与 `.ipa` 构建）
+- [ ] 真实硬件实测：Android 自有 USB DAC 驱动与等时传输、Windows/iOS Selfie Sing 外放回声消除听感、真实压缩包大文件流畅度、真实 VST3/AUv3 插件效果
 
 ## 不打算做
 

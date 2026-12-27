@@ -458,6 +458,9 @@ struct SettingsSheet: View {
                     NavigationLink { ListenBrainzView() } label: {
                         Label("ListenBrainz", systemImage: "ear.badge.waveform")
                     }
+                    NavigationLink { AuV3PluginsView() } label: {
+                        Label(Tr("AUv3 音效插件", "AUv3 Effect Plugins"), systemImage: "waveform.and.magnifyingglass")
+                    }
                     NavigationLink { BackupAndToolsView() } label: {
                         Label(Tr("备份 / M3U / 查重 / AutoEq / 日志", "Backup / M3U / Duplicates / AutoEq / Logs"), systemImage: "wrench.and.screwdriver")
                     }

@@ -115,6 +115,7 @@ sealed interface Window {
     data object UpnpBrowse : Window
     data object LanRemote : Window
     data object ListenBrainz : Window
+    data object UsbDac : Window
     /** Keeps what was done while the phone is turned or another page lies above. */
     class LyricEdit(val song: Track, start: LyricDocument) : Window {
         val editor = LyricEditor(start)

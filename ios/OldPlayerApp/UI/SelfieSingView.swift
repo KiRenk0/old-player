@@ -13,6 +13,7 @@ struct SelfieSingView: View {
     @State private var allowed = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var front = true
     @State private var effect = 0
+    @State private var echoCancel = true
     @State private var take: TakeRecorder?
     @State private var finishing = false
     @State private var made: URL?
@@ -85,6 +86,7 @@ struct SelfieSingView: View {
             .foregroundColor(.white).lineLimit(1)
             Spacer(minLength: 0)
             pill(Tr("效果：\(SelfieEffect.all[effect].chinese)", "Effect: \(SelfieEffect.all[effect].english)")) { effect = (effect + 1) % SelfieEffect.all.count }
+            pill(echoCancel ? Tr("回声消除", "AEC On") : Tr("原声", "AEC Off")) { echoCancel.toggle() }
             if allowed == .authorized, SelfieStage.hasBothSides {
                 RoundButton(symbol: "arrow.triangle.2.circlepath.camera.fill", name: Tr("换摄像头", "Switch camera")) { front.toggle() }
             }
@@ -177,7 +179,7 @@ struct SelfieSingView: View {
         let title = (store.currentTrack?.displayTitle ?? "Selfie Sing").components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)).joined(separator: "_").prefix(80)
         let url = LibraryScanner.documentsDirectory().appendingPathComponent("Selfie Sing/\(title) \(format.string(from: Date())).mp4")
         do {
-            let recorder = try TakeRecorder(url: url, stage: stage, audio: store.audio, wide: wide, microphone: microphone) { [store] in store.takeScene() }
+            let recorder = try TakeRecorder(url: url, stage: stage, audio: store.audio, wide: wide, microphone: microphone, echoCancellation: echoCancel) { [store] in store.takeScene() }
             take = recorder
             if !store.audio.canSing { status = Tr("这首歌受保护，由系统播放，录不进短片", "This song is protected and played by the system, so it cannot be recorded") }
             else if !recorder.hasMicrophone { status = Tr("没有可用的麦克风，只录歌曲和画面", "No microphone: only the song and the picture are recorded") }

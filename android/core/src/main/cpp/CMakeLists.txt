@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(oldplayer CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_library(oldplayer SHARED decoder.cpp voice.cpp mix.cpp)
+add_library(oldplayer SHARED decoder.cpp voice.cpp mix.cpp usb_audio.cpp)
 # The network has to keep up with the music in debug builds as well.
 set_source_files_properties(voice.cpp mix.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
 target_include_directories(oldplayer PRIVATE ${FFMPEG_ROOT}/${ANDROID_ABI}/include)

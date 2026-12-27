@@ -16,6 +16,68 @@ class SelfieEffect(val id: String, val chinese: String, val english: String, val
 }
 
 /**
+ * Lightweight NLMS adaptive acoustic echo canceller for speaker bleed during Selfie Sing recording.
+ * A port of windows/OldPlayer.Core/Audio/Take.cs.
+ */
+class EchoCanceller(val taps: Int = 256, step: Float = 0.35f, eps: Float = 1e-4f, leakage: Float = 0.99995f) {
+    private val weights = FloatArray(taps.coerceAtLeast(8))
+    private val ref = FloatArray(weights.size)
+    private var pos = 0
+    private val step = step.coerceIn(0.01f, 1.0f)
+    private val eps = max(1e-7f, eps)
+    private val leakage = leakage.coerceIn(0.99f, 1.0f)
+    private var refEnergy = 0f
+    private var micEnergy = 0f
+
+    fun reset() {
+        weights.fill(0f)
+        ref.fill(0f)
+        pos = 0
+        refEnergy = 0f
+        micEnergy = 0f
+    }
+
+    fun process(voiceStereo: FloatArray, referenceStereo: FloatArray, size: Int = min(voiceStereo.size, referenceStereo.size)) {
+        val frames = size / 2
+        val n = weights.size
+        for (i in 0 until frames) {
+            val x = 0.5f * (referenceStereo[2 * i] + referenceStereo[2 * i + 1])
+            val d = 0.5f * (voiceStereo[2 * i] + voiceStereo[2 * i + 1])
+            ref[pos] = x
+
+            var y = 0f
+            var power = 0f
+            for (k in 0 until n) {
+                var idx = pos - k
+                if (idx < 0) idx += n
+                val rk = ref[idx]
+                y += weights[k] * rk
+                power += rk * rk
+            }
+            if (!y.isFinite()) y = 0f
+            val e = d - y
+
+            refEnergy = 0.995f * refEnergy + 0.005f * x * x
+            micEnergy = 0.995f * micEnergy + 0.005f * d * d
+            if (power > eps) {
+                val mu = if (micEnergy > 4f * refEnergy + 1e-5f) step * 0.05f else step
+                val gain = mu * e / (power + eps)
+                for (k in 0 until n) {
+                    var idx = pos - k
+                    if (idx < 0) idx += n
+                    val w = weights[k] * leakage + gain * ref[idx]
+                    weights[k] = if (w.isFinite()) w.coerceIn(-2f, 2f) else 0f
+                }
+            }
+
+            voiceStereo[2 * i] = (voiceStereo[2 * i] - y).coerceIn(-1.5f, 1.5f)
+            voiceStereo[2 * i + 1] = (voiceStereo[2 * i + 1] - y).coerceIn(-1.5f, 1.5f)
+            if (++pos >= n) pos = 0
+        }
+    }
+}
+
+/**
  * Puts the song and the voice from the microphone together for a recording. Both come in pieces whenever they do; what goes
  * out follows the clock. Nothing for a while counts as silence, so that both stay in step with the picture.
  * A port of windows/OldPlayer.Core/Audio/Take.cs.
@@ -53,10 +115,14 @@ class TakeMixer(val sampleRate: Int) {
     }
 
     private val limiter = Limiter(sampleRate, 2)
+    private val aec = EchoCanceller(if (sampleRate >= 32000) 512 else 256)
     private val music = Track()
     private val voice = Track()
+    private var musicBuf = FloatArray(0)
+    private var voiceBuf = FloatArray(0)
     private var out = 0L
     var voiceGain = 1.25f
+    var echoCancellation = false
 
     /** The song as it was heard until now, [elapsed] seconds into the recording. [size] counts floats. */
     fun addMusic(stereo: FloatArray, size: Int, elapsed: Double) = add(music, stereo, size, elapsed)
@@ -81,9 +147,19 @@ class TakeMixer(val sampleRate: Int) {
         val end = out + stereo.size / 2
         if (end > (elapsed - LATE_SECONDS - 0.05) * sampleRate) return false
         stereo.fill(0f)
-        for (t in arrayOf(music, voice)) {
-            if (t.total < end) t.silence(end - t.total)
-            t.addTo(stereo, if (t === voice) voiceGain else 1f)
+        if (music.total < end) music.silence(end - music.total)
+        if (voice.total < end) voice.silence(end - voice.total)
+        if (echoCancellation) {
+            if (musicBuf.size < stereo.size) { musicBuf = FloatArray(stereo.size); voiceBuf = FloatArray(stereo.size) }
+            val m = musicBuf.apply { fill(0f, 0, stereo.size) }
+            val v = voiceBuf.apply { fill(0f, 0, stereo.size) }
+            music.addTo(m, 1f)
+            voice.addTo(v, 1f)
+            aec.process(v, m, stereo.size)
+            for (i in stereo.indices) stereo[i] = m[i] + v[i] * voiceGain
+        } else {
+            music.addTo(stereo, 1f)
+            voice.addTo(stereo, voiceGain)
         }
         out = end
         limiter.process(stereo, stereo.size)

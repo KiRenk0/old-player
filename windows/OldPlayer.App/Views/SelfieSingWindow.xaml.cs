@@ -24,7 +24,7 @@ public partial class SelfieSingWindow
     private readonly DispatcherTimer _frames;
     private List<CameraChoice> _cameras = [];
     private int _cameraIndex, _effect;
-    private bool _fullScreen;
+    private bool _fullScreen, _echoCancel = true;
 
     // Recording: the lyrics are drawn here, on the window's thread, and laid over the picture on the recorder's.
     private const int WordsHeight = 360;
@@ -67,6 +67,7 @@ public partial class SelfieSingWindow
         });
         _frames = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, (_, _) => DrawWords(), Dispatcher) { IsEnabled = false };
         ShowEffect();
+        ShowEcho();
         Loaded += async (_, _) =>
         {
             if (StageOnly) return;
@@ -99,6 +100,7 @@ public partial class SelfieSingWindow
     {
         _effect = (_effect + 1) % SelfieEffect.All.Length;
         ShowEffect();
+        ShowEcho();
     }
 
     private void ShowEffect()
@@ -107,6 +109,15 @@ public partial class SelfieSingWindow
         _camera.Effect = effect;
         EffectButton.Content = Tr($"效果：{effect.Chinese}", $"Effect: {effect.English}");
     }
+
+    private void OnToggleEcho(object sender, RoutedEventArgs e)
+    {
+        _echoCancel = !_echoCancel;
+        ShowEcho();
+    }
+
+    private void ShowEcho() =>
+        EchoButton.Content = _echoCancel ? Tr("回声消除：开", "Echo cancel: On") : Tr("回声消除：关", "Echo cancel: Off");
 
     // ---- recording -----------------------------------------------------------------------------
 
@@ -135,7 +146,7 @@ public partial class SelfieSingWindow
             _takeWords.Arrange(new Rect(0, 0, _takeWords.Width, _takeWords.Height));
             _lastFrame = TimeSpan.Zero;
             DrawWords();
-            await take.StartAsync(!StageOnly);
+            await take.StartAsync(!StageOnly, _echoCancel);
         }
         catch (Exception x)
         {

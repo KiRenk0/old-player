@@ -1,0 +1,70 @@
+{
+  "aec": {
+    "sampleRate": 16000,
+    "taps": 128,
+    "delaySamples": 24,
+    "echoGain": 0.5,
+    "minErleDb": 12.0
+  },
+  "archiveUris": {
+    "valid": [
+      {
+        "archivePath": "D:/Music/album.zip",
+        "entryPath": "Disc 1/01 Track.flac",
+        "expectedSafe": true
+      },
+      {
+        "archivePath": "F:/music/live.tar.gz",
+        "entryPath": "set/02 Song.wav",
+        "expectedSafe": true
+      }
+    ],
+    "invalidEntries": [
+      "../evil.mp3",
+      "dir/../../evil.flac",
+      "/etc/passwd",
+      "C:\\Windows\\system32\\a.mp3",
+      "__MACOSX/._01.mp3"
+    ]
+  },
+  "vst3ModuleInfo": {
+    "json": "{\"Name\":\"WarmTape\",\"Version\":\"1.2.0\",\"Factory Info\":{\"Vendor\":\"OldTape Labs\",\"URL\":\"https://example.com\"},\"Classes\":[{\"CID\":\"ABCDEF019182FAEB4F4C445454415045\",\"Category\":\"Audio Module Class\",\"Name\":\"WarmTape EQ\",\"Vendor\":\"OldTape Labs\",\"Version\":\"1.2.0\",\"Sub Categories\":[\"Fx\",\"EQ\"]}]}",
+    "expected": {
+      "vendor": "OldTape Labs",
+      "name": "WarmTape EQ",
+      "cid": "ABCDEF019182FAEB4F4C445454415045",
+      "category": "Audio Module Class",
+      "subcategories": ["Fx", "EQ"]
+    }
+  },
+  "usbDescriptors": {
+    "uac1Hex": "090401010101020000072401010101000e2402010203180244ac0080bb0007050109000201",
+    "expectedUac1": {
+      "uacVersion": 1,
+      "interfaceNumber": 1,
+      "altSetting": 1,
+      "endpointAddress": 1,
+      "maxPacketSize": 512,
+      "channels": 2,
+      "bitDepth": 24,
+      "sampleRates": [44100, 48000]
+    },
+    "uac2Hex": "0904020101010220001024010100010100000002000000000006240201042007050205000401",
+    "expectedUac2": {
+      "uacVersion": 2,
+      "interfaceNumber": 2,
+      "altSetting": 1,
+      "endpointAddress": 2,
+      "maxPacketSize": 1024,
+      "channels": 2,
+      "bitDepth": 32,
+      "sampleRates": [44100, 48000, 88200, 96000, 176400, 192000]
+    }
+  },
+  "auv3Chain": {
+    "json": "[{\"componentType\":1635083896,\"componentSubType\":1684369529,\"componentManufacturer\":1634758764,\"name\":\"AUDelay\",\"manufacturerName\":\"Apple\",\"enabled\":true,\"parameters\":{\"0\":0.35,\"1\":0.5}}]",
+    "expectedCount": 1,
+    "expectedName": "AUDelay",
+    "expectedManufacturer": "Apple"
+  }
+}

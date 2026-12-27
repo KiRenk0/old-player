@@ -62,7 +62,7 @@ public class EffectTests
         var file = Path.Combine(Find("shared"), "testdata", "effects.json");
         var json = JsonSerializer.Serialize(new
         {
-            effects = Enum.GetValues<EffectKind>().Select(k => new { kind = k.ToString(), values = EffectBook.ValuesOf(k).Select(v => new { v.Name, v.Least, v.Most, v.Usual, v.Step }) }),
+            effects = Enum.GetValues<EffectKind>().Where(k => k != EffectKind.Vst3).Select(k => new { kind = k.ToString(), values = EffectBook.ValuesOf(k).Select(v => new { v.Name, v.Least, v.Most, v.Usual, v.Step }) }),
             cases = Cases.Select(c =>
             {
                 var sound = Run(Chain(c.Channels, [.. EffectBook.Read(c.Chain)]), Noise(9600 * c.Channels), c.Channels);

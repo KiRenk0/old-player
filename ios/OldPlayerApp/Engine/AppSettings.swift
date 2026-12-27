@@ -186,6 +186,9 @@ final class AppSettings: ObservableObject {
     @Published var listenBrainzUser: String {
         didSet { defaults.set(listenBrainzUser, forKey: "op.listenBrainzUser") }
     }
+    @Published var auv3ChainJson: String {
+        didSet { defaults.set(auv3ChainJson, forKey: "op.auv3ChainJson") }
+    }
     @Published var showReading: Bool {
         didSet { defaults.set(showReading, forKey: "op.showReading") }
     }
@@ -436,6 +439,7 @@ final class AppSettings: ObservableObject {
         self.lanShareLibrary = defaults.bool(forKey: "op.lanShareLibrary")
         self.listenBrainzEnabled = defaults.bool(forKey: "op.listenBrainzEnabled")
         self.listenBrainzUser = defaults.string(forKey: "op.listenBrainzUser") ?? ""
+        self.auv3ChainJson = defaults.string(forKey: "op.auv3ChainJson") ?? ""
         self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? (defaults.object(forKey: "op.lyricRoman") as? Bool ?? true)
         self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? (defaults.object(forKey: "op.lyricTranslation") as? Bool ?? true)
         self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english

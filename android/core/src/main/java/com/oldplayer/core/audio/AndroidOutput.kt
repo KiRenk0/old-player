@@ -186,7 +186,14 @@ class AndroidOutput(private val audio: AudioManager, private val request: Output
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
         fun factory(context: Context): OutputFactory {
             val audio = context.getSystemService(AudioManager::class.java)
-            return { request, fill, broken -> AndroidOutput(audio, request, fill, broken) }
+            return { request, fill, broken ->
+                if (request.mode == OutputMode.UsbDirect) {
+                    try { UsbDirectOutput(context, request, fill, broken) }
+                    catch (_: IOException) { AndroidOutput(audio, request.copy(mode = OutputMode.BitPerfect), fill, broken) }
+                } else {
+                    AndroidOutput(audio, request, fill, broken)
+                }
+            }
         }
     }
 }

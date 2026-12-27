@@ -16,6 +16,77 @@ public struct SelfieEffect: Sendable {
     ]
 }
 
+/// Lightweight NLMS adaptive acoustic echo canceller for speaker bleed during Selfie Sing recording.
+/// A port of windows/OldPlayer.Core/Audio/Take.cs.
+public final class EchoCanceller: @unchecked Sendable {
+    public let taps: Int
+    private var weights: [Float]
+    private var ref: [Float]
+    private var pos = 0
+    private let step: Float
+    private let eps: Float
+    private let leakage: Float
+    private var refEnergy: Float = 0
+    private var micEnergy: Float = 0
+
+    public init(taps: Int = 256, step: Float = 0.35, eps: Float = 1e-4, leakage: Float = 0.99995) {
+        let n = max(8, taps)
+        self.taps = n
+        self.weights = [Float](repeating: 0, count: n)
+        self.ref = [Float](repeating: 0, count: n)
+        self.step = min(1.0, max(0.01, step))
+        self.eps = max(1e-7, eps)
+        self.leakage = min(1.0, max(0.99, leakage))
+    }
+
+    public func reset() {
+        for i in 0..<weights.count { weights[i] = 0; ref[i] = 0 }
+        pos = 0
+        refEnergy = 0
+        micEnergy = 0
+    }
+
+    public func process(voiceStereo: inout [Float], referenceStereo: [Float]) {
+        let frames = min(voiceStereo.count, referenceStereo.count) / 2
+        let n = weights.count
+        for i in 0..<frames {
+            let x = 0.5 * (referenceStereo[2 * i] + referenceStereo[2 * i + 1])
+            let d = 0.5 * (voiceStereo[2 * i] + voiceStereo[2 * i + 1])
+            ref[pos] = x
+
+            var y: Float = 0
+            var power: Float = 0
+            for k in 0..<n {
+                var idx = pos - k
+                if idx < 0 { idx += n }
+                let rk = ref[idx]
+                y += weights[k] * rk
+                power += rk * rk
+            }
+            if !y.isFinite { y = 0 }
+            let e = d - y
+
+            refEnergy = 0.995 * refEnergy + 0.005 * x * x
+            micEnergy = 0.995 * micEnergy + 0.005 * d * d
+            if power > eps {
+                let mu = micEnergy > 4 * refEnergy + 1e-5 ? step * 0.05 : step
+                let gain = mu * e / (power + eps)
+                for k in 0..<n {
+                    var idx = pos - k
+                    if idx < 0 { idx += n }
+                    let w = weights[k] * leakage + gain * ref[idx]
+                    weights[k] = w.isFinite ? min(2, max(-2, w)) : 0
+                }
+            }
+
+            voiceStereo[2 * i] = min(1.5, max(-1.5, voiceStereo[2 * i] - y))
+            voiceStereo[2 * i + 1] = min(1.5, max(-1.5, voiceStereo[2 * i + 1] - y))
+            pos += 1
+            if pos >= n { pos = 0 }
+        }
+    }
+}
+
 /// Puts the song and the voice from the microphone together for a recording. Both come in pieces whenever they do; what goes
 /// out follows the clock. Nothing for a while counts as silence, so that both stay in step with the picture.
 /// A port of windows/OldPlayer.Core/Audio/Take.cs.
@@ -51,8 +122,10 @@ public final class TakeMixer: @unchecked Sendable {
 
     public let sampleRate: Int
     public var voiceGain: Float = 1.25
+    public var echoCancellation = false
     private let lock = NSLock()
     private let limiter: Limiter
+    private let aec: EchoCanceller
     private var music = Track()
     private var voice = Track()
     private var out = 0
@@ -60,6 +133,7 @@ public final class TakeMixer: @unchecked Sendable {
     public init(sampleRate: Int) {
         self.sampleRate = sampleRate
         limiter = Limiter(rate: sampleRate, channels: 2)
+        aec = EchoCanceller(taps: sampleRate >= 32000 ? 512 : 256)
     }
 
     /// The song as it was heard until now, `elapsed` seconds into the recording.
@@ -97,9 +171,18 @@ public final class TakeMixer: @unchecked Sendable {
         if Double(end) > (elapsed - Self.lateSeconds - 0.05) * Double(sampleRate) { return nil }
         var stereo = [Float](repeating: 0, count: frames * 2)
         music.silence(end - music.total)
-        music.take(into: &stereo, gain: 1)
         voice.silence(end - voice.total)
-        voice.take(into: &stereo, gain: voiceGain)
+        if echoCancellation {
+            var m = [Float](repeating: 0, count: frames * 2)
+            var v = [Float](repeating: 0, count: frames * 2)
+            music.take(into: &m, gain: 1)
+            voice.take(into: &v, gain: 1)
+            aec.process(voiceStereo: &v, referenceStereo: m)
+            for i in 0..<stereo.count { stereo[i] = m[i] + v[i] * voiceGain }
+        } else {
+            music.take(into: &stereo, gain: 1)
+            voice.take(into: &stereo, gain: voiceGain)
+        }
         out = end
         limiter.process(&stereo, count: stereo.count)
         return stereo

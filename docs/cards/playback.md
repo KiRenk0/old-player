@@ -18,6 +18,8 @@ verified: e85faa1
 - **续播** `PlaceMemory`：离开歌曲时 `KeepPlace` 写 `resume_ms`，头尾各 10 秒不算，听完清零。`BackupSettings` 里的名字是 `Off / Long / All`。
 - **播放跟随光标**：`SetCursor` 标记的歌在下一次取歌时插到当前歌曲后面，只放一次。取歌会提前好几首，靠 `_cursorAfter`（iOS 是 `PlaybackQueue.mark`）保证不重复。
 - **PCM 转 DSD**（只有 Windows，`DsdModulator`）：独占或 ASIO、没开比特完美时，设备固定以 176.4 kHz 打开，全部处理做完后变成 DSD64，再包成 DoP。静音也要经过它，标记断了解码器就会退回 PCM。
+- **Selfie Sing 回声消除**（三端 `EchoCanceller` + `TakeMixer.EchoCancellation` / `echoCancellation`，默认关以保持旧单测确定性；录音界面开关默认开）：轻量级 NLMS 自适应 FIR 滤波器，带双讲保护与权重限幅；iOS 外放时同时将 `AVAudioSession` 模式切换为 `.voiceChat` 调用硬件 AEC。
+- **VST3（Windows）/ AUv3（iOS）/ 自有 USB DAC 驱动（Android）**：Windows `Vst3Host.cs` 扫描 `.vst3`、`moduleinfo.json` 与 PE `0x8664` 架构，作为 `EffectKind.Vst3` 接入音效链（缺失/不兼容/异常自动直通）；iOS `AuV3Host.swift` 使用 `AVAudioUnitComponentManager` 发现并实例化效果插件；Android `usb_audio.cpp`（Linux `usbdevice_fs` 等时 URB）+ `UsbAudioDriver.kt`（UAC1/UAC2 描述符解析与 16/24/32-bit 位精确打包）通过 `OutputMode.UsbDirect` 接入，无 DAC 或未授权时回退 `AndroidOutput`。
 - **唱歌（实时人声分离）**：`SingStage`（iOS 在 `SongStream` 里）用单独的线程沿环形缓冲往前跑 Spleeter 2-stem 网络（`shared/sing/voice.bin`，int8，19.7 MB，离线），结果写进第二个环，帧号与第一个环相同。回调里输出 `mix − (1 − gain) × voice`，gain = 音量²；100% 时逐位不变。
   - 每次看 64 帧频谱、用中间 32 帧（前 20、后 12），所以解码要多提前：Windows 1 秒、手机 3 秒。缓冲都是 5 秒，因为还要回看。
   - 跳转后重新对准，`epoch` 防止用到旧的结果。跟不上时报 `TooSlow` 并自动关闭；比特完美、多声道和 iOS 受保护的 Apple Music 歌曲不能唱（`CanSing`）。
