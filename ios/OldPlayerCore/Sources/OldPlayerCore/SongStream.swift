@@ -50,13 +50,19 @@ public struct StreamItem: @unchecked Sendable {
     public let start: Double
     public let end: Double?
     public let gain: Float
+    /// Whether it continues the song before it, as the next one of an album does. A smart crossfade leaves such a join alone.
+    public let follows: Bool
+    /// Where to begin when it comes after another one, for songs that remember their place.
+    public let from: Double
     public let open: (_ rate: Int) throws -> PcmSource
 
-    public init(track: Track, start: Double = 0, end: Double? = nil, gain: Float = 1, open: @escaping (_ rate: Int) throws -> PcmSource) {
+    public init(track: Track, start: Double = 0, end: Double? = nil, gain: Float = 1, follows: Bool = false, from: Double = 0, open: @escaping (_ rate: Int) throws -> PcmSource) {
         self.track = track
         self.start = start
         self.end = end
         self.gain = gain
+        self.follows = follows
+        self.from = from
         self.open = open
     }
 }
@@ -85,6 +91,11 @@ public final class SongStream: @unchecked Sendable {
             limit = item.end.map { Int((($0 - item.start) * Double(rate)).rounded()) } ?? Int.max
             framesRead = Int(from * Double(rate))
             if item.start + from > 0 { source.seek(to: item.start + from) }
+        }
+
+        func jump(to seconds: Double, rate: Int) {
+            source.seek(to: item.start + seconds)
+            framesRead = Int(seconds * Double(rate))
         }
 
         func read(_ buffer: UnsafeMutablePointer<Float>, _ frames: Int) throws -> Int {
@@ -128,6 +139,33 @@ public final class SongStream: @unchecked Sendable {
     private var segments: [Segment] = []
     private var audible: Segment?
     private var crossfade = 0.0
+    private var smart = false
+    private var skipsSilence = false
+
+    /// A part that is played over and over.
+    private struct Loop {
+        let key: String
+        let from: Double
+        let to: Double
+    }
+    private var loop: Loop?
+    private static func key(_ t: Track) -> String { "\(t.uri)#\(t.cueStartMs)" }
+
+    // Fading. What was playing when something new begins is kept for a moment and fades away under it.
+    private var fadeFrames = 0
+    private var entry: Float = 1 // of music that begins in the middle
+    private var fade: Float = 1, fadeTarget: Float = 1 // of a pause
+    private var pausing = false
+    private var tail: [Float] = []
+    private var tailAt = 0
+
+    // What the listener does to the sound, in stereo. Only `render` works with these.
+    public let equalizer: Equalizer
+    public let parametric: ParametricEqualizer
+    public let effects: EffectChain
+    private let limiter: Limiter
+    private static let most = 8192
+    private let work: UnsafeMutablePointer<Float>
     private var lastRender: (at: TimeInterval, frames: Int) = (0, 0)
 
     private var sing = false
@@ -148,8 +186,16 @@ public final class SongStream: @unchecked Sendable {
     public var onSingState: (SingState) -> Void = { _ in }
 
     /// `next` is asked on the main queue, a few seconds before the end of the track it is given.
-    public init(rate: Int, next: @escaping (Track) -> StreamItem?, cutter: @escaping (Int) throws -> VoiceCutter) {
+    /// `impulse` reads an impulse response at a sample rate.
+    public init(rate: Int, impulse: @escaping (_ file: String, _ rate: Int) -> [[Float]]? = { _, _ in nil }, next: @escaping (Track) -> StreamItem?, cutter: @escaping (Int) throws -> VoiceCutter) {
         self.rate = rate
+        let first = Equalizer(rate: rate, channels: 2), second = ParametricEqualizer(rate: rate, channels: 2)
+        equalizer = first
+        parametric = second
+        effects = EffectChain(rate: rate, channels: 2, equalizer: { first.run($0, frames: $1) }, parametric: { second.process($0, frames: $1) }, impulse: impulse)
+        limiter = Limiter(rate: rate, channels: 2)
+        work = .allocate(capacity: Self.most * 2)
+        work.initialize(repeating: 0, count: Self.most * 2)
         self.next = next
         self.cutter = cutter
         // Five seconds: two ahead of what is heard, three when singing, and the past the separation looks back at.
@@ -161,6 +207,7 @@ public final class SongStream: @unchecked Sendable {
     deinit {
         ring.deallocate()
         voice?.deallocate()
+        work.deallocate()
     }
 
     private func locked<T>(_ body: () throws -> T) rethrows -> T {
@@ -175,6 +222,13 @@ public final class SongStream: @unchecked Sendable {
     public func play(_ item: StreamItem, from: Double = 0, paused: Bool = false) throws {
         let first = try Voice(item: item, rate: rate, from: from)
         let mine: Int = locked {
+            keepTail()
+            if let old = loop, old.key != Self.key(item.track) { loop = nil }
+            // A song begins as it is; in the middle of one the fade has to come in again.
+            entry = from > 0 && fadeFrames > 0 ? 0 : 1
+            fade = 1
+            fadeTarget = 1
+            pausing = false
             epoch += 1
             written = 0
             read = 0
@@ -187,6 +241,7 @@ public final class SongStream: @unchecked Sendable {
             lock.broadcast()
             return epoch
         }
+        if locked({ fadeFrames == 0 }) { effects.reset() } // otherwise what still rings fades away with the old music
         // The thread keeps the stream alive only while it has something to do.
         let thread = Thread { [weak self] in self?.decode(first, mine) }
         thread.name = decodeQueueName
@@ -194,11 +249,84 @@ public final class SongStream: @unchecked Sendable {
         thread.start()
     }
 
-    public func pause() { locked { playing = false } }
-    public func resume() { locked { playing = audible != nil } }
+    public func pause() {
+        locked {
+            if playing && fadeFrames > 0 && written > read {
+                pausing = true // `render` stops once the fade is through
+                fadeTarget = 0
+            } else { playing = false }
+        }
+    }
+
+    public func resume() {
+        locked {
+            pausing = false
+            fadeTarget = 1
+            playing = audible != nil
+        }
+    }
+
+    /// Under the lock. The next moment of what is playing, already turned down as far as it is.
+    private func keepTail() {
+        tail = []
+        tailAt = 0
+        guard playing, fadeFrames > 0 else { return }
+        let count = min(fadeFrames, written - read)
+        guard count > 0 else { return }
+        tail = [Float](repeating: 0, count: count * 2)
+        let level = Self.smooth(fade) * Self.smooth(entry)
+        for i in 0..<count {
+            let frame = read + i, at = frame % capacity * 2
+            var l = ring[at], r = ring[at + 1]
+            // When singing, the voice stays as quiet as it was.
+            if let voice, voiceEpoch == epoch, gain < 1, frame >= voiceFrom, frame < voiceTo {
+                l -= (1 - gain) * voice[at]
+                r -= (1 - gain) * voice[at + 1]
+            }
+            let down = level * Self.smooth(1 - Float(i) / Float(count))
+            tail[i * 2] = l * down
+            tail[i * 2 + 1] = r * down
+        }
+    }
+
+    /// Fades out and in when music is paused, stopped, jumped in or replaced; 0 for not at all.
+    public func setFade(seconds: Double) { locked { fadeFrames = Int(min(2, max(0, seconds)) * Double(rate)) } }
+
+    /// Whether songs of an album that follow each other are joined without a crossfade.
+    public func setSmartCrossfade(_ on: Bool) { locked { smart = on } }
+
+    public func setSkipsSilence(_ on: Bool) { locked { skipsSilence = on } }
+
+    /// Repeats a part of what is being heard, in seconds, without a gap. Music beyond its end is there already, so the caller has to jump into the part.
+    /// Returns false when the part is shorter than a twentieth of a second.
+    public func setLoop(from: Double, to: Double) -> Bool {
+        locked {
+            guard let audible, to - from >= 0.05, audible.seconds <= 0 || from < audible.seconds - 0.05 else { return false }
+            loop = Loop(key: Self.key(audible.track), from: from, to: to)
+            return true
+        }
+    }
+
+    public func clearLoop() {
+        locked {
+            loop = nil
+            lock.broadcast()
+        }
+    }
+
+    /// The part that is repeated, when it is one of the song being heard.
+    public var loopRange: (from: Double, to: Double)? {
+        locked {
+            guard let loop, let audible, loop.key == Self.key(audible.track) else { return nil }
+            return (loop.from, loop.to)
+        }
+    }
 
     public func stop() {
         locked {
+            keepTail()
+            loop = nil
+            pausing = false
             epoch += 1
             playing = false
             audible = nil
@@ -239,25 +367,39 @@ public final class SongStream: @unchecked Sendable {
         var coming: Voice?
         var asked = false
         var fadeTotal = 0, fadeDone = 0 // fadeTotal is above 0 while crossfading into `coming`
+        var silence = SilenceGate(rate: rate)
         let block = UnsafeMutablePointer<Float>.allocate(capacity: Self.block * 2)
         let mix = UnsafeMutablePointer<Float>.allocate(capacity: Self.block * 2)
         defer { block.deallocate(); mix.deallocate() }
         do {
             while alive(mine) {
                 guard waitForRoom(mine) else { continue }
-                let remaining = current.seconds > 0 ? Int(current.seconds * Double(rate)) - current.framesRead : Int.max
-                let fade = Int(locked { crossfade } * Double(rate))
+                let (part, seconds, smart, skips) = locked { (loop?.key == Self.key(current.item.track) && fadeTotal == 0 ? loop : nil, crossfade, self.smart, skipsSilence) }
+                let loopEnd = part.map { Int($0.to * Double(rate)) } ?? Int.max
+                if let part, current.framesRead >= loopEnd {
+                    current.jump(to: part.from, rate: rate)
+                    addSegment(current, mine)
+                    continue
+                }
+                let remaining = part == nil && current.seconds > 0 ? Int(current.seconds * Double(rate)) - current.framesRead : Int.max
+                var fade = Int(seconds * Double(rate))
                 if !asked, remaining < fade + rate * 5 {
                     asked = true
                     coming = openNext(after: current.item.track, mine)
                 }
+                if smart, fadeTotal == 0, coming?.item.follows == true { fade = 0 }
                 if fadeTotal == 0, fade > 0, let coming, remaining <= fade {
                     fadeTotal = max(1, min(fade, remaining))
                     fadeDone = 0
                     addSegment(coming, mine)
                 }
 
-                let frames = try current.read(block, Self.block)
+                let frames = try current.read(block, min(Self.block, loopEnd - current.framesRead))
+                if frames == 0, let part {
+                    current.jump(to: part.from, rate: rate)
+                    addSegment(current, mine)
+                    continue
+                }
                 if fadeTotal > 0, let new = coming {
                     // Keep reading the new track even if the old one ended slightly early.
                     let count = frames > 0 ? frames : min(Self.block, fadeTotal - fadeDone)
@@ -278,7 +420,18 @@ public final class SongStream: @unchecked Sendable {
                     continue
                 }
                 if frames > 0 {
-                    write(block, frames, mine)
+                    guard skips else {
+                        silence.reset()
+                        write(block, frames, mine)
+                        continue
+                    }
+                    let skipped = silence.skipping
+                    let (keep, on) = silence.look(block, frames: frames)
+                    write(block, keep, mine)
+                    if on < frames {
+                        if skipped || on > keep { addSegment(current, mine, at: current.framesRead - frames + on) }
+                        write(block + on * 2, frames - on, mine)
+                    }
                     continue
                 }
                 // End of this item.
@@ -288,6 +441,7 @@ public final class SongStream: @unchecked Sendable {
                 current = new
                 coming = nil
                 asked = false
+                silence.reset()
             }
         } catch {
             let track = current.item.track
@@ -299,11 +453,11 @@ public final class SongStream: @unchecked Sendable {
     /// Nil also when it will not open; the one who asked then finds out by playing it.
     private func openNext(after track: Track, _ mine: Int) -> Voice? {
         guard let item = DispatchQueue.main.sync(execute: { alive(mine) ? next(track) : nil }) else { return nil }
-        return try? Voice(item: item, rate: rate, from: 0)
+        return try? Voice(item: item, rate: rate, from: item.from)
     }
 
-    private func addSegment(_ v: Voice, _ mine: Int) {
-        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: 0, track: v.item.track, seconds: v.seconds)) } }
+    private func addSegment(_ v: Voice, _ mine: Int, at frame: Int? = nil) {
+        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: frame ?? v.framesRead, track: v.item.track, seconds: v.seconds)) } }
     }
 
     /// How far decoding may run ahead of what is heard. The voice takes about a second of future to tell apart.
@@ -528,13 +682,67 @@ public final class SongStream: @unchecked Sendable {
                 tell(mine) { $0.onFinished() }
             }
         }
+        let sounding = shape(left, right, count, frames)
         lock.unlock()
+        return sounding
+    }
+
+    /// Under the lock, though only this thread works with the samples: the end of the old music, the effects, then the fade for a pause.
+    private func shape(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ count: Int, _ frames: Int) -> Bool {
         for i in count..<max(count, frames) {
             left[i] = 0
             right[i] = 0
         }
-        return count > 0
+        let step = fadeFrames > 0 ? 1 / Float(fadeFrames) : 1
+        if entry < 1 {
+            for i in 0..<count {
+                entry = min(1, entry + step)
+                let level = Self.smooth(entry)
+                left[i] *= level
+                right[i] *= level
+            }
+        }
+        let reach = min(frames, tail.count / 2 - tailAt)
+        for i in 0..<reach {
+            left[i] += tail[(tailAt + i) * 2]
+            right[i] += tail[(tailAt + i) * 2 + 1]
+        }
+        tailAt += reach
+
+        let total = max(count, reach)
+        var at = 0
+        let busy = effects.hasEffects || equalizer.isActive || parametric.isActive
+        while busy && at < total {
+            let n = min(Self.most, total - at)
+            for i in 0..<n {
+                work[i * 2] = left[at + i]
+                work[i * 2 + 1] = right[at + i]
+            }
+            effects.process(work, frames: n)
+            limiter.run(work, frames: n)
+            for i in 0..<n {
+                left[at + i] = work[i * 2]
+                right[at + i] = work[i * 2 + 1]
+            }
+            at += n
+        }
+        if fade < 1 || fadeTarget < 1 {
+            for i in 0..<total {
+                fade = fade < fadeTarget ? min(fadeTarget, fade + step) : max(fadeTarget, fade - step)
+                let level = Self.smooth(fade)
+                left[i] *= level
+                right[i] *= level
+            }
+        }
+        if pausing && (fade == 0 || count == 0) {
+            pausing = false
+            playing = false
+            fade = 0
+        }
+        return total > 0
     }
+
+    private static func smooth(_ x: Float) -> Float { x * x * (3 - 2 * x) }
 
     private func mixVoice(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ count: Int) {
         let step = 1 / Float(Self.fadeSeconds * Double(rate))

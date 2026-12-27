@@ -80,7 +80,7 @@ private final class FileSource: PcmSource {
 }
 
 /// Native AVAudioEngine playback controller:
-/// SongStream (gapless, crossfade, Sing) -> TimePitch (0.5x..2.0x) -> 10-band EQ -> parametric EQ -> mainMixer (with AudioTap) -> Output.
+/// SongStream (gapless, crossfade, Sing, effect chain with both equalisers, fades) -> TimePitch (speed and pitch) -> mainMixer (with AudioTap) -> Output.
 /// Supports CUE ranges, background audio, lock-screen controls, and scrobble threshold.
 @MainActor
 final class AudioEngineController {
@@ -89,8 +89,6 @@ final class AudioEngineController {
     private let engine = AVAudioEngine()
     private var stream: SongStream!
     private let timePitch = AVAudioUnitTimePitch()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: Equalizer.bands)
-    private let parametricEqNode = AVAudioUnitEQ(numberOfBands: 16)
     private var outputLatency = 0.0
     private var replayGainPreampDb: Double = 0.0
     private var currentReplayGainMode: ReplayGainMode = .off
@@ -121,6 +119,9 @@ final class AudioEngineController {
     var onScrobble: ((Track, Int64) -> Void)?
     var onRemoteCommand: ((RemoteAction) -> Void)?
     var onNextTrackQuery: (() -> Track?)?
+    /// Whether the song stands among songs of its album, and where one that remembers its place was left, in seconds.
+    var onAlbumQuery: ((Track) -> Bool)?
+    var onPlaceQuery: ((Track) -> Double)?
     var onSingState: ((SingState) -> Void)?
 
     /// Protected Apple Music songs are played by the system, which hands out no samples.
@@ -158,10 +159,10 @@ final class AudioEngineController {
     func listen(_ heard: @escaping ([Float], TimeInterval) -> Void) {
         updatePositionFromNode()
         ensureEngineRunning()
-        Self.tap(parametricEqNode, latency: outputLatency, heard)
+        Self.tap(timePitch, latency: outputLatency, heard)
     }
 
-    func stopListening() { parametricEqNode.removeTap(onBus: 0) }
+    func stopListening() { timePitch.removeTap(onBus: 0) }
 
     private nonisolated static func tap(_ node: AVAudioNode, latency: Double, _ heard: @escaping ([Float], TimeInterval) -> Void) {
         node.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, time in
@@ -190,7 +191,7 @@ final class AudioEngineController {
 
         let hardwareRate = AVAudioSession.sharedInstance().sampleRate
         let rate = hardwareRate >= 32000 && hardwareRate <= 96000 ? hardwareRate.rounded() : 48000
-        let stream = SongStream(rate: Int(rate)) { [weak self] track in
+        let stream = SongStream(rate: Int(rate), impulse: { Self.impulse($0, rate: $1) }) { [weak self] track in
             MainActor.assumeIsolated { self?.nextItem(after: track) }
         } cutter: { try Self.voiceCutter(rate: $0) }
         self.stream = stream
@@ -213,25 +214,9 @@ final class AudioEngineController {
         let source = Self.sourceNode(stream, format: format)
         engine.attach(source)
         engine.attach(timePitch)
-        engine.attach(eqNode)
-        engine.attach(parametricEqNode)
-
-        for i in 0..<Equalizer.bands {
-            let band = eqNode.bands[i]
-            band.filterType = .parametric
-            band.frequency = Float(Equalizer.frequencies[i])
-            band.bandwidth = 1.0
-            band.gain = 0.0
-            band.bypass = true
-        }
-        for i in 0..<parametricEqNode.bands.count {
-            parametricEqNode.bands[i].bypass = true
-        }
 
         engine.connect(source, to: timePitch, format: format)
-        engine.connect(timePitch, to: eqNode, format: format)
-        engine.connect(eqNode, to: parametricEqNode, format: format)
-        engine.connect(parametricEqNode, to: engine.mainMixerNode, format: format)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
 
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             guard let self, let channelData = buffer.floatChannelData else { return }
@@ -266,42 +251,82 @@ final class AudioEngineController {
     }
 
     func applyEq(enabled: Bool, preampDb: Double, gainsDb: [Double]) {
-        eqNode.globalGain = enabled ? Float(preampDb) : 0.0
-        for i in 0..<Equalizer.bands {
-            let g = i < gainsDb.count ? gainsDb[i] : 0.0
-            eqNode.bands[i].gain = enabled ? Float(g) : 0.0
-            eqNode.bands[i].bypass = !enabled || abs(g) < 0.01
-        }
+        stream.equalizer.set(enabled: enabled, preampDb: preampDb, gainsDb: gainsDb)
     }
 
     func applyParametricEq(enabled: Bool, profile: ParametricProfile) {
-        parametricEqNode.globalGain = enabled ? Float(profile.preampDb) : 0.0
-        let activeBands = enabled ? profile.bands.filter { $0.enabled && $0.frequency > 0 && $0.q > 0 && abs($0.gainDb) >= 0.01 } : []
-        for i in 0..<parametricEqNode.bands.count {
-            let node = parametricEqNode.bands[i]
-            if i < activeBands.count {
-                let b = activeBands[i]
-                switch b.kind {
-                case .lowShelf: node.filterType = .lowShelf
-                case .highShelf: node.filterType = .highShelf
-                case .peaking: node.filterType = .parametric
-                }
-                node.frequency = Float(min(20000, max(20, b.frequency)))
-                node.gain = Float(min(24, max(-24, b.gainDb)))
-                // Approximate bandwidth in octaves from Q
-                node.bandwidth = Float(max(0.05, min(5.0, 1.442695 / max(0.1, b.q))))
-                node.bypass = false
-            } else {
-                node.bypass = true
-            }
-        }
+        stream.parametric.set(enabled: enabled, preampDb: profile.preampDb, bands: profile.bands)
     }
 
-    func applySpeed(_ speed: Double) {
+    /// The order of the effects. An impulse response may have to be read, so away from the screen, one after the other.
+    func applyEffects(_ chain: [EffectSpec]) {
+        let effects = stream.effects
+        Self.setting.async { effects.set(chain) }
+    }
+    private nonisolated static let setting = DispatchQueue(label: "com.oldplayer.effects", qos: .userInitiated)
+
+    /// Impulse responses lie in the folder of the app, under their name.
+    private nonisolated static func impulse(_ file: String, rate: Int) -> [[Float]]? {
+        let url = LibraryScanner.documentsDirectory().appendingPathComponent(file)
+        guard let source = try? FileSource(url: url, rate: rate) else { return nil }
+        let most = rate * 10
+        var stereo = [Float](repeating: 0, count: 4096 * 2), left: [Float] = [], right: [Float] = []
+        while left.count < most {
+            guard let n = try? source.read(into: &stereo, frames: 4096), n > 0 else { break }
+            for i in 0..<n {
+                left.append(stereo[i * 2])
+                right.append(stereo[i * 2 + 1])
+            }
+        }
+        return left.isEmpty ? nil : [left, right]
+    }
+
+    /// Speed from 0.5 to 2, pitch from -12 to 12 semitones, each without the other.
+    func applySpeed(_ speed: Double, semitones: Double = 0) {
         let clamped = Float(min(2.0, max(0.5, speed)))
         timePitch.rate = clamped
-        timePitch.pitch = 0.0
-        timePitch.bypass = abs(clamped - 1.0) < 0.001
+        timePitch.pitch = Float(min(12, max(-12, semitones)) * 100)
+        timePitch.bypass = abs(clamped - 1.0) < 0.001 && abs(timePitch.pitch) < 0.5
+    }
+
+    func applyTransitions(fadeMs: Int, smartCrossfade: Bool, skipSilence: Bool) {
+        stream.setFade(seconds: Double(fadeMs) / 1000)
+        stream.setSmartCrossfade(smartCrossfade)
+        stream.setSkipsSilence(skipSilence)
+    }
+
+    /// The part of the song that is repeated, in seconds.
+    var loopRange: (from: Double, to: Double)? { isUsingSystemMusicPlayer ? nil : stream.loopRange }
+
+    /// Returns false when nothing can be repeated: too short, or a song the system plays.
+    func setLoop(from: Double, to: Double, replayGainMode: ReplayGainMode) -> Bool {
+        guard !isUsingSystemMusicPlayer, stream.setLoop(from: from, to: to) else { return false }
+        updatePositionFromNode()
+        let at = Double(positionMs) / 1000
+        seek(toMs: Int64((at >= from && at < to - 0.02 ? at : from) * 1000), replayGainMode: replayGainMode)
+        return true
+    }
+
+    func clearLoop() { stream.clearLoop() }
+
+    /// What happens to the sound between the file and the speaker.
+    func path(volume: Double) -> [String] {
+        guard let t = currentTrack else { return [] }
+        if isUsingSystemMusicPlayer { return [Tr("由系统播放，不经过本应用的处理", "Played by the system, past everything in this app")] }
+        func khz(_ r: Int) -> String { String(format: "%g kHz", Double(r) / 1000) }
+        let device = Int(AVAudioSession.sharedInstance().sampleRate.rounded())
+        var steps: [String] = []
+        if t.sampleRate > 0, t.sampleRate != stream.rate { steps.append(Tr("重采样 \(khz(t.sampleRate)) → \(khz(stream.rate))", "Resampled \(khz(t.sampleRate)) → \(khz(stream.rate))")) }
+        let gain = 20 * log10(Double(gain(of: t)))
+        if abs(gain) > 0.005 { steps.append(Tr("响度平衡 ", "Levelling ") + String(format: "%+.1f dB", gain)) }
+        for e in stream.effects.active(equalizer: stream.equalizer.isActive, parametric: stream.parametric.isActive) { steps.append(e.title) }
+        if !timePitch.bypass {
+            if abs(timePitch.rate - 1) > 0.001 { steps.append(Tr("速度 ", "Speed ") + String(format: "%.2fx", timePitch.rate)) }
+            if abs(timePitch.pitch) >= 0.5 { steps.append(Tr("音高 ", "Pitch ") + String(format: "%+.1f ", timePitch.pitch / 100) + Tr("半音", "semitones")) }
+        }
+        if volume < 0.999 { steps.append(volume <= 0 ? Tr("音量：静音", "Volume: muted") : Tr("音量 ", "Volume ") + String(format: "%.1f dB", 20 * log10(volume))) }
+        if device != stream.rate { steps.append(Tr("系统输出 \(khz(device))", "System output \(khz(device))")) }
+        return steps
     }
 
     func applyVolume(_ volume: Float) {
@@ -373,26 +398,33 @@ final class AudioEngineController {
         return true
     }
 
-    private func item(for track: Track, url: URL) -> StreamItem {
-        // Clamped gently to avoid clipping.
+    /// Clamped gently to avoid clipping.
+    private func gain(of track: Track) -> Float {
         let rg = ReplayGain(trackDb: track.trackGain, trackPeak: track.trackPeak, albumDb: track.albumGain, albumPeak: track.albumPeak)
-        return StreamItem(
+        let mode = currentReplayGainMode != .auto ? currentReplayGainMode : onAlbumQuery?(track) == true ? .album : .track
+        return min(1.5, rg.linear(mode: mode, preampDb: replayGainPreampDb))
+    }
+
+    private func item(for track: Track, url: URL, after: Track? = nil) -> StreamItem {
+        StreamItem(
             track: track,
             start: Double(track.cueStartMs) / 1000.0,
             end: track.cueEndMs.map { Double($0) / 1000.0 },
-            gain: min(1.5, rg.linear(mode: currentReplayGainMode, preampDb: replayGainPreampDb))
+            gain: gain(of: track),
+            follows: after.map { track.continues($0) } ?? false,
+            from: after == nil ? 0 : onPlaceQuery?(track) ?? 0
         ) { rate in try FileSource(url: url, rate: rate) }
     }
 
     /// Only files that are here already; anything else is started when this one has ended.
     private func nextItem(after track: Track) -> StreamItem? {
         guard let next = onNextTrackQuery?(), let url = URL(string: next.uri), url.isFileURL else { return nil }
-        return item(for: next, url: url)
+        return item(for: next, url: url, after: track)
     }
 
     private func streamMoved(to track: Track, seconds: Double) {
         currentResolvedUrl = nil
-        begin(track, atMs: 0, seconds: seconds)
+        begin(track, atMs: Int64(stream.position() * 1000), seconds: seconds)
         onGaplessTransition?(track)
         updateNowPlaying(track: track)
     }

@@ -75,6 +75,18 @@ public final class Equalizer {
     }
 
     public func process(_ samples: inout [Float], count: Int) {
+        let frames = min(count, samples.count) / channels
+        samples.withUnsafeMutableBufferPointer { if let base = $0.baseAddress { run(base, frames: frames) } }
+    }
+
+    public var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return current.active
+    }
+
+    /// Interleaved, in place.
+    public func run(_ samples: UnsafeMutablePointer<Float>, frames: Int) {
         lock.lock()
         let c = current
         lock.unlock()
@@ -89,7 +101,7 @@ public final class Equalizer {
             }
         }
 
-        let n = min(count, samples.count)
+        let n = frames * channels
         var i = 0
         while i < n {
             let first = (i % channels) * Self.bands
@@ -121,7 +133,13 @@ public final class Limiter {
     }
 
     public func process(_ samples: inout [Float], count: Int) {
-        let n = min(count, samples.count)
+        let frames = min(count, samples.count) / channels
+        samples.withUnsafeMutableBufferPointer { if let base = $0.baseAddress { run(base, frames: frames) } }
+    }
+
+    /// Interleaved, in place.
+    public func run(_ samples: UnsafeMutablePointer<Float>, frames: Int) {
+        let n = frames * channels
         var i = 0
         while i + channels <= n {
             var peak: Float = 0.0

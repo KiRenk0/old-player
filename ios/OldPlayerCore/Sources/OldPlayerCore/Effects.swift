@@ -241,6 +241,20 @@ public final class EffectChain: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// What changes the sound at the moment, in its order.
+    public func active(equalizer: Bool, parametric: Bool) -> [EffectKind] {
+        lock.lock()
+        defer { lock.unlock() }
+        return links.map(\.kind).filter { $0 == .equalizer ? equalizer : $0 == .parametric ? parametric : true }
+    }
+
+    /// Whether there is any effect besides the two equalisers.
+    public var hasEffects: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return links.contains { $0.effect != nil }
+    }
+
     public func process(_ x: UnsafeMutablePointer<Float>, frames: Int) {
         lock.lock()
         defer { lock.unlock() }
@@ -810,6 +824,12 @@ public final class ParametricEqualizer: @unchecked Sendable {
             a2 = 1 - alpha / a
         }
         return Filter(b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0)
+    }
+
+    public var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active
     }
 
     public func process(_ x: UnsafeMutablePointer<Float>, frames: Int) {

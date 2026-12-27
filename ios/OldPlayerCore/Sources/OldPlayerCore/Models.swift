@@ -111,6 +111,12 @@ public struct Track: Identifiable, Hashable, Codable, Sendable {
         self.tags = tags
     }
 
+    /// Whether this one comes right after `other` on their album.
+    public func continues(_ other: Track) -> Bool {
+        guard !album.isEmpty, album == other.album, displayAlbumArtist == other.displayAlbumArtist, other.trackNo > 0 else { return false }
+        return discNo == other.discNo ? trackNo == other.trackNo + 1 : discNo == other.discNo + 1 && trackNo == 1
+    }
+
     public var isCue: Bool { cueStartMs > 0 || cueEndMs != nil }
 
     public var fileName: String {
@@ -339,6 +345,8 @@ public enum ReplayGainMode: String, CaseIterable, Identifiable, Codable, Sendabl
     case off
     case track
     case album
+    /// The album's gain while an album is played in its order, and the song's otherwise.
+    case auto
 
     public var id: String { rawValue }
 
@@ -347,6 +355,7 @@ public enum ReplayGainMode: String, CaseIterable, Identifiable, Codable, Sendabl
         case .off: return Tr("关闭", "Off")
         case .track: return Tr("按曲目", "Track")
         case .album: return Tr("按专辑", "Album")
+        case .auto: return Tr("自动", "Automatic")
         }
     }
 }
