@@ -87,7 +87,8 @@ private struct LyricsBody: View {
                 }
                 if tools, let track = store.currentTrack {
                     VStack(spacing: 10) {
-                        VocalControl(tall: min(172, max(96, room.size.height - 90)))
+                        VocalControl(tall: min(172, max(96, room.size.height - 144)))
+                        if store.lyricsHaveMore { LinesMenu() }
                         RoundButton(symbol: "camera.fill", name: Tr("Selfie Sing：对着镜头唱，录成短片", "Selfie Sing: sing to the camera and record a clip")) { store.showSelfieSing = true }
                     }
                     .padding(12)
@@ -162,6 +163,22 @@ private struct LyricsBody: View {
 
     private func step(_ text: String, _ name: String, by ms: Int) -> some View {
         Button { store.adjustLyricOffset(by: ms) } label: { Text(text).padding(8) }.accessibilityLabel(name)
+    }
+}
+
+/// Which lines stand under each line of the lyrics.
+struct LinesMenu: View {
+    @EnvironmentObject private var store: PlayerStore
+
+    var body: some View {
+        Menu {
+            Toggle(Tr("显示读音", "Show pronunciation"), isOn: Binding(get: { store.settings.showReading }, set: { store.settings.showReading = $0 }))
+            Toggle(Tr("显示翻译", "Show translation"), isOn: Binding(get: { store.settings.showTranslation }, set: { store.settings.showTranslation = $0 }))
+            Toggle(Tr("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), isOn: Binding(get: { store.settings.chineseReading }, set: { store.setChineseReading($0) }))
+        } label: {
+            Text(verbatim: "文A").font(.system(size: 14, weight: .bold)).foregroundColor(.white).frame(width: 44, height: 44).background(Color.white.opacity(0.22), in: Circle())
+        }
+        .accessibilityLabel(Tr("读音和翻译", "Pronunciation and translation"))
     }
 }
 

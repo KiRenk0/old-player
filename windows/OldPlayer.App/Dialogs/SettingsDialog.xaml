@@ -115,8 +115,8 @@
             <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="{c:Tr '播放', 'Playback'}" Style="{StaticResource Head}"/>
-                    <TextBlock Text="{c:Tr '交叉淡化', 'Crossfade'}"/>
-                    <ComboBox x:Name="Crossfade" Width="200" HorizontalAlignment="Left" Margin="0,4,0,6" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
+                    <TextBlock Text="{c:Tr '歌曲之间的过渡', 'Between songs'}"/>
+                    <ComboBox x:Name="Crossfade" Width="300" HorizontalAlignment="Left" Margin="0,4,0,6" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
                     <CheckBox x:Name="SmartCrossfade" Content="{c:Tr '同一张专辑里前后相接的歌曲不淡化', 'Not between songs of an album that follow each other'}" Margin="0,0,0,14" Checked="OnSound" Unchecked="OnSound"/>
                     <TextBlock Text="{c:Tr '暂停、停止和跳转时淡入淡出', 'Fade when pausing, stopping and jumping'}"/>
                     <ComboBox x:Name="FadeBox" Width="200" HorizontalAlignment="Left" Margin="0,4,0,14" SelectionChanged="OnSound" DisplayMemberPath="Label"/>
@@ -141,6 +141,9 @@
 
             <ScrollViewer Visibility="Collapsed" VerticalScrollBarVisibility="Auto"><StackPanel>
                 <TextBlock Text="{c:Tr '歌词', 'Lyrics'}" Style="{StaticResource Head}"/>
+                <CheckBox x:Name="Reading" Content="{c:Tr '歌词下显示读音（罗马音、拼音等，在本机实时生成）', 'Show how lyrics are pronounced (romaji and others, made on this computer)'}" Checked="OnLines" Unchecked="OnLines"/>
+                <CheckBox x:Name="Translation" Content="{c:Tr '歌词下显示翻译', 'Show translations under the lyrics'}" Margin="0,8,0,0" Checked="OnLines" Unchecked="OnLines"/>
+                <CheckBox x:Name="Pinyin" Content="{c:Tr '中文歌词也标拼音', 'Pinyin for Chinese lyrics too'}" Margin="0,8,0,16" Checked="OnLines" Unchecked="OnLines"/>
                 <CheckBox x:Name="Online" Content="{c:Tr '本地没有歌词时，到 LRCLIB 在线查找', 'Look on LRCLIB when there are no lyrics here'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，正在播放歌曲的标题和艺术家会发送到 lrclib.net。', 'When on, title and artist of the song being played are sent to lrclib.net.'}"/>
                 <CheckBox x:Name="Desktop" Content="{c:Tr '显示桌面歌词', 'Show desktop lyrics'}" Checked="OnLyrics" Unchecked="OnLyrics"/>
@@ -160,9 +163,7 @@
                     <TextBlock Grid.Row="2" Text="{c:Tr '行距', 'Spacing'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricSpacing" Grid.Row="2" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
                     <TextBlock Grid.Row="3" Text="{c:Tr '对齐', 'Alignment'}" VerticalAlignment="Center"/><ComboBox x:Name="LyricAlign" Grid.Row="3" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,3" DisplayMemberPath="Label" SelectionChanged="OnLyricLook"/>
                 </Grid>
-                <CheckBox x:Name="LyricTranslation" Content="{c:Tr '显示翻译', 'Show translations'}" Margin="0,12,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
-                <CheckBox x:Name="LyricRoman" Content="{c:Tr '显示音译（歌词文件里有才显示）', 'Show transliterations, where the lyrics have them'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
-                <CheckBox x:Name="LyricBlur" Content="{c:Tr '其他行模糊', 'Blur the other lines'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
+                <CheckBox x:Name="LyricBlur" Content="{c:Tr '其他行模糊', 'Blur the other lines'}" Margin="0,12,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
                 <CheckBox x:Name="LyricGlow" Content="{c:Tr '长音发光', 'Glow on held notes'}" Margin="0,6,0,0" Checked="OnLyricLook" Unchecked="OnLyricLook"/>
             </StackPanel></ScrollViewer>
 

@@ -28,6 +28,8 @@ targets:
         buildPhase: resources
       - path: ../shared/sing/voice.bin
         buildPhase: resources
+      - path: ../shared/readings/readings.dat
+        buildPhase: resources
     dependencies:
       - package: OldPlayerCore
       - target: OldPlayerLive
@@ -49,8 +51,8 @@ targets:
         # SwiftPM embeds the dynamic OPMedia XCFramework in the application.
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         PRODUCT_NAME: OldPlayer
-        MARKETING_VERSION: "1.12.0"
-        CURRENT_PROJECT_VERSION: "11200"
+        MARKETING_VERSION: "1.13.0"
+        CURRENT_PROJECT_VERSION: "11300"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: OldPlayerApp/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -76,8 +78,8 @@ targets:
         SWIFT_VERSION: "5.9"
         PRODUCT_BUNDLE_IDENTIFIER: com.oldplayer.ios.live
         PRODUCT_NAME: OldPlayerLive
-        MARKETING_VERSION: "1.12.0"
-        CURRENT_PROJECT_VERSION: "11200"
+        MARKETING_VERSION: "1.13.0"
+        CURRENT_PROJECT_VERSION: "11300"
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: OldPlayerLive/Info.plist
         GENERATE_INFOPLIST_FILE: NO

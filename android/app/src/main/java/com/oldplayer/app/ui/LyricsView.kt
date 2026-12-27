@@ -35,13 +35,14 @@ fun LyricsView(active: Color, size: TextUnit, modifier: Modifier = Modifier, too
     val doc = ui.lyrics
     BoxWithConstraints(modifier.clipToBounds()) {
         val roomy = maxWidth >= 600.dp
-        val tall = (maxHeight - 90.dp).coerceIn(96.dp, 172.dp)
+        val tall = (maxHeight - 144.dp).coerceIn(96.dp, 172.dp)
         if (doc.lines.isEmpty()) {
             if (ui.current != null) Words(t("没有找到歌词", "No lyrics found"), active.copy(alpha = 0.5f), size * 0.8f, Modifier.align(Alignment.Center))
         } else Lines(active, (if (roomy) size * 1.25f else size) * ui.lyricLook.scale, Modifier.fillMaxSize().padding(end = if (roomy && tools) 56.dp else 0.dp))
         if (!tools || ui.current == null) return@BoxWithConstraints
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), Alignment.End) {
             VocalControl(tall)
+            if (ui.lyricsHaveMore) RoundButton(t("读音和翻译", "Pronunciation and translation"), ui::linesMenu) { Words("文A", Color.White, 13.5.sp, bold = true) }
             RoundButton(t("Selfie Sing：对着镜头唱，录成短片", "Selfie Sing: sing to the camera and record a clip"), ui::openSelfieSing) { Glyph(Icons.Camera, Color.White, 22.dp) }
         }
         if (doc.synced && ui.track != null) Row(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -21,18 +21,25 @@ final class LyricDesk: ObservableObject {
 
     private unowned let store: PlayerStore
     @Published var sheet: Sheet?
-    @Published private(set) var look: LyricLook
+    @Published private var own: LyricLook
+    /// The two lines under each line have switches of their own, which other pages turn as well.
+    var look: LyricLook {
+        var now = own
+        now.translation = store.settings.showTranslation
+        now.roman = store.settings.showReading
+        return now
+    }
     private var told = ""
     private var says = false
     private var activity: Activity<LyricActivity>?
 
     init(store: PlayerStore) {
         self.store = store
-        look = store.settings.lyricLook
+        own = store.settings.lyricLook
     }
 
     func setLook(_ to: LyricLook) {
-        look = to
+        own = to
         store.settings.lyricLook = to
     }
 

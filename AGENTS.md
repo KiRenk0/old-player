@@ -12,8 +12,12 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，分支 `library-query`，第四阶段 1.16 为计划编号）
+## 当前状态（2026-12-27，分支 `library-query`，已并入 `main` 的 1.13.0）
 
+- **`main`（1.13.0，`f3aaf31`）已并入 `library-query`**，`main` 本身没有改动。下面的“1.13、1.14、1.15、1.16”是本分支四个阶段的计划编号，不是已发布的版本；分支内容还没有发布。
+  - 歌词只留一行读音和一组开关：文件自带的音译优先，没有时在本机生成。见 [lyrics](docs/cards/lyrics.md)。
+  - 智能过渡与本分支的变调、片段循环、续播、淡入淡出、SoX 重采样一起工作的规则见 [playback](docs/cards/playback.md)。
+  - 合并后的测试：Windows 268/268；Android `:core` 107 项（`SmbTest` 跳过）、`:app` 32 项，全部无失败。看过八套 Windows 皮肤的歌词和中英文设置页，以及安卓的歌词、播放页和车载界面截图。iOS 等构建结果。实时人声分离测试在机器很忙时会失败，单独重跑即可。
 - **第四阶段文件工具已接入三端**。使用方法和系统限制见[文件工具](docs/wiki/file-tools.md)。Windows 自带 FFmpeg，Android 三种 ABI 已重编。移动端使用 `shared/media/`，iOS 通过 `CMedia`、`MediaFile` 和 `OPMedia.xcframework` 接入 FFmpeg 与 TagLib。
 - Windows 全套 248 项通过，Android 内核 103 项通过、1 项跳过，界面 29 项通过。已检查 Windows 八套皮肤中英文截图、Android 手机和平板工具页。iOS 运行 `52074903040`（提交 `b351672`）全部成功：`swift test` 89 项无失败、1 项跳过，无签名 IPA 含 arm64 的 `OPMedia.framework`，模拟器里看过七个文件工具页和设置页（只看了英文，没有实际点按执行转换、写标签或移动）。
 - GitHub 的 Apple Silicon Mac 经常排不到，约 15 分钟后任务会被取消，重跑即可。`media` 任务放在 Intel 上；只有模拟器截图 `look` 需要 Apple Silicon。
@@ -59,15 +63,18 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
   - 唱歌是真正的人声分离：Spleeter 2-stem 网络随应用离线自带，见 [playback](docs/cards/playback.md)。iOS 播放引擎改为与另外两端同构的 `SongStream`。
   - 歌词动画 `LyricMotion` / `LyricFlow` 三端一致，用 `core.json` 的 `motion` 核对；Selfie Sing 能录 MP4，见 [lyrics](docs/cards/lyrics.md)。
   - Apple 的模型不公开，听感不能保证与 Apple Music 一样。
-- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真机实测 **Selfie Sing 的真实摄像头、麦克风录音与回声，人声分离在手机上的速度、耗电和听感**；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
+- **`v1.13.0`：读音行、智能过渡、车载界面（Windows / Android / iOS，车载只有手机端）**：
+  - 歌词读音行在本机实时生成，读音行和翻译行各有开关，见 [lyrics](docs/cards/lyrics.md)。
+  - 智能过渡（默认关）按节拍、和声和人声接歌，见 [playback](docs/cards/playback.md)。“比 Apple Music 更自然”只有客观测量，没有人耳对比。
+  - 车载界面重新设计：8 套皮肤共用一个无边框布局，见 [ui-android](docs/cards/ui-android.md)。上面 CarPlay / CarLife 一段里的旧布局和旧入口已不成立。
+- **仍需人工验证**：智能过渡的听感和手机上的耗电；在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真机实测 **Selfie Sing 的真实摄像头、麦克风录音与回声，人声分离在手机上的速度、耗电和听感**；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
 1. 第四阶段已交付，等用户检查，同意后开始第五阶段（界面功能）。
-2. `origin/main` 已发布 1.13.0（智能过渡、读音、车载界面重做），与本分支改了同样的文件。合并要用户明确指示，合并后阶段的版本号顺延。
-3. 发布前核对上游变更和版本号，本次未修改 `VERSION` 或营销版本。
-1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
-2. 在 Windows / Android / iPhone 真机实测 `v1.12.0` 的歌词、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
+2. 把 `library-query` 合并到 `main` 和发布都要用户明确指示。发布时版本号用 1.14.0 或更高（`VERSION`，以及 `ios/project.yml` 里主程序和扩展的两处）。
+3. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
+4. 在 Windows / Android / iPhone 真机实测 `v1.13.0` 的歌词、读音、智能过渡、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

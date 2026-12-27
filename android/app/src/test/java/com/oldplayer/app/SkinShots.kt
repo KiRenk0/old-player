@@ -221,33 +221,69 @@ class TabletShots : SkinShots() {
 
 @org.robolectric.annotation.Config(qualifiers = "zh-rCN-w960dp-h540dp-xhdpi")
 class CarLifeShots : SkinShots() {
+    private val sampleLrc = """
+        [00:00.00]夜航星划过安静的车窗
+        [00:04.00]路灯把城市拉成温暖的光带
+        [00:08.00]沿着海风一直向前开去
+        [00:12.00]旋律在夜色里轻轻回响
+        [00:16.00]不用赶时间 慢慢听完这首歌
+        [00:20.00]远处的灯火正为我们点亮
+    """.trimIndent()
+
+    private fun setSampleLyrics() {
+        val doc = LyricParser.parse(sampleLrc)
+        runCatching {
+            val m = ui.javaClass.getDeclaredMethod("setLyrics", com.oldplayer.core.lyrics.LyricDocument::class.java)
+            m.isAccessible = true
+            m.invoke(ui, doc)
+        }
+    }
+
     @Test fun all() {
         try {
-            shot("car-now", Skin.Iphone) {
-                rule.runOnUiThread { ui.speak("zh"); ui.enterCarMode() }
-            }
-            shot("car-lib", Skin.Iphone) {
-                rule.runOnUiThread { ui.enterCarMode() }
+            shot("car-wmp9", Skin.Wmp9) { rule.runOnUiThread { ui.speak("zh"); ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-wmp10", Skin.Wmp10) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-wmp11", Skin.Wmp11) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-wmp12", Skin.Wmp12) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-winamp", Skin.Winamp) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-zune", Skin.Zune) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-iphone", Skin.Iphone) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-ipod", Skin.Ipod) { rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() } }
+            shot("car-lib", Skin.Wmp11) {
+                rule.runOnUiThread { ui.updateCarDisplay("CarLife") }
                 settle()
-                tap("曲库")
+                press("曲库")
+            }
+            shot("car-artists", Skin.Zune) {
+                rule.runOnUiThread { ui.updateCarDisplay("CarLife") }
+                settle()
+                press("曲库")
+                settle()
+                press("艺术家")
             }
             shot("car-album", Skin.Iphone) {
-                rule.runOnUiThread { ui.enterCarMode() }
+                rule.runOnUiThread { ui.updateCarDisplay("CarLife") }
                 settle()
-                tap("曲库")
+                press("曲库")
                 settle()
-                tap("Blue Hour")
+                press("Blue Hour")
             }
-            shot("car-queue", Skin.Iphone) {
-                rule.runOnUiThread { ui.enterCarMode() }
+            shot("car-queue", Skin.Wmp12) {
+                rule.runOnUiThread { ui.updateCarDisplay("CarLife") }
                 settle()
-                tap("队列")
+                press("待播")
             }
-            shot("car-en", Skin.Iphone) {
-                rule.runOnUiThread { ui.speak("en"); ui.enterCarMode() }
+            shot("car-menu", Skin.Wmp11) {
+                rule.runOnUiThread { ui.updateCarDisplay("CarLife"); setSampleLyrics() }
+                settle()
+                press("更多")
+            }
+            shot("car-plain", Skin.Wmp10) { rule.runOnUiThread { ui.updateCarDisplay("CarLife") } }
+            shot("car-en", Skin.Winamp) {
+                rule.runOnUiThread { ui.speak("en"); ui.updateCarDisplay("CarLife"); setSampleLyrics() }
             }
         } finally {
-            rule.runOnUiThread { ui.speak(""); ui.exitCarMode() }
+            rule.runOnUiThread { ui.speak(""); ui.updateCarDisplay(null); ui.exitCarMode() }
         }
     }
 }
@@ -259,6 +295,26 @@ class CarLifePortraitShot : SkinShots() {
             shot("car-portrait", Skin.Iphone) {
                 rule.runOnUiThread { ui.speak("zh"); ui.enterCarMode() }
             }
+            shot("car-portrait-ipod", Skin.Ipod) {
+                rule.runOnUiThread { ui.speak("zh"); ui.enterCarMode() }
+            }
+        } finally {
+            rule.runOnUiThread { ui.speak(""); ui.exitCarMode() }
+        }
+    }
+}
+
+/** The small screens many cars have. */
+@org.robolectric.annotation.Config(qualifiers = "zh-rCN-w800dp-h480dp-mdpi")
+class CarSmallShot : SkinShots() {
+    @Test fun small() {
+        try {
+            shot("car-small", Skin.Wmp11) {
+                rule.runOnUiThread { ui.speak("en"); ui.enterCarMode() }
+                settle()
+                press("Library")
+            }
+            shot("car-small-now", Skin.Wmp12) { rule.runOnUiThread { ui.enterCarMode() }; settle(); press("Now playing") }
         } finally {
             rule.runOnUiThread { ui.speak(""); ui.exitCarMode() }
         }

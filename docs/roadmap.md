@@ -107,7 +107,7 @@
 
 **1.15 歌词**
 
-- [x] W A i 音译行（TTML 的 `x-roman`，或 LRC 里同一时间的拉丁字母行），可以单独开关
+- [x] W A i 音译行（TTML 的 `x-roman`，或 LRC 里同一时间的拉丁字母行），和本机生成的读音共用一行、一个开关
 - [x] W A i 字号、字体、行距、对齐、模糊、发光可调，默认和以前一样
 - [x] W A i 打轴和编辑：逐行或逐字、撤销、整体移动、粘贴纯文本；保存在曲库里优先显示，不改动文件，随备份和 WebDAV 同步
 - [x] W A i 导出 `.lrc`；W A 写进歌曲标签。i 已接入，验证状态见第四阶段
@@ -169,6 +169,10 @@
 - [x] 移动端车载界面（CarPlay / CarLife，Windows 端无车载投屏场景故不涉及）：
   - iOS：原生 Apple CarPlay（`CarPlayBrowser` + `CarPlaySceneDelegate` 4 标签模板 + `CPNowPlayingTemplate` 喜欢/随机/循环与队列联动 + `Info.plist` 场景清单 + `OldPlayer.carplay.entitlements`）及应用内驾驶安全车载大屏模式（`CarModeView`）
   - Android：增强 `AutoBrowser` 与 `PlaybackService`（封面缩略图缓存、语音搜索 `resolveSearchQueue`、CarLife/Auto/HiCar 媒体类型与喜欢/随机/循环自定义按钮）、Manifest 车载兼容声明（`resizeableActivity`、`com.baidu.carlife.media_support`、`android.car.app.car_compatibility`）、`CarMode.kt` 大按钮高对比度车载大屏界面（含 `UI_MODE_TYPE_CAR` 自动切换开关）
+- [x] W A I 歌词读音行（本机生成）与翻译行，各自可以开关
+- [x] W A I 智能过渡：按节拍、和声和人声接歌
+- [x] A I 车载界面重新设计，随 8 套皮肤变化，连接车机自动打开；CarPlay 首页改为封面架
+- [ ] 用耳朵评判智能过渡（各种曲风、手机上的耗电），并在真机上核对读音
 - [ ] 在真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书或 Xcode CarPlay 模拟器）与真实百度 CarLife / Android Auto 车机上实测
 - [ ] 在 iPhone 12 真机屏幕上逐项点测 `v1.9` 的音频播放、系统媒体库同步播放、锁屏后台、Metal 可视化、Cover Flow 翻转、AirPlay 2/DLNA、Last.fm 与插件
 

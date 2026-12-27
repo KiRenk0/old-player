@@ -8,8 +8,9 @@ verified: e85faa1
 
 ## 事实
 
-- 三端的界面和业务逻辑各自实现。Android 和 iOS 共享 `shared/media` 的 C++ 解码、编码和声纹逻辑。
-- `shared/` 还包含着色器、预设、`plugin-api.js`、`sing/` 和 `testdata/`。
+- 三端的界面和业务逻辑各自实现，没有代码生成。Android 和 iOS 共用三份 C++：`shared/media`（解码、编码、声纹）、`shared/mix/smartmix.h`（智能过渡）、`shared/sing/voice.h`（人声）。Windows 对后两份各有一份 C#。
+- `shared/` 还包含着色器、预设、`plugin-api.js`、`readings/` 和 `testdata/`。
+- `mix.json`、`readings.json`、`voice.json` 是智能过渡、读音和人声分离的标准答案，改一边就要核对另一边。
 - `core.json` 是标准答案，覆盖 13 段歌词、歌词动画的逐帧轨迹（`motion`）、1 份 CUE、3 种编码，以及均衡器、限幅、响度和峰值。由 Windows 计算，两端测试都比较。
 
 - `query.json`（查询和标题格式化）和 `views.json`（分组、拆分、隐藏、文件夹树）同样由 Windows 计算，Kotlin 和 Swift 测试比较。

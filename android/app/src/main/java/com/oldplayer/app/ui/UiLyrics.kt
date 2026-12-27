@@ -25,7 +25,7 @@ fun Ui.lyricMenu() {
         Action(t("编辑和打轴…", "Edit and time…"), Icons.Tag) { editLyrics(song) },
         Action(t("做成分享图…", "Make a picture to share…"), Icons.Camera) { lyricCard(song) }.takeIf { lyrics.lines.isNotEmpty() },
         Action(t("显示翻译", "Show translations"), on = look.translation) { lookLyrics(look.copy(translation = !look.translation)) },
-        Action(t("显示音译", "Show transliterations"), on = look.roman) { lookLyrics(look.copy(roman = !look.roman)) },
+        Action(t("显示读音", "Show pronunciation"), on = look.roman) { lookLyrics(look.copy(roman = !look.roman)) },
         Action(t("外观和显示位置…", "Look and places…"), Icons.Tune) { windows.add(Window.LyricLooks) }))
 }
 

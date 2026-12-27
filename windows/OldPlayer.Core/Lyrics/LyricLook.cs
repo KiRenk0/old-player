@@ -16,5 +16,5 @@ public sealed record LyricLook
     public bool Roman { get; init; } = true;
 
     /// <summary>What stands under a line where there is room for one more: its translation, how it is spoken, or nothing.</summary>
-    public string? Under(LyricLine line) => Translation && line.Translation is { Length: > 0 } t ? t.Split('\n')[0] : Roman ? line.Roman : null;
+    public string? Under(LyricLine line) => Translation && line.Translation is { Length: > 0 } t ? t.Split('\n')[0] : Roman ? line.Reading?.Text ?? line.Roman : null;
 }

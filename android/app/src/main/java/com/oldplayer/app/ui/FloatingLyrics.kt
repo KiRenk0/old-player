@@ -60,7 +60,7 @@ class FloatingLyrics(private val ui: Ui) {
             invalidate()
         }
 
-        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (big.fontSpacing + small.fontSpacing + 16 * dp).toInt())
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (big.fontSpacing + small.fontSpacing * (if (ui.showReading && ui.showTranslation) 2 else 1) + 16 * dp).toInt())
 
         override fun onDraw(c: Canvas) {
             if (showsTools) {
@@ -74,12 +74,14 @@ class FloatingLyrics(private val ui: Ui) {
             val i = if (doc.synced) doc.indexAt(ms) else -1
             val line = doc.lines.getOrNull(i)
             val text = line?.text ?: ui.track?.let { "${it.displayTitle} - ${it.displayArtist}" } ?: ""
-            val under = line?.let { ui.lyricLook.under(it) } ?: if (doc.synced) doc.lines.getOrNull(i + 1)?.text.orEmpty() else ""
+            val below = listOfNotNull(line?.reading?.text?.takeIf { ui.showReading }, line?.translation?.lineSequence()?.firstOrNull()?.takeIf { ui.showTranslation })
+            val under = below.firstOrNull() ?: if (doc.synced) doc.lines.getOrNull(i + 1)?.text.orEmpty() else ""
             val top = 6 * dp - big.ascent()
             val byWord = line != null && (line.hasWords || ui.singEnabled)
             val progress = if (line == null) 0f else if (byWord) line.karaokeProgress(ms).toFloat() else 1f
             write(c, big, text, top, if (line == null) 0xFFFFFFFF.toInt() else 0x80FFFFFF.toInt(), progress)
             write(c, small, under, top + big.descent() - small.ascent() + 2 * dp, 0xFFE4E8EC.toInt(), 0f)
+            if (below.size > 1) write(c, small, below[1], top + big.descent() - small.ascent() + small.fontSpacing + 2 * dp, 0xFFC8D0D8.toInt(), 0f)
             // Words light up smoothly; whole lines only need a look now and then.
             if (windowVisibility == VISIBLE && isAttachedToWindow) if (ui.playing && byWord) postInvalidateOnAnimation() else postInvalidateDelayed(if (ui.playing || showsTools) 120 else 600)
         }

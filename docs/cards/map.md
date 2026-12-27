@@ -46,6 +46,8 @@ verified: e85faa1
 | 歌词分享图 | `WA/Services/LyricCardRenderer.cs`、`WA/Dialogs/LyricCardDialog.cs` | `AA/ui/LyricCard.kt`（iOS：`UI/LyricViews.swift` `LyricCard`） |
 | 任务栏 / 状态栏 / 蓝牙歌词、实时活动 | `WA/Views/TaskbarLyrics.cs` | `AA/ui/StatusLyrics.kt`、`AC/lyrics/SessionWords.kt`、`AC/PlaybackService.kt`（iOS：`SessionWords.swift`、`ios/OldPlayerLive`、`ios/Shared`） |
 | 唱歌：人声分离 | `WC/Audio/Sing.cs`、`VoiceSeparator.cs`、`VoiceNet.cs`、`WA/Controls/VocalControl.cs` | `AC/audio/Sing.kt`、`shared/sing/voice.h`、`android/core/src/main/cpp/voice.cpp`（iOS：`SongStream.swift`、`CVoice`） |
+| 歌词读音行 | `WC/Lyrics/Readings.cs`、`WA/Views/SingButtons.*` | `AC/lyrics/Readings.kt`（iOS：`Readings.swift`）；数据 `shared/readings/`、`native/make-readings.py` |
+| 智能过渡 | `WC/Audio/SmartMix.cs`、`MixPlanner.cs`、`VoiceSplit.cs` | `AC/audio/Mix.kt`、`shared/mix/smartmix.h`（iOS：`Mix.swift`、`CVoice/CMix.cpp`） |
 | Selfie Sing 与录制 | `WA/Views/SelfieSingWindow.*`、`WA/Services/TakeRecorder.cs`、`WC/Audio/Take.cs` | `AA/skins/SelfieSing.kt`、`AA/ui/SelfieStage.kt`、`AA/ui/TakeRecorder.kt`、`AC/audio/Take.kt`（iOS：`UI/SelfieSingView.swift`、`Engine/SelfieStage.swift`、`Engine/TakeRecorder.swift`） |
 | 歌词查找顺序 | `WA/ViewModels/MainViewModel.cs` `OnTrack` | `AA/ui/Ui.kt` `loadLyrics` |
 | LRCLIB | `WC/Lyrics/LrcLib.cs` | `AC/lyrics/LrcLib.kt` |

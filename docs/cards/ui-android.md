@@ -8,6 +8,8 @@ verified: e85faa1
 
 ## 事实
 
+- **车载界面** `CarMode.kt`（iOS：`CarModeView.swift`，同样的布局和颜色）：不是皮肤。8 套皮肤共用一个布局，`CarLook` 只给颜色、字体、滑条和播放键；背景是模糊的封面，内容不放进方框。`CarDetection` 认出 CarLife、HiCar、Carlink、Android Auto 后自动打开，“更多”里可以退出。所有尺寸乘以 `CarFit.k`，随屏幕变大。截图：`*CarLifeShots`、`*CarLifePortraitShot`、`*CarSmallShot`。
+
 - `Music.of(context)` 是内核单例，`Ui.of(context)` 是界面状态单例，都与进程同寿命。组合函数用 `LocalUi.current`。
 - `Skins()` 按 `ui.skin` 选择 `WmpSkin`、`IphoneSkin` 或 `IpodSkin`，外面套 `key(ui.english)`，换语言时整体重建。
 - 共用页面：往 `ui.windows` 里加 `Window.*`，在 `Pages.kt` 的 `Windows()` 里显示。配色用 `LocalDress`。

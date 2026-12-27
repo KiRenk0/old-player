@@ -31,7 +31,7 @@ public static class LyricCardRenderer
         foreach (var l in lines)
         {
             parts.Add((Text(l.Text, size, FontWeights.Bold, 1), parts.Count == 0 ? 0 : size * 0.55));
-            if (look.Roman && l.Roman is { Length: > 0 } roman) parts.Add((Text(roman, size * 0.52, FontWeights.SemiBold, 0.7), size * 0.08));
+            if (look.Roman && (l.Reading?.Text ?? l.Roman) is { Length: > 0 } roman) parts.Add((Text(roman, size * 0.52, FontWeights.SemiBold, 0.7), size * 0.08));
             if (look.Translation && l.Translation is { Length: > 0 } translation) parts.Add((Text(translation, size * 0.6, FontWeights.SemiBold, 0.72), size * 0.12));
         }
         var words = parts.Sum(p => p.Text.Height + p.Gap);

@@ -19,6 +19,9 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var wheelClicks: Bool?
     public var vizLowRes: Bool?
     public var wheelHapticIntensity: Double?
+    public var showReading: Bool?
+    public var showTranslation: Bool?
+    public var smartMix: Bool?
     public var pitchSemitones: Double?
     public var fadeMs: Int?
     public var smartCrossfade: Bool?
@@ -33,16 +36,14 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var lyricSpacing: Double?
     public var lyricBlur: Bool?
     public var lyricGlow: Bool?
-    public var lyricTranslation: Bool?
-    public var lyricRoman: Bool?
 
     enum CodingKeys: String, CodingKey {
         case skin, viz, language, eqEnabled, eqPreamp, eqGains, replayGain, replayGainPreampDb
         case crossfadeSeconds, playbackSpeed, onlineLyrics, onlineCovers, lyricOffsetMs, shuffle
         case repeatMode = "repeat"
-        case wheelClicks, vizLowRes, wheelHapticIntensity
+        case wheelClicks, vizLowRes, wheelHapticIntensity, showReading, showTranslation, smartMix
         case pitchSemitones, fadeMs, smartCrossfade, skipSilence, volumeLimit, rememberPlaces, followCursor, effects, soundPresets
-        case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow, lyricTranslation, lyricRoman
+        case lyricScale, lyricCentered, lyricSpacing, lyricBlur, lyricGlow
     }
 
     public init(
@@ -52,9 +53,10 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         playbackSpeed: Double? = nil, onlineLyrics: Bool? = nil, onlineCovers: Bool? = nil,
         lyricOffsetMs: Int? = nil, shuffle: Bool? = nil, repeatMode: String? = nil,
         wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil,
+        showReading: Bool? = nil, showTranslation: Bool? = nil, smartMix: Bool? = nil,
         pitchSemitones: Double? = nil, fadeMs: Int? = nil, smartCrossfade: Bool? = nil, skipSilence: Bool? = nil, volumeLimit: Double? = nil,
         rememberPlaces: String? = nil, followCursor: Bool? = nil, effects: String? = nil, soundPresets: String? = nil,
-        lyricScale: Double? = nil, lyricCentered: Bool? = nil, lyricSpacing: Double? = nil, lyricBlur: Bool? = nil, lyricGlow: Bool? = nil, lyricTranslation: Bool? = nil, lyricRoman: Bool? = nil
+        lyricScale: Double? = nil, lyricCentered: Bool? = nil, lyricSpacing: Double? = nil, lyricBlur: Bool? = nil, lyricGlow: Bool? = nil
     ) {
         self.skin = skin; self.viz = viz; self.language = language
         self.eqEnabled = eqEnabled; self.eqPreamp = eqPreamp; self.eqGains = eqGains
@@ -64,6 +66,7 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.lyricOffsetMs = lyricOffsetMs; self.shuffle = shuffle; self.repeatMode = repeatMode
         self.wheelClicks = wheelClicks; self.vizLowRes = vizLowRes
         self.wheelHapticIntensity = wheelHapticIntensity
+        self.showReading = showReading; self.showTranslation = showTranslation; self.smartMix = smartMix
         self.pitchSemitones = pitchSemitones
         self.fadeMs = fadeMs
         self.smartCrossfade = smartCrossfade
@@ -78,8 +81,6 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.lyricSpacing = lyricSpacing
         self.lyricBlur = lyricBlur
         self.lyricGlow = lyricGlow
-        self.lyricTranslation = lyricTranslation
-        self.lyricRoman = lyricRoman
     }
 }
 

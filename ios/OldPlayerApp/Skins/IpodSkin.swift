@@ -1045,6 +1045,8 @@ struct IpodSkin: View {
                     WheelHaptics.shared.fireTick(intensity: next)
                 }
             },
+            PodItem(title: Tr("歌词读音", "Pronunciation"), value: { store.settings.showReading ? Tr("开", "On") : Tr("关", "Off") }) { store.settings.showReading.toggle() },
+            PodItem(title: Tr("歌词翻译", "Translation"), value: { store.settings.showTranslation ? Tr("开", "On") : Tr("关", "Off") }) { store.settings.showTranslation.toggle() },
             PodItem(title: Tr("唱歌", "Sing"), value: { store.singEnabled ? Tr("开", "On") : Tr("关", "Off") }) {
                 store.setSing(enabled: !store.singEnabled)
             },

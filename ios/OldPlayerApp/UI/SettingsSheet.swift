@@ -40,19 +40,27 @@ struct SettingsSheet: View {
                 }
 
                 // CarPlay / CarLife
-                Section(Tr("车载界面 (CarPlay / CarLife)", "Car Interface (CarPlay / CarLife)")) {
+                Section(Tr("车载界面 (CarPlay / 车载音频)", "Car Interface (CarPlay / Car Audio)")) {
+                    Toggle(Tr("连接 CarPlay / 车载音频时自动启用车载界面", "Auto-launch car UI on CarPlay / Car Audio"), isOn: Binding(
+                        get: { store.settings.autoCarMode },
+                        set: { store.settings.autoCarMode = $0 }
+                    ))
                     Button {
-                        store.isCarModeActive.toggle()
+                        if store.isCarModeActive {
+                            store.exitCarMode()
+                        } else {
+                            store.enterCarMode()
+                        }
                         dismiss()
                     } label: {
                         Label(
                             store.isCarModeActive
-                                ? Tr("退出车载大屏模式", "Exit In-App Car Mode")
-                                : Tr("进入车载大屏模式", "Enter In-App Car Mode"),
+                                ? Tr("退出车载界面预览", "Exit Car UI Preview")
+                                : Tr("预览「\(store.settings.skin.title)」车载界面", "Preview \"\(store.settings.skin.title)\" Car UI"),
                             systemImage: "car.fill"
                         )
                     }
-                    Text(Tr("已内置原生 Apple CarPlay（CarPlay.framework）场景与模板支持。连接真车 CarPlay 需使用获批 com.apple.developer.carplay-audio 权限的签名证书（配置文件位于 ios/OldPlayerApp/OldPlayer.carplay.entitlements）；Xcode CarPlay 模拟器可直接运行；车载大屏模式可在所有设备上立即使用（含 CarLife 投屏/车载支架场景）。", "Native Apple CarPlay (CarPlay.framework) scene and templates are built in. Real-vehicle CarPlay requires signing with Apple's com.apple.developer.carplay-audio entitlement (see ios/OldPlayerApp/OldPlayer.carplay.entitlements). Xcode's CarPlay Simulator works directly, and In-App Car Mode works immediately on all devices (including CarLife mirroring and dashboard mounts)."))
+                    Text(Tr("车机屏幕使用符合 Apple CarPlay 音频规范的系统原生模板（立即收听专辑封面架、资料库、播放列表、待播清单与倍速/收藏/随机/循环控制）；iPhone 端车载界面不是独立皮肤，连接后自动适配当前所选皮肤风格。真车 CarPlay 需使用获批 com.apple.developer.carplay-audio 权限的签名证书（见 ios/OldPlayerApp/OldPlayer.carplay.entitlements）。", "The vehicle screen uses Apple HIG-compliant CarPlay Audio templates (Listen Now album shelf, Library, Playlists, Up Next, plus Shuffle/Repeat/Favorite/Playback Rate controls). The companion iPhone Car UI is not a separate skin—it automatically matches your currently selected skin. Real-vehicle CarPlay requires signing with com.apple.developer.carplay-audio (see ios/OldPlayerApp/OldPlayer.carplay.entitlements)."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -203,7 +211,17 @@ struct SettingsSheet: View {
                         ), in: -6...6, step: 0.5)
                     }
 
-                    VStack(spacing: 4) {
+                    Toggle(isOn: Binding(get: { store.settings.smartMix }, set: {
+                        store.settings.smartMix = $0
+                        store.audio.applySmartMix($0)
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Tr("智能过渡", "Smart transitions"))
+                            Text(Tr("按节拍、调性和人声把两首歌接在一起", "Songs are joined by beat, key and voice")).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+
+                    if !store.settings.smartMix { VStack(spacing: 4) {
                         HStack {
                             Text(Tr("交叉淡入淡出 (Crossfade)", "Crossfade"))
                             Spacer()
@@ -220,7 +238,7 @@ struct SettingsSheet: View {
                                 store.audio.applyCrossfade(seconds: $0)
                             }
                         ), in: 0...8, step: 0.5)
-                    }
+                    } }
 
                     Button {
                         Task { await store.measureLibraryLoudness() }
@@ -362,6 +380,9 @@ struct SettingsSheet: View {
 
                 // Lyrics (Opt-in Online)
                 Section(Tr("歌词与唱歌", "Lyrics & Sing")) {
+                    Toggle(Tr("歌词下显示读音（罗马音、拼音等，本机生成）", "Pronunciation under the lyrics, made on this device"), isOn: Binding(get: { store.settings.showReading }, set: { store.settings.showReading = $0 }))
+                    Toggle(Tr("歌词下显示翻译", "Translation under the lyrics"), isOn: Binding(get: { store.settings.showTranslation }, set: { store.settings.showTranslation = $0 }))
+                    Toggle(Tr("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), isOn: Binding(get: { store.settings.chineseReading }, set: { store.setChineseReading($0) }))
                     Toggle(Tr("唱歌：实时分离人声", "Sing: separate the vocals while playing"), isOn: Binding(
                         get: { store.singEnabled },
                         set: { store.setSing(enabled: $0) }

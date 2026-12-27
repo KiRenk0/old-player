@@ -51,8 +51,10 @@ class Music private constructor(val context: Context) {
     val changes = MutableStateFlow(0)
     /** The line being sung, kept up to date while something outside the app shows it. */
     val lyricLine = MutableStateFlow("")
+    /** Friendly name of the currently connected car head-unit client (e.g. "CarLife", "Android Auto"), or null. */
+    val connectedCarClient = MutableStateFlow<String?>(null)
 
-    val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, { rate -> NativeVoiceCutter(context.assets, rate) }, AndroidOutput.factory(context))
+    val player = Player(db, { t, cancelled -> files.open(t.uri, cancelled) }, { rate -> NativeVoiceCutter(context.assets, rate) }, com.oldplayer.core.audio.NativeMixer(context.assets), AndroidOutput.factory(context))
     val lastFm = com.oldplayer.core.sources.LastFmScrobbler(File(context.filesDir, "lastfm-queue.json"))
     private val focus = FocusKeeper(context, player)
     private val restored = CompletableDeferred<Unit>()
@@ -62,6 +64,7 @@ class Music private constructor(val context: Context) {
     suspend fun ensureRestored() = restored.await()
 
     init {
+        com.oldplayer.core.lyrics.Readings.open = { context.assets.open("readings/readings.dat") }
         ErrorLog.init(File(context.filesDir, "error.log"))
         Lang.choose(settings.language)
         messages = merge(_messages, player.messages)

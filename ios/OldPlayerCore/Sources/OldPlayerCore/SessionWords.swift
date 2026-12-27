@@ -17,6 +17,6 @@ extension LyricLook {
     /// What stands under a line where there is room for one more: its translation, how it is spoken, or nothing.
     public func under(_ line: LyricLine) -> String? {
         if translation, let t = line.translation?.components(separatedBy: "\n").first, !t.isEmpty { return t }
-        return roman ? line.roman : nil
+        return roman ? line.reading?.text ?? line.roman : nil
     }
 }

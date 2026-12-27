@@ -12,8 +12,9 @@ public sealed record CountdownState(bool Active, int NextLineIndex, int Remainin
 
 /// <param name="Right">Sung by the second voice of a duet, which stands on the right.</param>
 /// <param name="Background">What the backing singers sing meanwhile.</param>
-/// <param name="Roman">The words in Latin letters, such as pinyin or romaji.</param>
-public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null, string? Roman = null)
+/// <param name="Roman">How the line is spoken, in Latin letters, where the lyrics themselves tell.</param>
+/// <param name="Reading">What is shown of that: <see cref="Readings"/> makes it, from <paramref name="Roman"/> where there is one.</param>
+public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyList<LyricWord> Words, string? Translation, bool Right = false, LyricLine? Background = null, string? Roman = null, LyricLine? Reading = null)
 {
     public bool HasWords => Words.Count > 1;
 
@@ -506,7 +507,7 @@ public static partial class LyricParser
             if (node is not XElement span) continue;
             var role = Attribute(span, "role");
             if (role == "x-translation") { d.Translation = span.Value.Trim(); continue; }
-            if (role == "x-roman") { d.Roman = span.Value.Trim() is { Length: > 0 } roman ? roman : null; continue; }
+            if (role is "x-roman" or "x-romanization") { d.Roman = span.Value.Trim() is { Length: > 0 } roman ? roman : null; continue; }
             if (role == "x-bg") continue;
             if (Clock(Attribute(span, "begin")) is { } b && Clock(Attribute(span, "end")) is { } e)
                 d.Words.Add(new LyricWord(b, e, span.Value));

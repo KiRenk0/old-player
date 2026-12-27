@@ -102,7 +102,7 @@ fun SelfieSingPage() {
 
     // Without a camera the blurred cover is the stage.
     val cover = rememberCover(ui.track, Covers.LARGE)
-    val backdrop = remember(cover) { cover?.asAndroidBitmap()?.let(::blurred) }
+    val backdrop = remember(cover) { cover?.asAndroidBitmap()?.let { blurred(it) } }
     LaunchedEffect(backdrop) { stage.still(backdrop) }
 
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { }) {

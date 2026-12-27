@@ -358,6 +358,7 @@ public sealed class Player : IDisposable
             t.CueEndMs is { } end ? TimeSpan.FromMilliseconds(end) : null, t.Gain)
         {
             Follows = before => Continues(((QueueEntry)before.Tag).Track, e.Track), InAlbum = StandsInAlbum(e), From = PlaceOf(t),
+            Mix = t.IsNetwork ? null : new MixInfo(t.Album.Length > 0 ? t.AlbumKey : "", t.DiscNo * 1000 + t.TrackNo),
         };
     }
 

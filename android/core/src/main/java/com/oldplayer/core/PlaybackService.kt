@@ -35,6 +35,14 @@ import java.net.URLEncoder
 class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibrarySession.Callback {
     private var session: MediaLibrarySession? = null
     private val thumbCache = LruCache<String, ByteArray>(48)
+    private val connectedCarClients = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+    private fun publishConnectedCarClient() {
+        val label = synchronized(connectedCarClients) {
+            connectedCarClients.firstNotNullOfOrNull { CarDetection.carClientLabel(it) }
+        }
+        Music.of(this).connectedCarClient.value = label
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -92,6 +100,10 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
 
     @OptIn(UnstableApi::class)
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (CarDetection.isCarClientPackage(controller.packageName)) {
+            connectedCarClients.add(controller.packageName)
+            publishConnectedCarClient()
+        }
         val base = super.onConnect(session, controller)
         val commands = base.availableSessionCommands.buildUpon()
             .add(CMD_FAVORITE)
@@ -103,6 +115,14 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
             .setAvailablePlayerCommands(base.availablePlayerCommands)
             .setCustomLayout(customButtons(Music.of(this)))
             .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        if (connectedCarClients.remove(controller.packageName)) {
+            publishConnectedCarClient()
+        }
+        super.onDisconnected(session, controller)
     }
 
     @OptIn(UnstableApi::class)
@@ -320,6 +340,8 @@ class PlaybackService : MediaLibraryService(), MediaLibraryService.MediaLibraryS
     }
 
     override fun onDestroy() {
+        connectedCarClients.clear()
+        Music.of(this).connectedCarClient.value = null
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

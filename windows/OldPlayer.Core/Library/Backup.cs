@@ -8,11 +8,10 @@ public sealed record BackupSettings(
     string? ReplayGain = null, double? ReplayGainPreampDb = null, double? CrossfadeSeconds = null,
     double? PlaybackSpeed = null, bool? OnlineLyrics = null, bool? OnlineCovers = null,
     int? LyricOffsetMs = null, bool? Shuffle = null, string? Repeat = null, bool? WheelClicks = null,
-    bool? VizLowRes = null,
+    bool? VizLowRes = null, bool? ShowReading = null, bool? ShowTranslation = null, bool? SmartMix = null,
     double? PitchSemitones = null, int? FadeMs = null, bool? SmartCrossfade = null, bool? SkipSilence = null, double? VolumeLimit = null,
     string? RememberPlaces = null, bool? FollowCursor = null, string? Effects = null, string? SoundPresets = null,
-    double? LyricScale = null, bool? LyricCentered = null, double? LyricSpacing = null, bool? LyricBlur = null, bool? LyricGlow = null,
-    bool? LyricTranslation = null, bool? LyricRoman = null);
+    double? LyricScale = null, bool? LyricCentered = null, double? LyricSpacing = null, bool? LyricBlur = null, bool? LyricGlow = null);
 
 public sealed record BackupTrackRef(string Uri, long CueStartMs, string FileName, string Title, string Artist, string Album, long DurationMs)
 {

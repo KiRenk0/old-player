@@ -137,7 +137,7 @@ fun PlaybackPage() {
     fun set(e: EngineSettings) { s.engine = e; ui.player.apply(e); changes++ }
     PageFrame(t("播放", "Playback")) {
         Block(t("衔接", "Between songs"), t("跳过静音会缩短歌曲开头、结尾和中间的长段静音。", "Skipping silence shortens long silence at the beginning, at the end and within songs.")) {
-            PickRow(t("交叉淡化", "Crossfade"), engine.crossfadeSeconds, listOf(0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = it)) }
+            PickRow(t("歌曲之间的过渡", "Between songs"), if (engine.smartMix) -1.0 else engine.crossfadeSeconds, listOf(-1, 0, 2, 4, 6, 8, 12).map { it.toDouble() to if (it < 0) t("智能过渡（按节拍、调性和人声）", "Smart (by beat, key and voice)") else if (it == 0) t("关闭（无缝衔接）", "Off (gapless)") else t("$it 秒", "$it s") }) { set(engine.copy(crossfadeSeconds = maxOf(0.0, it), smartMix = it < 0)) }
             SwitchRow(t("同一张专辑里前后相接的歌曲不淡化", "Not between songs of an album that follow each other"), engine.smartCrossfade) { set(engine.copy(smartCrossfade = it)) }
             PickRow(t("暂停、停止和跳转时淡入淡出", "Fade when pausing, stopping and jumping"), engine.fadeMs, listOf(0, 100, 200, 300, 500, 1000, 2000).map { it to if (it == 0) t("关闭", "Off") else t("${it / 1000.0} 秒", "${it / 1000.0} s") }) { set(engine.copy(fadeMs = it)) }
             SwitchRow(t("跳过静音", "Skip silence"), engine.skipSilence) { set(engine.copy(skipSilence = it)) }

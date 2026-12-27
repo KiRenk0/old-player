@@ -69,6 +69,8 @@ class TestReceiver : BroadcastReceiver() {
             "library" -> music.tracks.value!!.let { t -> player.playAll(t.filter { arg in it.displayTitle || arg in it.uri }.take(20)) }
             "output" -> player.apply(music.settings.engine.copy(output = OutputMode.valueOf(arg)))
             "crossfade" -> player.apply(music.settings.engine.copy(crossfadeSeconds = arg.toDouble()))
+            "mix" -> player.apply(music.settings.engine.copy(smartMix = arg == "on"))
+            "car" -> screen(music) { if (arg == "off") exitCarMode() else enterCarMode() }
             "pause" -> player.pause()
             "resume" -> player.play()
             "next" -> player.next()
@@ -100,7 +102,7 @@ class TestReceiver : BroadcastReceiver() {
         }
         if (what != "status") Thread.sleep(400)
         val i = player.playing.value?.second
-        return "sing=${player.engine.singState} state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
+        return "mix=[${player.engine.lastMix}] sing=${player.engine.singState} state=${player.state.value} pos=%.3f clock=${System.nanoTime() / 1_000_000} title=${player.current.value?.track?.displayTitle} source=${i?.codec}/${i?.sampleRate}/${i?.bitDepth} output=${player.output.value} tracks=${music.tracks.value?.size} scanning=${music.scanning.value}"
             .format(player.engine.position)
     }
 

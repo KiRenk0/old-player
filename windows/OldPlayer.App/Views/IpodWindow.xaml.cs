@@ -108,6 +108,8 @@ public partial class IpodWindow
         new(Tr("随机播放", "Shuffle"), () => { Model.Shuffle = !Model.Shuffle; List.InvalidateVisual(); }, Value: () => Model.Shuffle ? Tr("开", "On") : Tr("关", "Off")),
         new(Tr("重复", "Repeat"), () => { Model.CycleRepeatCommand.Execute(null); List.InvalidateVisual(); }, Value: () => Model.Repeat switch { RepeatMode.All => Tr("全部", "All"), RepeatMode.One => Tr("一首", "One"), _ => Tr("关", "Off") }),
         new(Tr("滴答声", "Clicker"), () => { Wheel.Clicks = Model.Settings.WheelClicks = !Wheel.Clicks; List.InvalidateVisual(); }, Value: () => Wheel.Clicks ? Tr("开", "On") : Tr("关", "Off")),
+        new(Tr("歌词读音", "Pronunciation"), () => { Model.ShowReading = !Model.ShowReading; List.InvalidateVisual(); }, Value: () => Model.ShowReading ? Tr("开", "On") : Tr("关", "Off")),
+        new(Tr("歌词翻译", "Translation"), () => { Model.ShowTranslation = !Model.ShowTranslation; List.InvalidateVisual(); }, Value: () => Model.ShowTranslation ? Tr("开", "On") : Tr("关", "Off")),
         new(Tr("唱歌", "Sing"), () => { Model.SingEnabled = !Model.SingEnabled; List.InvalidateVisual(); }, Value: () => Model.SingEnabled ? Tr("开", "On") : Tr("关", "Off")),
         new(Tr("人声音量", "Vocals"), () => { Model.VocalLevel = Model.VocalLevel > 0.95f ? 0 : (MathF.Round(Model.VocalLevel * 5) + 1) / 5; List.InvalidateVisual(); }, Value: () => Model.VocalLevelText),
         new("Selfie Sing", () => SelfieSingWindow.Open(Model, this)),

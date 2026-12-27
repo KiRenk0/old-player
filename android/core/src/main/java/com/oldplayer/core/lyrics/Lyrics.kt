@@ -14,10 +14,14 @@ data class KaraokeToken(val startMs: Int, val endMs: Int, val text: String, val 
 
 data class CountdownState(val active: Boolean, val nextLineIndex: Int, val remainingMs: Int, val progress: Double)
 
-/** [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile. [roman]: the words in Latin letters, such as pinyin or romaji. */
+/**
+ * [right]: sung by the second voice of a duet, which stands on the right. [background]: what the backing singers sing meanwhile.
+ * [roman]: how the line is spoken, in Latin letters, where the lyrics themselves tell. [reading]: what is shown of that; [Readings]
+ * makes it, from [roman] where there is one.
+ */
 data class LyricLine(
     val startMs: Int, val endMs: Int, val text: String, val words: List<LyricWord>, val translation: String?,
-    val right: Boolean = false, val background: LyricLine? = null, val roman: String? = null,
+    val right: Boolean = false, val background: LyricLine? = null, val roman: String? = null, val reading: LyricLine? = null,
 ) {
     val hasWords get() = words.size > 1
 
@@ -408,7 +412,7 @@ object LyricParser {
                 val begin = clock(attribute(node, "begin"))
                 val end = clock(attribute(node, "end"))
                 if (role == "x-translation") d.translation = value.trim()
-                else if (role == "x-roman") d.roman = value.trim().ifEmpty { null }
+                else if (role == "x-roman" || role == "x-romanization") d.roman = value.trim().ifEmpty { null }
                 else if (role != "x-bg" && begin != null && end != null) d.words.add(LyricWord(begin, end, value))
             }
             node = node.nextSibling

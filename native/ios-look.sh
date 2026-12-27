@@ -17,6 +17,16 @@ for page in edit card look settings effects playback bookmarks rules tools conve
     SIMCTL_CHILD_OP_TEST_PAGE=$page xcrun simctl launch --terminate-running-process --stdout="$out/$page.txt" --stderr="$out/$page.txt" "$id" "$bundle"
     sleep 14; xcrun simctl io "$id" screenshot "$out/page-$page.png" 2>/dev/null
 done
+# The car screen in every skin.
+car() { # NAME SKIN PAGE [UPRIGHT]
+  SIMCTL_CHILD_OP_TEST_SKIN=$2 SIMCTL_CHILD_OP_TEST_CAR=$3 ${4:+env SIMCTL_CHILD_OP_TEST_UPRIGHT=1} xcrun simctl launch --terminate-running-process --stdout="$out/car.txt" --stderr="$out/car.txt" "$id" "$bundle"
+  sleep 8
+  xcrun simctl io "$id" screenshot "$out/car-$1.png" 2>/dev/null
+}
+for skin in wmp9 wmp10 wmp11 wmp12 winamp zune iphone ipod; do car $skin $skin playing; done
+car library wmp11 library
+car queue wmp12 queue
+car upright iphone playing 1
 
 xcrun simctl launch --terminate-running-process --stdout="$out/selfie.txt" --stderr="$out/selfie.txt" "$id" "$bundle"
 for i in $(seq 1 14); do sleep 2; xcrun simctl io "$id" screenshot "$out/selfie-$i.png" 2>/dev/null; done

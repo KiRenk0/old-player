@@ -20,9 +20,9 @@ abstract class SingShots : SkinShots() {
     )
 
     /** The song stands still at [ms], which the lyric offset can bring about. */
-    protected fun at(ms: Int) = rule.runOnUiThread {
+    protected fun at(ms: Int, song: com.oldplayer.core.lyrics.LyricDocument = lrc) = rule.runOnUiThread {
         fun put(name: String, type: Class<*>, value: Any) = ui.javaClass.getDeclaredMethod(name, type).apply { isAccessible = true }.invoke(ui, value)
-        put("setLyrics", com.oldplayer.core.lyrics.LyricDocument::class.java, lrc)
+        put("setLyrics", com.oldplayer.core.lyrics.LyricDocument::class.java, song)
         put("setLyricOffsetMs", Int::class.java, ms - (ui.exactPosition() * 1000).toInt())
     }
 
@@ -35,6 +35,20 @@ abstract class SingShots : SkinShots() {
 
 @Config(qualifiers = "zh-rCN-w411dp-h891dp-xhdpi")
 class SingAndKaraokeShots : SingShots() {
+    @Test
+    fun readings() {
+        val song = com.oldplayer.core.lyrics.Readings.add(LyricParser.parse(
+            "[00:05.00]<00:05.00>夜空<00:05.60>に<00:05.80>浮かぶ<00:06.40>星<00:06.80>を<00:07.00>数えて<00:07.72>\n数着夜空里的星星\n[00:08.20]We keep a little light inside\n我们心里留着一点光\n" +
+                "[00:12.60]v2:<00:12.60>君<00:12.90>の<00:13.10>声<00:13.50>が<00:13.70>聞こえる<00:15.84>\n听见你的声音\n[00:16.30]<00:16.30>사랑해요 <00:17.30>너를 <00:18.10>좋아해<00:20.10>\n我爱你 喜欢你\n[00:26.00]风停了 歌还在唱"), true)
+        shot("lyrics-readings", Skin.Iphone) { press("正在播放"); settle(); tap("歌词"); at(7300, song) }
+        rule.runOnUiThread { ui.setLines(reading = true, translation = false) }
+        shot("lyrics-readings-only", Skin.Wmp11) { tap("歌词"); at(14200, song) }
+        rule.runOnUiThread { ui.setLines(reading = false, translation = true) }
+        shot("lyrics-translation-only", Skin.Wmp12) { tap("歌词"); at(14200, song) }
+        rule.runOnUiThread { ui.setLines(reading = true, translation = true) }
+        shot("lyrics-lines-menu", Skin.Iphone) { press("正在播放"); settle(); tap("歌词"); at(7300, song); rule.runOnUiThread { ui.linesMenu() } }
+    }
+
     @Test
     fun lyrics() {
         at(9900)

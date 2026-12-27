@@ -45,6 +45,9 @@ final class AppSettings: ObservableObject {
     @Published var playbackSpeed: Double {
         didSet { defaults.set(playbackSpeed, forKey: Keys.playbackSpeed) }
     }
+    @Published var smartMix: Bool {
+        didSet { defaults.set(smartMix, forKey: "op.smartMix") }
+    }
     @Published var crossfadeSeconds: Double {
         didSet { defaults.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds) }
     }
@@ -145,6 +148,19 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoCheckUpdates) }
     }
+    @Published var showReading: Bool {
+        didSet { defaults.set(showReading, forKey: "op.showReading") }
+    }
+    @Published var showTranslation: Bool {
+        didSet { defaults.set(showTranslation, forKey: "op.showTranslation") }
+    }
+    /// Pinyin under Chinese lyrics. Unless chosen, only for people who use the player in English.
+    @Published var chineseReading: Bool {
+        didSet { defaults.set(chineseReading, forKey: "op.chineseReading") }
+    }
+    @Published var autoCarMode: Bool {
+        didSet { defaults.set(autoCarMode, forKey: Keys.autoCarMode) }
+    }
     @Published var singVocalLevel: Float {
         didSet { defaults.set(singVocalLevel, forKey: Keys.singVocalLevel) }
     }
@@ -204,8 +220,8 @@ final class AppSettings: ObservableObject {
             look.centered = on(Keys.lyricCentered, false)
             look.blur = on(Keys.lyricBlur, true)
             look.glow = on(Keys.lyricGlow, true)
-            look.translation = on(Keys.lyricTranslation, true)
-            look.roman = on(Keys.lyricRoman, true)
+            look.translation = showTranslation
+            look.roman = showReading
             return look
         }
         set {
@@ -215,8 +231,8 @@ final class AppSettings: ObservableObject {
             defaults.set(newValue.centered, forKey: Keys.lyricCentered)
             defaults.set(newValue.blur, forKey: Keys.lyricBlur)
             defaults.set(newValue.glow, forKey: Keys.lyricGlow)
-            defaults.set(newValue.translation, forKey: Keys.lyricTranslation)
-            defaults.set(newValue.roman, forKey: Keys.lyricRoman)
+            if showTranslation != newValue.translation { showTranslation = newValue.translation }
+            if showReading != newValue.roman { showReading = newValue.roman }
         }
     }
 
@@ -287,6 +303,7 @@ final class AppSettings: ObservableObject {
         static let includeCloudMediaItems = "op.includeCloudMediaItems"
         static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
         static let autoCheckUpdates = "op.autoCheckUpdates"
+        static let autoCarMode = "op.autoCarMode"
         static let singVocalLevel = "op.singVocalLevel"
         static let effects = "op.effects"
         static let soundPresets = "op.soundPresets"
@@ -307,8 +324,6 @@ final class AppSettings: ObservableObject {
         static let lyricCentered = "op.lyricCentered"
         static let lyricBlur = "op.lyricBlur"
         static let lyricGlow = "op.lyricGlow"
-        static let lyricTranslation = "op.lyricTranslation"
-        static let lyricRoman = "op.lyricRoman"
         static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
@@ -334,6 +349,7 @@ final class AppSettings: ObservableObject {
         self.activePluginThemeId = defaults.string(forKey: Keys.activePluginThemeId) ?? ""
         let speed = defaults.double(forKey: Keys.playbackSpeed)
         self.playbackSpeed = speed >= 0.5 && speed <= 2.0 ? speed : 1.0
+        self.smartMix = defaults.bool(forKey: "op.smartMix")
         self.crossfadeSeconds = min(8.0, max(0.0, defaults.double(forKey: Keys.crossfadeSeconds)))
         let vol = defaults.object(forKey: Keys.volume) as? Float ?? 0.9
         self.volume = min(1.0, max(0.0, vol))
@@ -370,6 +386,10 @@ final class AppSettings: ObservableObject {
         self.includeCloudMediaItems = defaults.bool(forKey: Keys.includeCloudMediaItems)
         self.syncMediaLibraryPlaylists = defaults.object(forKey: Keys.syncMediaLibraryPlaylists) as? Bool ?? true
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
+        self.showReading = defaults.object(forKey: "op.showReading") as? Bool ?? true
+        self.showTranslation = defaults.object(forKey: "op.showTranslation") as? Bool ?? true
+        self.chineseReading = defaults.object(forKey: "op.chineseReading") as? Bool ?? english
+        self.autoCarMode = defaults.object(forKey: Keys.autoCarMode) as? Bool ?? true
         let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15
         self.singVocalLevel = min(1.0, max(0.0, savedVocal))
         self.effects = defaults.string(forKey: Keys.effects) ?? ""

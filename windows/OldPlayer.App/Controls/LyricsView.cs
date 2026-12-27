@@ -49,8 +49,8 @@ public sealed class LyricsView : FrameworkElement
     {
         public required LyricLine Line;
         public required Run Main;
-        public Run? Backing;
-        public FormattedText? Translation, Roman;
+        public Run? Backing, Reading;
+        public FormattedText? Translation;
         public Geometry? Whole; // text that is not laid out word by word
         public double Height, WholeHeight;
         public bool Drawn;
@@ -110,7 +110,7 @@ public sealed class LyricsView : FrameworkElement
     /// <summary>One frame. Public so that a picture can be taken without a screen.</summary>
     public void Advance(MainViewModel model, double dt)
     {
-        if (!ReferenceEquals(model.Lyrics, _document) || Math.Abs(ActualWidth - _width) > 0.5 || !ReferenceEquals(model.LyricLook, _look)) { _look = model.LyricLook; Arrange(model.Lyrics); }
+        if (!ReferenceEquals(model.Lyrics, _document) || Math.Abs(ActualWidth - _width) > 0.5 || model.LyricLook != _look) { _look = model.LyricLook; Arrange(model.Lyrics); }
         if (_rows.Length == 0) return;
         var playing = model.Player.Engine.State == PlaybackState.Playing;
         var speed = playing ? model.Settings.Engine.PlaybackSpeed : 0;
@@ -189,11 +189,11 @@ public sealed class LyricsView : FrameworkElement
             row.Whole = Frozen(text.BuildGeometry(default));
             height = row.WholeHeight = Math.Max(text.Height, Em * 0.6);
         }
-        if (_look.Roman && line.Roman is { Length: > 0 } roman)
+        if (_look.Roman && (row.Whole is null || line.Roman != null) && line.Reading is { } reading)
         {
-            row.Roman = Format(roman, Em * 0.55, FontWeights.SemiBold);
-            (row.Roman.MaxTextWidth, row.Roman.TextAlignment) = (room, Text(align));
-            height += row.Roman.Height + Em * 0.08;
+            // Lights up with the words it stands for.
+            row.Reading = Words(reading, Em * 0.56, room) with { Timed = line.HasWords };
+            height += row.Reading.Height + Em * 0.06;
         }
         if (_look.Translation && line.Translation is { Length: > 0 } translation)
         {
@@ -257,13 +257,11 @@ public sealed class LyricsView : FrameworkElement
             Draw(dc, glow, row.Main, 0, active, unsung, sung);
             y = row.Main.Height;
         }
-        if (row.Roman is { } roman)
+        if (row.Reading is { } reading)
         {
-            y += Em * 0.08;
-            dc.PushOpacity(active > 0 ? unsung + (sung - unsung) * 0.6 : sung * 0.85);
-            dc.DrawText(roman, new Point(0, y));
-            dc.Pop();
-            y += roman.Height;
+            y += Em * 0.06;
+            Draw(dc, glow, reading, y, active, unsung * 0.9, sung * 0.86);
+            y += reading.Height;
         }
         if (row.Translation is { } translation)
         {

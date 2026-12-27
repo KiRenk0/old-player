@@ -62,6 +62,56 @@ class EngineTest {
         override fun close() {}
     }
 
+    /** A sine that never pauses, forty and more seconds long. */
+    private class Tone(private val frames: Int, private val step: Double) : PcmSource {
+        override val info = SourceInfo("tone", "test", 48000, 2, 16, 0, frames / 48000.0)
+        override var outputRate = 48000
+        override var outputChannels = 2
+        private var at = 0
+        override fun configure(rate: Int, channels: Int) {}
+        override fun read(target: FloatArray, samples: Int): Int {
+            val n = minOf(samples / 2, frames - at)
+            for (f in 0 until n) for (c in 0..1) target[f * 2 + c] = value(at + f, step)
+            at += n
+            return n * 2
+        }
+        override fun seek(seconds: Double) { at = (seconds * 48000).toInt() }
+        override fun close() {}
+        companion object { fun value(i: Int, step: Double) = (0.2 + 0.1 * Math.sin(i * step)).toFloat() }
+    }
+
+    @Test fun aTransitionIsPlayedToTheSample() {
+        val length = 45 * 48000
+        val cut = 30 * 48000L
+        val resume = 5 * 48000L
+        var joined: Boolean? = null
+        val mixer = Mixer { first, second, rate, j, _ ->
+            joined = j
+            // What is handed over must be what the engine itself reads.
+            assertEquals(length.toLong(), first.from + first.samples.size / 2)
+            assertEquals(Tone.value(first.from.toInt(), 0.01), first.samples[0], 1e-6f)
+            assertEquals(0L, second.from)
+            assertEquals(Tone.value(77, 0.03), second.samples[154], 1e-6f)
+            Transition(cut, FloatArray(4 * rate) { 0.4f }, resume, (0 until 2 * rate step 2048).map { MixPlace(it, it >= rate, if (it >= rate) resume - 2 * rate + it else cut + it) })
+        }
+        val rest = mutableListOf(PlayItem("b", mix = MixInfo("x", 2)) { Tone(length, 0.03) })
+        engine = PlaybackEngine({ _ -> rest.removeFirstOrNull() }, ::Half, mixer) { r, fill, _ -> Card(r, fill, heard) }
+        engine.onFinished = { finished = true }
+        engine.onItemStarted = { i, _ -> started.add(i.tag) }
+        engine.apply(EngineSettings(smartMix = true))
+        engine.play(PlayItem("a", mix = MixInfo("x", 1)) { Tone(length, 0.01) })
+        val end = System.nanoTime() + 60_000_000_000
+        while (!finished && System.nanoTime() < end) Thread.sleep(5)
+        assertTrue("finished", finished)
+        assertEquals(true, joined)
+        val all = synchronized(heard) { heard.toFloatArray() }
+        assertEquals(cut + 2 * 48000 + length - resume, all.size.toLong())
+        for (i in 0 until cut.toInt() step 911) assertEquals(Tone.value(i, 0.01), all[i], 1e-4f)
+        for (i in 200 until 2 * 48000 step 911) assertEquals(0.4f, all[cut.toInt() + i], 1e-4f)
+        for (i in 0 until (length - resume).toInt() step 911) assertEquals(Tone.value(resume.toInt() + i, 0.03), all[cut.toInt() + 2 * 48000 + i], 1e-4f)
+        assertEquals(listOf<Any>("a", "b"), started.toList())
+    }
+
     private fun run(settings: EngineSettings, first: PlayItem, vararg others: PlayItem, voice: Float? = null) {
         val rest = others.toMutableList()
         engine = PlaybackEngine({ _ -> rest.removeFirstOrNull() }, ::Half) { r, fill, _ -> Card(r, fill, heard).also { rates.add(it.sampleRate) } }

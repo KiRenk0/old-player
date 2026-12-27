@@ -13,7 +13,7 @@ struct LyricMenuItems: View {
             Button { desk.card() } label: { Label(Tr("歌词分享图", "Lyrics as a Picture"), systemImage: "photo") }
         }
         Button { change { $0.translation.toggle() } } label: { Label(desk.look.translation ? Tr("隐藏翻译", "Hide Translations") : Tr("显示翻译", "Show Translations"), systemImage: "character.bubble") }
-        Button { change { $0.roman.toggle() } } label: { Label(desk.look.roman ? Tr("隐藏音译", "Hide Transliterations") : Tr("显示音译", "Show Transliterations"), systemImage: "textformat") }
+        Button { change { $0.roman.toggle() } } label: { Label(desk.look.roman ? Tr("隐藏读音", "Hide Pronunciation") : Tr("显示读音", "Show Pronunciation"), systemImage: "textformat") }
         Button { desk.sheet = .look } label: { Label(Tr("歌词外观", "Lyric Look"), systemImage: "textformat.size") }
     }
 
@@ -72,13 +72,13 @@ struct LyricLookView: View {
                     Text(Tr("居中", "Centred")).tag(true)
                 }
                 Toggle(Tr("显示翻译", "Show translations"), isOn: bind(\.translation))
-                Toggle(Tr("显示音译", "Show transliterations"), isOn: bind(\.roman))
+                Toggle(Tr("显示读音", "Show pronunciation"), isOn: bind(\.roman))
                 Toggle(Tr("其他行模糊", "Blur the other lines"), isOn: bind(\.blur))
                 Toggle(Tr("长音发光", "Glow on held notes"), isOn: bind(\.glow))
             } header: {
                 Text(Tr("外观", "Look"))
             } footer: {
-                Text(Tr("音译只在歌词文件里有时才显示。", "Transliterations are shown where the lyrics have them."))
+                Text(Tr("读音优先用歌词文件里自带的音译，没有时在本机生成。", "Pronunciation comes from the lyrics where they have it, and is made on this device otherwise."))
             }
             Section {
                 Picker(Tr("正在唱的一行", "The line being sung"), selection: Binding(get: { store.settings.sessionWords }, set: { store.settings.sessionWords = $0; desk.tell() })) {
@@ -461,7 +461,7 @@ struct LyricCard: View {
             ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                 VStack(alignment: look.centered ? .center : .leading, spacing: 2) {
                     Text(l.text).font(font(size, .bold))
-                    if look.roman, let roman = l.roman { Text(roman).font(font(size * 0.52, .semibold)).opacity(0.7) }
+                    if look.roman, let roman = l.reading?.text ?? l.roman { Text(roman).font(font(size * 0.52, .semibold)).opacity(0.7) }
                     if look.translation, let translation = l.translation { Text(translation).font(font(size * 0.6, .semibold)).opacity(0.72) }
                 }
                 .multilineTextAlignment(look.centered ? .center : .leading)

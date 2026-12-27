@@ -27,14 +27,13 @@ class LyricPainter(
         val height get() = if (placed.isEmpty()) size * 0.6f else (placed.last().row + 1) * rowHeight
     }
 
-    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val roman: StaticLayout?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
+    private class Row(val line: LyricLine, val main: Run, val whole: StaticLayout?, val reading: Run?, val translation: StaticLayout?, val backing: Run?) { var height = 0f }
 
     val motion = LyricMotion()
     private val room = max(40f, width - 2 * side)
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = LyricCard.typeface(look) }
     private val wholePaint = TextPaint(paint).apply { textSize = em }
     private val smallPaint = TextPaint(paint).apply { textSize = em * SMALL }
-    private val romanPaint = TextPaint(paint).apply { textSize = em * SPOKEN }
     private fun align(line: LyricLine) = if (line.right) 1.0 else if (look.centered) 0.5 else 0.0
     private val ends = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     private var endsHeight = 0f
@@ -56,16 +55,17 @@ class LyricPainter(
             .setAlignment(if (line.right) Layout.Alignment.ALIGN_OPPOSITE else if (look.centered) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build()
         // Letters that join, and texts without times, are left to the system.
         val whole = if (!document.synced || joined(line.text)) layout(line.text, wholePaint) else null
-        val row = Row(line, words(line, em, align(line)), whole, line.roman?.takeIf { look.roman && it.isNotEmpty() }?.let { layout(it, romanPaint) }, line.translation?.takeIf { look.translation && it.isNotEmpty() }?.let { layout(it, smallPaint) },
+        val row = Row(line, words(line, em, align(line)), whole, line.reading?.takeIf { look.roman && (whole == null || line.roman != null) }?.let { words(it, em * READING, align(line), line.hasWords) },
+            line.translation?.takeIf { look.translation && it.isNotEmpty() }?.let { layout(it, smallPaint) },
             line.background?.takeIf { !joined(it.text) }?.let { words(it, em * SMALL, align(line)) })
-        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.roman?.let { it.height + em * SPOKEN_GAP } ?: 0f) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
+        row.height = (whole?.height?.toFloat()?.coerceAtLeast(em * 0.6f) ?: row.main.height) + (row.reading?.let { it.height + em * GAP / 2 } ?: 0f) + (row.translation?.let { it.height + em * GAP } ?: 0f) +
             (row.backing?.let { it.height + em * GAP } ?: 0f) + em * (if (document.synced) 0.72f else 0.3f) * look.spacing.coerceIn(0.3f, 4f)
         return row
     }
 
     private fun joined(text: String) = text.any { it in '\u0590'..'\u08FF' || it in '\uFB1D'..'\uFEFC' || it in '\u0900'..'\u0DFF' }
 
-    private fun words(line: LyricLine, size: Float, align: Double): Run {
+    private fun words(line: LyricLine, size: Float, align: Double, timed: Boolean = line.hasWords): Run {
         val tokens = line.karaokeWords()
         paint.textSize = size
         val full = DoubleArray(tokens.size)
@@ -80,7 +80,7 @@ class LyricPainter(
             val x = FloatArray(letters.size) { k -> paint.measureText(text, 0, before).also { before += letters[k].length } }
             Word(token.text, letters, x, FloatArray(letters.size) { paint.measureText(letters[it]) })
         }
-        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), align), size, size * 1.28f, line.hasWords)
+        return Run(tokens, words, LyricFlow.place(full, bare, room.toDouble(), align), size, size * 1.28f, timed)
     }
 
     private fun letters(text: String): List<String> {
@@ -129,7 +129,7 @@ class LyricPainter(
     private fun haze(radius: Float) {
         val step = (radius * 2).roundToInt()
         val filter = if (step < 1) null else hazes.getOrPut(step) { BlurMaskFilter(step / 2f, BlurMaskFilter.Blur.NORMAL) }
-        for (p in arrayOf(paint, wholePaint, smallPaint, romanPaint)) if (p.maskFilter !== filter) p.maskFilter = filter
+        for (p in arrayOf(paint, wholePaint, smallPaint)) if (p.maskFilter !== filter) p.maskFilter = filter
     }
 
     private fun shade(alpha: Float) = (color and 0xFFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).roundToInt() shl 24)
@@ -144,13 +144,9 @@ class LyricPainter(
             draw(c, row.main, 0f, active, unsung, sung, byWord)
             y = row.main.height
         }
-        row.roman?.let {
-            y += em * SPOKEN_GAP
-            romanPaint.color = shade(if (active > 0.004f) unsung + (sung - unsung) * 0.6f else sung * 0.85f)
-            c.save()
-            c.translate(0f, y)
-            it.draw(c)
-            c.restore()
+        row.reading?.let {
+            y += em * GAP / 2
+            draw(c, it, y, active, unsung * 0.9f, sung * 0.86f, byWord) // lights up with the words it stands for
             y += it.height
         }
         row.translation?.let {
@@ -239,8 +235,7 @@ class LyricPainter(
     private companion object {
         const val UNSUNG = 0.36f
         const val SMALL = 0.62f
-        const val SPOKEN = 0.55f
-        const val SPOKEN_GAP = 0.08f
+        const val READING = 0.56f
         const val GAP = 0.12f
     }
 }

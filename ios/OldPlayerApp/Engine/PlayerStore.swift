@@ -142,7 +142,22 @@ final class PlayerStore: ObservableObject {
     @Published var infoTrack: Track? = nil
     @Published var isSyncingMediaLibrary: Bool = false
     @Published var mediaLibraryStatusText: String? = nil
-    @Published var isCarModeActive: Bool = false
+    @Published private(set) var isCarPlayConnected: Bool = false
+    @Published private(set) var isCarAudioConnected: Bool = false
+    @Published private(set) var manualCarMode: Bool = false
+    @Published private(set) var carModeDismissed: Bool = false
+
+    var isCarConnected: Bool { isCarPlayConnected || isCarAudioConnected }
+
+    var carConnectionLabel: String {
+        if isCarPlayConnected { return "CarPlay" }
+        if isCarAudioConnected { return Tr("车载音频", "Car Audio") }
+        return Tr("车载预览", "Car Preview")
+    }
+
+    var isCarModeActive: Bool {
+        manualCarMode || (isCarConnected && settings.autoCarMode && !carModeDismissed)
+    }
 
     let vizBook: VizBook
     let eqPresets: [EqPreset]
@@ -159,6 +174,7 @@ final class PlayerStore: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        Readings.use(Bundle.main.url(forResource: "readings", withExtension: "dat"))
         let docs = LibraryScanner.documentsDirectory()
         ErrorLog.shared.configure(fileUrl: docs.appendingPathComponent("oldplayer-error.log"))
         self.lastFmScrobbler = LastFmScrobbler(queueUrl: docs.appendingPathComponent("lastfm-queue.json"))
@@ -178,9 +194,11 @@ final class PlayerStore: ObservableObject {
         audio.applySpeed(settings.playbackSpeed, semitones: settings.pitchSemitones)
         audio.applyVolume(loudness)
         audio.applyCrossfade(seconds: settings.crossfadeSeconds)
+        audio.applySmartMix(settings.smartMix)
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
         audio.applySing(enabled: false, vocalLevel: settings.singVocalLevel)
         audio.updateRemoteModes(shuffle: shuffle, repeatMode: repeatMode)
+        isCarAudioConnected = audio.isCarAudioRouteActive
         lastFmPendingCount = lastFmScrobbler.pendingCount
 
         wireAudioCallbacks()
@@ -312,6 +330,9 @@ final class PlayerStore: ObservableObject {
             case .toggleShuffle: self.toggleShuffle()
             case .cycleRepeat: self.cycleRepeat()
             }
+        }
+        audio.onCarAudioRouteChange = { [weak self] connected in
+            self?.setCarAudioConnected(connected)
         }
     }
 
@@ -598,6 +619,35 @@ final class PlayerStore: ObservableObject {
         audio.updateNowPlayingQueue(index: queue.currentIndex, count: queue.items.count)
     }
 
+    func setCarPlayConnected(_ connected: Bool) {
+        isCarPlayConnected = connected
+        if !isCarConnected { carModeDismissed = false }
+    }
+
+    func setCarAudioConnected(_ connected: Bool) {
+        isCarAudioConnected = connected
+        if !isCarConnected { carModeDismissed = false }
+    }
+
+    func enterCarMode() {
+        manualCarMode = true
+        carModeDismissed = false
+    }
+
+    func exitCarMode() {
+        manualCarMode = false
+        if isCarConnected { carModeDismissed = true }
+    }
+
+    func cyclePlaybackSpeed() {
+        let steps: [Double] = [1.0, 1.25, 1.5, 0.75]
+        let cur = settings.playbackSpeed
+        let idx = steps.firstIndex { abs($0 - cur) < 0.05 } ?? 0
+        let next = steps[(idx + 1) % steps.count]
+        setPlaybackSpeed(next)
+        toast(Tr("播放速度：\(next)x", "Playback speed: \(next)x"))
+    }
+
     func toggleFavoriteCurrentTrack() {
         guard let cur = currentTrack else { return }
         let nextRating = cur.rating >= 4 ? 0 : 5
@@ -816,6 +866,15 @@ final class PlayerStore: ObservableObject {
         }
     }
 
+    var lyricsHaveMore: Bool {
+        lyrics.lines.contains { l in l.reading != nil || !(l.translation ?? "").isEmpty || l.text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
+    }
+
+    func setChineseReading(_ on: Bool) {
+        settings.chineseReading = on
+        if let track = currentTrack { loadLyrics(for: track) }
+    }
+
     func setSing(enabled: Bool, vocalLevel: Float? = nil) {
         if enabled, !audio.canSing {
             singEnabled = false
@@ -992,7 +1051,9 @@ final class PlayerStore: ObservableObject {
                 }
             }
             if !Task.isCancelled && self.currentTrack?.id == track.id {
-                self.lyrics = doc
+                let made = doc, pinyin = self.settings.chineseReading
+                let read = await Task.detached(priority: .userInitiated) { Readings.add(made, chinese: pinyin) }.value
+                if !Task.isCancelled && self.currentTrack?.id == track.id { self.lyrics = read }
             }
         }
     }
@@ -1114,6 +1175,9 @@ final class PlayerStore: ObservableObject {
             wheelClicks: settings.wheelClicks,
             vizLowRes: settings.vizLowRes,
             wheelHapticIntensity: settings.wheelHapticIntensity,
+            showReading: settings.showReading,
+            showTranslation: settings.showTranslation,
+            smartMix: settings.smartMix,
             pitchSemitones: settings.pitchSemitones,
             fadeMs: settings.fadeMs,
             smartCrossfade: settings.smartCrossfade,
@@ -1127,9 +1191,7 @@ final class PlayerStore: ObservableObject {
             lyricCentered: desk.look.centered,
             lyricSpacing: desk.look.spacing,
             lyricBlur: desk.look.blur,
-            lyricGlow: desk.look.glow,
-            lyricTranslation: desk.look.translation,
-            lyricRoman: desk.look.roman
+            lyricGlow: desk.look.glow
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1156,6 +1218,12 @@ final class PlayerStore: ObservableObject {
             if let wc = s.wheelClicks { settings.wheelClicks = wc }
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
+            if let on = s.showReading { settings.showReading = on }
+            if let on = s.smartMix {
+                settings.smartMix = on
+                audio.applySmartMix(on)
+            }
+            if let on = s.showTranslation { settings.showTranslation = on }
             updateEq()
             if let v = s.fadeMs { settings.fadeMs = min(5000, max(0, v)) }
             if let v = s.smartCrossfade { settings.smartCrossfade = v }
@@ -1175,8 +1243,6 @@ final class PlayerStore: ObservableObject {
             if let v = s.lyricSpacing { look.spacing = v }
             if let v = s.lyricBlur { look.blur = v }
             if let v = s.lyricGlow { look.glow = v }
-            if let v = s.lyricTranslation { look.translation = v }
-            if let v = s.lyricRoman { look.roman = v }
             desk.setLook(look)
             reloadFromDb()
             sound.reloadBookmarks()

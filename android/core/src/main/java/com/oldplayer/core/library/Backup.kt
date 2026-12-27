@@ -13,10 +13,11 @@ data class BackupSettings(
     val replayGain: String? = null, val replayGainPreampDb: Double? = null, val crossfadeSeconds: Double? = null,
     val playbackSpeed: Double? = null, val onlineLyrics: Boolean? = null, val onlineCovers: Boolean? = null,
     val lyricOffsetMs: Int? = null, val shuffle: Boolean? = null, val repeat: String? = null, val wheelClicks: Boolean? = null,
+    val showReading: Boolean? = null, val showTranslation: Boolean? = null, val smartMix: Boolean? = null,
     val vizLowRes: Boolean? = null,
     val pitchSemitones: Double? = null, val fadeMs: Int? = null, val smartCrossfade: Boolean? = null, val skipSilence: Boolean? = null, val volumeLimit: Double? = null,
     val rememberPlaces: String? = null, val followCursor: Boolean? = null, val effects: String? = null, val soundPresets: String? = null,
-    val lyricScale: Double? = null, val lyricCentered: Boolean? = null, val lyricSpacing: Double? = null, val lyricBlur: Boolean? = null, val lyricGlow: Boolean? = null, val lyricTranslation: Boolean? = null, val lyricRoman: Boolean? = null,
+    val lyricScale: Double? = null, val lyricCentered: Boolean? = null, val lyricSpacing: Double? = null, val lyricBlur: Boolean? = null, val lyricGlow: Boolean? = null,
 )
 
 data class BackupTrackRef(val uri: String, val cueStartMs: Long, val fileName: String, val title: String, val artist: String, val album: String, val durationMs: Long) {
@@ -124,6 +125,9 @@ object Backup {
                 settings.shuffle?.let { put("shuffle", it) }
                 settings.repeat?.let { put("repeat", it) }
                 settings.wheelClicks?.let { put("wheelClicks", it) }
+                settings.showReading?.let { put("showReading", it) }
+                settings.showTranslation?.let { put("showTranslation", it) }
+                settings.smartMix?.let { put("smartMix", it) }
                 settings.vizLowRes?.let { put("vizLowRes", it) }
                 settings.pitchSemitones?.let { put("pitchSemitones", it) }
                 settings.fadeMs?.let { put("fadeMs", it) }
@@ -139,8 +143,6 @@ object Backup {
                 settings.lyricSpacing?.let { put("lyricSpacing", it) }
                 settings.lyricBlur?.let { put("lyricBlur", it) }
                 settings.lyricGlow?.let { put("lyricGlow", it) }
-                settings.lyricTranslation?.let { put("lyricTranslation", it) }
-                settings.lyricRoman?.let { put("lyricRoman", it) }
             })
             val (playlists, smart) = lists(db)
             put("tracks", JSONArray().also { arr -> for (t in BackupTrackMeta.allOf(db, all)) arr.put(t.toJson()) })
@@ -190,6 +192,9 @@ object Backup {
             lyricOffsetMs = if (s.has("lyricOffsetMs") && !s.isNull("lyricOffsetMs")) s.getInt("lyricOffsetMs") else null,
             shuffle = if (s.has("shuffle") && !s.isNull("shuffle")) s.getBoolean("shuffle") else null,
             repeat = if (s.has("repeat") && !s.isNull("repeat")) s.getString("repeat") else null,
+            showReading = if (s.isNull("showReading")) null else s.getBoolean("showReading"),
+            showTranslation = if (s.isNull("showTranslation")) null else s.getBoolean("showTranslation"),
+            smartMix = if (s.isNull("smartMix")) null else s.getBoolean("smartMix"),
             wheelClicks = if (s.has("wheelClicks") && !s.isNull("wheelClicks")) s.getBoolean("wheelClicks") else null,
             vizLowRes = if (s.has("vizLowRes") && !s.isNull("vizLowRes")) s.getBoolean("vizLowRes") else null,
             pitchSemitones = if (s.has("pitchSemitones") && !s.isNull("pitchSemitones")) s.getDouble("pitchSemitones") else null,
@@ -206,8 +211,6 @@ object Backup {
             lyricSpacing = if (s.has("lyricSpacing") && !s.isNull("lyricSpacing")) s.getDouble("lyricSpacing") else null,
             lyricBlur = if (s.has("lyricBlur") && !s.isNull("lyricBlur")) s.getBoolean("lyricBlur") else null,
             lyricGlow = if (s.has("lyricGlow") && !s.isNull("lyricGlow")) s.getBoolean("lyricGlow") else null,
-            lyricTranslation = if (s.has("lyricTranslation") && !s.isNull("lyricTranslation")) s.getBoolean("lyricTranslation") else null,
-            lyricRoman = if (s.has("lyricRoman") && !s.isNull("lyricRoman")) s.getBoolean("lyricRoman") else null,
         )
 
         val tracksArr = o.optJSONArray("tracks") ?: JSONArray()

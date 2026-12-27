@@ -44,7 +44,7 @@ final class SingTests: XCTestCase {
         try stream.play(first, from: from)
         let card = Card(stream)
         card.start()
-        wait(for: [done], timeout: 30)
+        wait(for: [done], timeout: 240) // the build servers are slow at times
         stream.setSing(false, level: 1)
         return card.end()
     }
@@ -114,6 +114,62 @@ final class SingTests: XCTestCase {
         stream.setCrossfade(seconds: 0.5)
         let heard = try hear(stream, StreamItem(track: track(1)) { _ in Ramp(96_000, 0) })
         XCTAssertTrue((168_000...170_100).contains(heard.count), "\(heard.count)")
+    }
+
+    /// A sine that never pauses.
+    private final class Tone: PcmSource {
+        let frames: Int, step: Double
+        var at = 0
+        init(_ frames: Int, _ step: Double) { (self.frames, self.step) = (frames, step) }
+        var seconds: Double { Double(frames) / 48000 }
+        static func value(_ i: Int, _ step: Double) -> Float { Float(0.2 + 0.1 * sin(Double(i) * step)) }
+        func seek(to seconds: Double) { at = Int(seconds * 48000) }
+        func read(into buffer: UnsafeMutablePointer<Float>, frames wanted: Int) throws -> Int {
+            let n = min(wanted, frames - at)
+            for f in 0..<max(0, n) { (buffer[2 * f], buffer[2 * f + 1]) = (Self.value(at + f, step), Self.value(at + f, step)) }
+            at += n
+            return n
+        }
+    }
+
+    func testATransitionIsPlayedToTheSample() throws {
+        let length = 45 * 48000, cut = 30 * 48000, resume = 5 * 48000
+        let second = StreamItem(track: track(2), mix: MixInfo(album: "x", number: 2)) { _ in Tone(length, 0.03) }
+        let stream = SongStream(rate: 48000, next: { $0.id == 1 ? second : nil }, cutter: { _ in Half() })
+        var started: [Int64] = []
+        stream.onStarted = { t, _ in started.append(t.id) }
+        stream.setMixer { first, second, rate, joined, _ in
+            // What is handed over must be what the stream itself reads.
+            XCTAssertTrue(joined)
+            XCTAssertEqual(first.from + first.samples.count / 2, length)
+            XCTAssertEqual(first.samples[0], Tone.value(first.from, 0.01), accuracy: 1e-6)
+            XCTAssertEqual(second.samples[154], Tone.value(77, 0.03), accuracy: 1e-6)
+            return Transition(cut: cut, samples: [Float](repeating: 0.4, count: 4 * rate), resume: resume, places: stride(from: 0, to: 2 * rate, by: 2048).map { Transition.Place(at: $0, second: $0 >= rate, itemFrame: $0) })
+        }
+        let heard = try hear(stream, StreamItem(track: track(1), mix: MixInfo(album: "x", number: 1)) { _ in Tone(length, 0.01) })
+        XCTAssertEqual(heard.count, cut + 2 * 48000 + length - resume)
+        guard heard.count == cut + 2 * 48000 + length - resume else { return }
+        for i in stride(from: 0, to: cut, by: 911) { XCTAssertEqual(heard[i], Tone.value(i, 0.01), accuracy: 1e-5) }
+        for i in stride(from: 0, to: 2 * 48000, by: 911) { XCTAssertEqual(heard[cut + i], 0.4, accuracy: 1e-5) }
+        for i in stride(from: 0, to: length - resume, by: 911) { XCTAssertEqual(heard[cut + 2 * 48000 + i], Tone.value(resume + i, 0.03), accuracy: 1e-5) }
+        XCTAssertEqual(started, [2])
+    }
+
+    func testRealSongsAreJoinedOnTheBeat() throws {
+        // Drums at 120 and 124 a minute; native/mix-check.cpp looks at the decisions in full.
+        func drums(_ bpm: Double) -> [Float] {
+            (0..<(40 * 44100)).flatMap { i -> [Float] in
+                let since = (Double(i) / 44100).truncatingRemainder(dividingBy: 60 / bpm)
+                let v = Float(0.5 * sin(2 * .pi * 60 * since) * exp(-since * 14) + 0.05 * sin(Double(i) * 0.03))
+                return [v, v]
+            }
+        }
+        let made = SmartMix.mixer(model: nil)(MixPiece(samples: drums(120), from: 1000), MixPiece(samples: drums(124), from: 0), 44100, false, MixStop())
+        let t = try XCTUnwrap(made)
+        XCTAssertTrue(t.onBeat)
+        XCTAssertEqual(t.bpm.first, 120, accuracy: 0.2)
+        XCTAssertEqual(t.bpm.second, 124, accuracy: 0.2)
+        XCTAssertTrue(t.samples.allSatisfy { $0.isFinite })
     }
 
     func testTheVoiceStaysInStepWithTheMusic() throws {

@@ -30,7 +30,7 @@ object LyricCard {
         val parts = ArrayList<Pair<StaticLayout, Float>>()
         for (l in lines) {
             parts.add(text(l.text, size, 1f) to if (parts.isEmpty()) 0f else size * 0.55f)
-            l.roman?.takeIf { look.roman }?.let { parts.add(text(it, size * 0.52f, 0.7f) to size * 0.1f) }
+            (l.reading?.text ?: l.roman)?.takeIf { look.roman }?.let { parts.add(text(it, size * 0.52f, 0.7f) to size * 0.1f) }
             l.translation?.takeIf { look.translation }?.let { parts.add(text(it, size * 0.6f, 0.72f) to size * 0.14f) }
         }
         val words = parts.sumOf { (it.first.height + it.second).toDouble() }.toFloat()
@@ -75,9 +75,10 @@ object LyricCard {
     }
 }
 
-/** Small, soft and darker, for backgrounds. The graphics chip makes it large again. */
-internal fun blurred(cover: Bitmap): Bitmap {
+/** Small, soft and, below 1, darker, for backgrounds. The graphics chip makes it large again. */
+internal fun blurred(cover: Bitmap, light: Float = 0.7f): Bitmap {
     val side = 96
+    val keep = (light * 256).toInt()
     val soft = if (cover.config == Bitmap.Config.HARDWARE) cover.copy(Bitmap.Config.ARGB_8888, false) else cover
     val small = Bitmap.createScaledBitmap(soft, side, side, true)
     var from = IntArray(side * side).also { small.getPixels(it, 0, side, 0, 0, side, side) }
@@ -92,7 +93,8 @@ internal fun blurred(cover: Bitmap): Bitmap {
         }
         from = to.also { to = from }
     }
-    for (i in from.indices) from[i].let { c -> from[i] = 255 shl 24 or ((c shr 16 and 255) * 7 / 10 shl 16) or ((c shr 8 and 255) * 7 / 10 shl 8) or (c and 255) * 7 / 10 }
+    fun part(v: Int) = (v and 255) * keep shr 8
+    for (i in from.indices) from[i].let { c -> from[i] = 255 shl 24 or (part(c shr 16) shl 16) or (part(c shr 8) shl 8) or part(c) }
     return Bitmap.createBitmap(from, side, side, Bitmap.Config.ARGB_8888)
 }
 

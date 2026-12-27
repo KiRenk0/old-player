@@ -140,10 +140,14 @@ class Ui private constructor(val context: Context) {
     private var pendingExportTracks: List<Track> = emptyList()
     var pendingYearReportPng: ByteArray = ByteArray(0)
     var inPip by mutableStateOf(false)
-    var carMode by mutableStateOf(false); private set
+    var manualCarMode by mutableStateOf(false); private set
     var systemCarMode by mutableStateOf(false); private set
+    var carDisplayLabel by mutableStateOf<String?>(null); private set
+    var carClientLabel by mutableStateOf<String?>(null); private set
     private var carModeDismissed by mutableStateOf(false)
-    val inCarMode: Boolean get() = carMode || (systemCarMode && settings.autoCarMode && !carModeDismissed)
+    val carConnected: Boolean get() = systemCarMode || carDisplayLabel != null || carClientLabel != null
+    val carConnectionLabel: String get() = carClientLabel ?: carDisplayLabel ?: if (systemCarMode) t("车机模式", "Car Mode") else t("车载预览", "Car Preview")
+    val inCarMode: Boolean get() = manualCarMode || (carConnected && settings.autoCarMode && !carModeDismissed)
     /** The effect that gets the impulse response being picked, by its place in the chain. */
     var impulseFor = -1
     var statsMode by mutableStateOf("local")
@@ -196,6 +200,25 @@ class Ui private constructor(val context: Context) {
     var scanning by mutableStateOf<String?>(null); private set
     var lyrics by mutableStateOf(NO_LYRICS); private set
     var lyricOffsetMs by mutableIntStateOf(0); private set
+    // The two lines under each line of the lyrics.
+    var showReading by mutableStateOf(settings.showReading); private set
+    var showTranslation by mutableStateOf(settings.showTranslation); private set
+    var chineseReading by mutableStateOf(settings.chineseReading.let { if (it.isEmpty()) Lang.english else it == "on" }); private set
+    val lyricsHaveMore get() = lyrics.lines.any { it.reading != null || !it.translation.isNullOrEmpty() || it.text.any { c -> c in '\u4E00'..'\u9FFF' } }
+    fun setLines(reading: Boolean = showReading, translation: Boolean = showTranslation, chinese: Boolean = chineseReading) {
+        showReading = reading; settings.showReading = reading
+        showTranslation = translation; settings.showTranslation = translation
+        if (chinese != chineseReading) { chineseReading = chinese; settings.chineseReading = if (chinese) "on" else "off"; lyricsAgain() }
+        floating.update()
+        status.update()
+    }
+    fun linesMenu() {
+        menu = Menu(t("歌词", "Lyrics"), listOf(
+            Action(t("显示读音", "Show pronunciation"), on = showReading) { setLines(reading = !showReading) },
+            Action(t("显示翻译", "Show translation"), on = showTranslation) { setLines(translation = !showTranslation) },
+            Action(t("中文歌词也标拼音", "Pinyin for Chinese lyrics too"), on = chineseReading) { setLines(chinese = !chineseReading) },
+        ))
+    }
     var singEnabled by mutableStateOf(false); private set
     /** Singing is on, but the first seconds are not separated yet. */
     var singPreparing by mutableStateOf(false); private set
@@ -257,6 +280,10 @@ class Ui private constructor(val context: Context) {
         player.sleep.into { sleep = it }
         player.seeks.into { refreshPosition() }
         music.scanning.into { scanning = it }
+        music.connectedCarClient.into { label ->
+            carClientLabel = label
+            if (!carConnected) carModeDismissed = false
+        }
         music.plugins.changes.into {
             plugins = Plugins(music.plugins.all)
             effects = book.presets + music.plugins.effects
@@ -532,7 +559,7 @@ class Ui private constructor(val context: Context) {
     private suspend fun loadLyrics(track: Track?) {
         lyrics = NO_LYRICS
         if (track == null) return
-        lyrics = withContext(Dispatchers.IO) { (music.db.ownLyrics(track.id) ?: music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { LyricParser.parse(it) } } ?: NO_LYRICS
+        lyrics = withContext(Dispatchers.IO) { (music.db.ownLyrics(track.id) ?: music.files.lyrics(track)?.takeIf { it.isNotBlank() } ?: music.plugins.lyrics(track)?.takeIf { it.isNotBlank() } ?: if (settings.onlineLyrics) online(track) else null)?.let { Readings.add(LyricParser.parse(it), chineseReading) } } ?: NO_LYRICS
     }
     fun lyricsAgain() = scope.launch { loadLyrics(track) }
     fun setLyricOffset(ms: Int) {
@@ -548,8 +575,9 @@ class Ui private constructor(val context: Context) {
 
     // ---- how lyrics look; see also UiLyrics.kt -------------------------------------------------
 
-    var lyricLook by mutableStateOf(settings.lyricLook); private set
-    fun lookLyrics(look: LyricLook) { settings.lyricLook = look; lyricLook = settings.lyricLook }
+    private var ownLook by mutableStateOf(settings.lyricLook)
+    val lyricLook get() = ownLook.copy(translation = showTranslation, roman = showReading)
+    fun lookLyrics(look: LyricLook) { settings.lyricLook = look; ownLook = settings.lyricLook; setLines(look.roman, look.translation) }
     /** Where the lyrics are now, in their own time. */
     fun lyricMs() = (exactPosition() * 1000).toInt() + lyricOffsetMs
     fun lineNow(): LyricLine? = lyrics.takeIf { it.synced }?.let { it.lines.getOrNull(it.indexAt(lyricMs())) }
@@ -708,11 +736,12 @@ class Ui private constructor(val context: Context) {
                 lyricOffsetMs = settings.lyricOffsetMs, shuffle = settings.shuffle, repeat = settings.repeat,
                 wheelClicks = settings.wheelClicks,
                 lyricScale = lyricLook.scale.toDouble(), lyricCentered = lyricLook.centered, lyricSpacing = lyricLook.spacing.toDouble(), lyricBlur = lyricLook.blur,
-                lyricGlow = lyricLook.glow, lyricTranslation = lyricLook.translation, lyricRoman = lyricLook.roman,
+                lyricGlow = lyricLook.glow,
                 vizLowRes = settings.vizLowRes,
                 pitchSemitones = e.pitchSemitones, fadeMs = e.fadeMs, smartCrossfade = e.smartCrossfade, skipSilence = e.skipSilence, volumeLimit = e.volumeLimit,
                 rememberPlaces = settings.rememberPlaces, followCursor = settings.followCursor,
                 effects = com.oldplayer.core.audio.EffectBook.write(music.sound.effects), soundPresets = settings.soundPresets.ifEmpty { "[]" },
+                showReading = showReading, showTranslation = showTranslation, smartMix = e.smartMix,
             )
             val json = Backup.exportJson(music.db, bs)
             (open() ?: throw IOException(t("无法写入文件", "Cannot write file"))).use { it.write(json.toByteArray(Charsets.UTF_8)) }
@@ -744,6 +773,8 @@ class Ui private constructor(val context: Context) {
                 s.playbackSpeed?.let { eng = eng.copy(playbackSpeed = it.coerceIn(0.5, 2.0)) }
                 eng = eng.copy(pitchSemitones = (s.pitchSemitones ?: eng.pitchSemitones).coerceIn(-12.0, 12.0), fadeMs = (s.fadeMs ?: eng.fadeMs).coerceIn(0, 5000),
                     smartCrossfade = s.smartCrossfade ?: eng.smartCrossfade, skipSilence = s.skipSilence ?: eng.skipSilence, volumeLimit = (s.volumeLimit ?: eng.volumeLimit).coerceIn(0.1, 1.0))
+                s.smartMix?.let { eng = eng.copy(smartMix = it) }
+                setLines(s.showReading ?: showReading, s.showTranslation ?: showTranslation)
                 settings.engine = eng
                 player.apply(eng)
                 s.effects?.let { music.sound.setEffects(com.oldplayer.core.audio.EffectBook.read(it)) }
@@ -752,7 +783,7 @@ class Ui private constructor(val context: Context) {
                 s.followCursor?.let(music.sound::setFollowCursor)
                 s.onlineLyrics?.let { settings.onlineLyrics = it }
                 lookLyrics(lyricLook.copy(scale = s.lyricScale?.toFloat() ?: lyricLook.scale, centered = s.lyricCentered ?: lyricLook.centered, spacing = s.lyricSpacing?.toFloat() ?: lyricLook.spacing,
-                    blur = s.lyricBlur ?: lyricLook.blur, glow = s.lyricGlow ?: lyricLook.glow, translation = s.lyricTranslation ?: lyricLook.translation, roman = s.lyricRoman ?: lyricLook.roman))
+                    blur = s.lyricBlur ?: lyricLook.blur, glow = s.lyricGlow ?: lyricLook.glow))
                 s.onlineCovers?.let { settings.onlineCovers = it }
                 s.lyricOffsetMs?.let { settings.lyricOffsetMs = it }
                 s.shuffle?.let { player.setShuffle(it) }
@@ -854,11 +885,25 @@ class Ui private constructor(val context: Context) {
     }
     fun nextViz(step: Int) { val all = effects; show(all[(all.indexOf(viz) + step + all.size) % all.size]) }
 
-    fun enterCarMode() { carMode = true; carModeDismissed = false }
-    fun exitCarMode() { carMode = false; if (systemCarMode) carModeDismissed = true }
+    fun enterCarMode() { manualCarMode = true; carModeDismissed = false }
+    fun exitCarMode() { manualCarMode = false; if (carConnected) carModeDismissed = true }
     fun updateSystemCarMode(isCar: Boolean) {
         systemCarMode = isCar
-        if (!isCar) carModeDismissed = false
+        if (!carConnected) carModeDismissed = false
+    }
+    fun updateCarDisplay(label: String?) {
+        carDisplayLabel = label
+        if (!carConnected) carModeDismissed = false
+    }
+    fun cyclePlaybackSpeed() {
+        val steps = listOf(1.0, 1.25, 1.5, 0.75)
+        val cur = settings.engine.playbackSpeed
+        val idx = steps.indexOfFirst { kotlin.math.abs(it - cur) < 0.05 }
+        val next = steps[(idx + 1) % steps.size]
+        val eng = settings.engine.copy(playbackSpeed = next)
+        settings.engine = eng
+        player.apply(eng)
+        music.message(t("播放速度：${next}x", "Playback speed: ${next}x"))
     }
     fun toggleFavoriteCurrent() {
         val cur = track ?: return
@@ -866,14 +911,9 @@ class Ui private constructor(val context: Context) {
     }
 
     fun skinMenu() {
-        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin && !inCarMode) { exitCarMode(); wear(s) } }
-        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id && !inCarMode) { exitCarMode(); wearTheme(th) } }
-        val car = Action(
-            if (inCarMode) t("退出车载界面 (CarLife)", "Exit Car Mode (CarLife)") else t("进入车载界面 (CarLife)", "Enter Car Mode (CarLife)"),
-            Icons.Full,
-            on = inCarMode,
-        ) { if (inCarMode) exitCarMode() else enterCarMode() }
-        menu = Menu(t("皮肤", "Skin"), base + extra + car)
+        val base = Skin.entries.map { s -> Action(s.title, on = customTheme == null && s == skin) { wear(s) } }
+        val extra = music.plugins.themes.map { th -> Action(th.name.toString(), on = customTheme?.id == th.id) { wearTheme(th) } }
+        menu = Menu(t("皮肤", "Skin"), base + extra)
     }
     fun vizMenu() {
         val quality = Action(

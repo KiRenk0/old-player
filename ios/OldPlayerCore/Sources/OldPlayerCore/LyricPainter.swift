@@ -144,14 +144,14 @@ public final class LyricPainter {
     private struct Row {
         let line: LyricLine
         let main: Run
-        let roman: Run?
+        let reading: Run?
         let translation: [Run]
         let backing: Run?
         let whole: Bool
         let height: Double
     }
 
-    private static let unsung = 0.36, small = 0.62, gap = 0.12, spoken = 0.55, spokenGap = 0.08
+    private static let unsung = 0.36, small = 0.62, readingSize = 0.56, gap = 0.12
 
     public let motion = LyricMotion()
     private let document: LyricDocument
@@ -203,12 +203,9 @@ public final class LyricPainter {
         let align = align(line)
         let main = run(line, em, align: align)
         var height = main.height
-        var roman: Run?
-        if look.roman, let text = line.roman, !text.isEmpty {
-            let made = run(LyricLine(startMs: 0, endMs: 0, text: text, words: [], translation: nil), em * Self.spoken, align: align)
-            height += em * Self.spokenGap + made.height
-            roman = made
-        }
+        let whole = !document.synced || Self.joined(line.text)
+        let reading = look.roman && (!whole || line.roman != nil) ? line.reading.map { run($0, em * Self.readingSize, align: align, timed: line.hasWords) } : nil
+        if let reading { height += em * Self.gap / 2 + reading.height }
         var translation: [Run] = []
         for part in (look.translation ? line.translation ?? "" : "").split(separator: "\n") {
             translation.append(run(LyricLine(startMs: 0, endMs: 0, text: String(part), words: [], translation: nil), em * Self.small, align: align))
@@ -217,10 +214,10 @@ public final class LyricPainter {
         let backing = line.background.map { run($0, em * Self.small, align: align) }
         if let backing { height += em * Self.gap + backing.height }
         height += em * (document.synced ? 0.72 : 0.3) * min(4, max(0.3, look.spacing))
-        return Row(line: line, main: main, roman: roman, translation: translation, backing: backing, whole: !document.synced || Self.joined(line.text), height: height)
+        return Row(line: line, main: main, reading: reading, translation: translation, backing: backing, whole: whole, height: height)
     }
 
-    private func run(_ line: LyricLine, _ size: Double, align: Double) -> Run {
+    private func run(_ line: LyricLine, _ size: Double, align: Double, timed: Bool? = nil) -> Run {
         let tokens = line.karaokeWords()
         let font = font(size)
         var full: [Double] = [], bare: [Double] = [], words: [Word] = []
@@ -245,7 +242,7 @@ public final class LyricPainter {
         for (word, at) in zip(words, placed) {
             if at.row == rows.count { rows.append((word.text, at.x)) } else { rows[at.row].text += word.text }
         }
-        return Run(tokens: tokens, words: words, placed: placed, rows: rows, font: font, size: size, timed: line.hasWords)
+        return Run(tokens: tokens, words: words, placed: placed, rows: rows, font: font, size: size, timed: timed ?? line.hasWords)
     }
 
     /// Words are on their way through the line being sung, so every frame looks different.
@@ -288,10 +285,10 @@ public final class LyricPainter {
     private func draw<Ink: LyricInk>(_ ink: inout Ink, _ row: Row, _ active: Double, _ unsung: Double, _ sung: Double, _ byWord: Bool) {
         draw(&ink, row.main, top: 0, active: active, unsung, sung, always: byWord, never: row.whole)
         var y = row.main.height
-        if let roman = row.roman {
-            y += em * Self.spokenGap
-            draw(&ink, roman, top: y, active: 0, unsung, active > 0.004 ? unsung + (sung - unsung) * 0.6 : sung * 0.85, always: false, never: true)
-            y += roman.height
+        if let reading = row.reading {
+            y += em * Self.gap / 2
+            draw(&ink, reading, top: y, active: active, unsung * 0.9, sung * 0.86, always: byWord, never: false) // lights up with the words it stands for
+            y += reading.height
         }
         if !row.translation.isEmpty { y += em * Self.gap }
         for part in row.translation {

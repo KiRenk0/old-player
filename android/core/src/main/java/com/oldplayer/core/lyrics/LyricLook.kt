@@ -14,4 +14,4 @@ data class LyricLook(
 )
 
 /** What stands under a line where there is room for one more: its translation, how it is spoken, or nothing. */
-fun LyricLook.under(line: LyricLine): String? = line.translation?.takeIf { translation && it.isNotEmpty() }?.lineSequence()?.first() ?: line.roman?.takeIf { roman }
+fun LyricLook.under(line: LyricLine): String? = line.translation?.takeIf { translation && it.isNotEmpty() }?.lineSequence()?.first() ?: (line.reading?.text ?: line.roman)?.takeIf { roman }

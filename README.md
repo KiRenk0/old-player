@@ -22,7 +22,10 @@
 - **格式**：由 FFmpeg 解码。MP3、AAC、ALAC、FLAC、WAV、AIFF、Vorbis、Opus、WMA、APE、WavPack、TTA、TAK、Musepack、DSD、DTS、AC3、TrueHD、AMR、RealAudio 等，CUE 分轨，以及 MOD/XM/IT/S3M 等 tracker 音乐。
 - **[文件工具](docs/wiki/file-tools.md)** 支持 FLAC、ALAC、WAV、WavPack、MP3、AAC、Opus、Vorbis 转换，CUE 分轨与合并，批量标签脚本，完整性检查、逐位比较和 ABX 盲听。联网查标签默认关闭。手机真机与 Windows 真实光驱仍待验证。
 - **播放**：无缝衔接、交叉淡化、10 段均衡器、ReplayGain 与响度扫描；可排序的音效链（耳机串音、混响、回声、压缩、卷积房间校正等）和随输出设备切换的音效预设；变速、变调、跳过静音、片段循环、书签、从上次的位置接着播放；Windows 支持 WASAPI 共享/独占和 ASIO，Android 支持 USB 比特完美（需要 Android 14 以上）。
-- **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词。三端都按 Apple Music 的方式显示：大字滚动，逐字扫光，长音发光，对唱分左右，和声用小字，间奏显示三个点。Windows 有桌面歌词，Android 有悬浮歌词。在线查找（LRCLIB）默认关闭。可以显示翻译和音译，调整字体、字号和对齐，自己逐行或逐字打轴，做成分享图；还能显示在 Windows 任务栏、Android 状态栏、锁屏和蓝牙车机上。
+- **歌词**：LRC、增强 LRC、SPL、TTML、SRT 和内嵌歌词。三端都按 Apple Music 的方式显示：大字滚动，逐字扫光，长音发光，对唱分左右，和声用小字，间奏显示三个点。Windows 有桌面歌词，Android 有悬浮歌词。在线查找（LRCLIB）默认关闭。可以调整字体、字号和对齐，自己逐行或逐字打轴，做成分享图；还能显示在 Windows 任务栏、Android 状态栏、锁屏和蓝牙车机上。
+- **读音和翻译**：日语、韩语、俄语等歌词下面实时生成罗马字，中文可以标拼音，全部在本机完成；读音行和翻译行各有开关。
+- **智能过渡**：换歌时对准节拍、避开人声、交接低音，不留空白，也不会两个人同时唱。默认关闭，在设置的“歌曲之间的过渡”里打开。
+- **车载界面**（Android、iOS）：连接 CarLife、HiCar、Android Auto 或 CarPlay 时自动打开，跟随当前皮肤。
 - **唱歌**：边播放边用神经网络把人声从歌曲里分离出来，人声音量从 0% 到 100% 随时调节，伴奏不受影响。全部在本机计算，不联网。
 - **Selfie Sing**：对着摄像头跟着歌词唱，录成带歌词的 MP4 短片，可以分享。文件只存在你的设备上；录制时戴耳机效果最好。
 - **曲库**：本地文件夹、WebDAV、Subsonic/Navidrome、SMB；标签编辑、批量重命名（可撤销）、按条件查询、标题格式化、文件夹和年代等视图、筛选与分组、多个队列（[写法](docs/search.md)）；多时间范围本地听歌统计与 **Last.fm 听歌记录及统计**（默认关闭）、1080×1920 听歌年报。

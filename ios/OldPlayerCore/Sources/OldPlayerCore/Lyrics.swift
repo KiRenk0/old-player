@@ -50,13 +50,17 @@ public struct LyricLine: Equatable, Sendable {
     public let translation: String?
     /// Sung by the second voice of a duet, which stands on the right.
     public let right: Bool
-    private let backing: [LyricLine] // none or one; a struct cannot hold itself
+    // None or one each; a struct cannot hold itself.
+    private let backing: [LyricLine]
+    private let read: [LyricLine]
+    /// What is shown of how the line is spoken; `Readings` makes it, from `roman` where there is one.
+    public var reading: LyricLine? { read.first }
     /// What the backing singers sing meanwhile.
     public var background: LyricLine? { backing.first }
-    /// The words in Latin letters, such as pinyin or romaji.
+    /// How the line is spoken, in Latin letters, where the lyrics themselves tell.
     public let roman: String?
 
-    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil, roman: String? = nil) {
+    public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil, roman: String? = nil, reading: LyricLine? = nil) {
         self.roman = roman
         self.startMs = startMs
         self.endMs = endMs
@@ -65,6 +69,7 @@ public struct LyricLine: Equatable, Sendable {
         self.translation = translation
         self.right = right
         self.backing = background.map { [$0] } ?? []
+        self.read = reading.map { [$0] } ?? []
     }
 
     public var hasWords: Bool { words.count > 1 }
@@ -660,7 +665,7 @@ public enum LyricParser {
                 let role = span.attributes["role"]
                 if role == "x-translation" {
                     d.translation = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                } else if role == "x-roman" {
+                } else if role == "x-roman" || role == "x-romanization" {
                     let roman = span.text.trimmingCharacters(in: .whitespacesAndNewlines)
                     d.roman = roman.isEmpty ? nil : roman
                 } else if role != "x-bg", let b = clock(span.attributes["begin"]), let e = clock(span.attributes["end"]) {

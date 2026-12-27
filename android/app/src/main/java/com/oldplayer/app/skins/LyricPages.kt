@@ -33,13 +33,13 @@ fun LyricLookPage() {
     var changes by remember { mutableIntStateOf(0) }
     fun percent(v: Float) = if (v == 1f) t("原来的", "Usual") else "${Math.round(v * 100)}%"
     PageFrame(t("歌词外观和显示", "Lyrics: look and places")) {
-        Block(t("外观", "Look"), t("音译只在歌词文件里有时才显示。", "Transliterations are shown where the lyrics have them.")) {
+        Block(t("外观", "Look"), t("读音优先用歌词文件里自带的音译，没有时在本机生成。", "Pronunciation comes from the lyrics where they have it, and is made on this device otherwise.")) {
             PickRow(t("字号", "Size"), look.scale, listOf(0.7f, 0.8f, 0.9f, 1f, 1.15f, 1.3f, 1.5f, 1.75f).map { it to percent(it) }) { ui.lookLyrics(look.copy(scale = it)) }
             PickRow(t("字体", "Font"), look.font, listOf("" to t("原来的", "Usual"), "serif" to t("衬线（宋体）", "Serif"), "sans-serif-condensed" to t("窄体", "Condensed"), "monospace" to t("等宽", "Monospace"), "casual" to t("手写", "Casual"), "cursive" to t("花体", "Cursive"))) { ui.lookLyrics(look.copy(font = it)) }
             PickRow(t("行距", "Spacing"), look.spacing, listOf(0.5f, 0.75f, 1f, 1.5f, 2f, 2.5f).map { it to percent(it) }) { ui.lookLyrics(look.copy(spacing = it)) }
             PickRow(t("对齐", "Alignment"), look.centered, listOf(false to t("靠左", "Left"), true to t("居中", "Centred"))) { ui.lookLyrics(look.copy(centered = it)) }
             SwitchRow(t("显示翻译", "Show translations"), look.translation) { ui.lookLyrics(look.copy(translation = it)) }
-            SwitchRow(t("显示音译", "Show transliterations"), look.roman) { ui.lookLyrics(look.copy(roman = it)) }
+            SwitchRow(t("显示读音", "Show pronunciation"), look.roman) { ui.lookLyrics(look.copy(roman = it)) }
             SwitchRow(t("其他行模糊", "Blur the other lines"), look.blur) { ui.lookLyrics(look.copy(blur = it)) }
             SwitchRow(t("长音发光", "Glow on held notes"), look.glow) { ui.lookLyrics(look.copy(glow = it)) }
         }

@@ -2,7 +2,7 @@
 id: playback
 title: 播放内核
 when: 改播放、队列、跳转、淡化、输出设备
-files: [windows/OldPlayer.Core/Audio/PlaybackEngine.cs, windows/OldPlayer.Core/Audio/Effects.cs, windows/OldPlayer.Core/Audio/Tempo.cs, windows/OldPlayer.Core/Player.cs, windows/OldPlayer.Core/Audio/Outputs.cs, android/core/src/main/java/com/oldplayer/core/audio/PlaybackEngine.kt, android/core/src/main/java/com/oldplayer/core/Player.kt, android/core/src/main/java/com/oldplayer/core/audio/AndroidOutput.kt]
+files: [windows/OldPlayer.Core/Audio/SmartMix.cs, windows/OldPlayer.Core/Audio/MixPlanner.cs, windows/OldPlayer.Core/Audio/PlaybackEngine.cs, windows/OldPlayer.Core/Audio/Effects.cs, windows/OldPlayer.Core/Audio/Tempo.cs, windows/OldPlayer.Core/Player.cs, windows/OldPlayer.Core/Audio/Outputs.cs, android/core/src/main/java/com/oldplayer/core/audio/PlaybackEngine.kt, android/core/src/main/java/com/oldplayer/core/Player.kt, android/core/src/main/java/com/oldplayer/core/audio/AndroidOutput.kt]
 verified: e85faa1
 ---
 
@@ -23,6 +23,13 @@ verified: e85faa1
   - 跳转后重新对准，`epoch` 防止用到旧的结果。跟不上时报 `TooSlow` 并自动关闭；比特完美、多声道和 iOS 受保护的 Apple Music 歌曲不能唱（`CanSing`）。
   - 网络在 Windows 是 `VoiceNet.cs`，Android 和 iOS 共用 `shared/sing/voice.h`。标准答案 `shared/testdata/voice.json`；模型由 `native/make-voice-model.py` 生成。
 - 剩余 < 5 秒 + 淡化时长时，用 `next(after)` 要下一首并提前打开，写进同一个缓冲，这就是无缝衔接。
+- **智能过渡**（`Engine.SmartMix`，默认关，与交叉淡化二选一）：剩余 < 110 秒时，`MixPlanner` 在低优先级线程上分析这首的最后 45 秒和下一首的前 45 秒（节拍、小节、和声、用 `voice.bin` 找人声），算好整段过渡的样本。引擎把第一首放到 `Cut`，放 `Samples`，再从 `Resume` 接第二首，接缝逐样本相连。
+  - 两种做法：速度相差 ≤ 8.5% 时对齐节拍，在小节线上换低音，前一位唱完后一位才开口；否则第二首的第一拍落在第一首的拍子上，必要时加混响。代价函数在所有切入点里选最好的：少丢音乐、不让两个人同时唱、不让鼓打架、不留空洞。
+  - 不处理：同专辑连续曲目（本来就无缝）、网络歌曲、短于 40 秒、比特完美、单曲循环、片段循环，以及从上次位置续播的下一首。来不及算完就无缝衔接。
+  - `MixPlanner` 必须和引擎读出完全相同的样本：从同一个 `StartedAt` 开始读（片段循环回到 A 点时更新），重采样质量也要一致。
+  - 手动切歌时 `SlipInto`：旧歌在新歌下面用 0.9 秒退去。它先于淡入淡出尝试；变速、变调、唱歌时不用，改走 `FadeOutLocked`。
+  - “专辑内相接不淡化”（`SmartCrossfade`）只管普通交叉淡化，智能过渡自己识别同专辑连续曲目。
+  - Windows 是 `SmartMix.cs`；Android 和 iOS 共用 `shared/mix/smartmix.h`，`native/mix-check.cpp` 用 `shared/testdata/mix.json` 核对两者。
 - 每首歌一个 `Segment`。位置、`ItemStarted`、可视化都按“听到的帧”算：`_read - LatencyFrames`。
 - 下一首的设备格式不合适：设 `_reopenWith`，缓冲放完后重开设备。只发生在跟随歌曲采样率的输出上。
 - `Seek` = 用新位置重新 `StartLocked`，会重新打开文件。

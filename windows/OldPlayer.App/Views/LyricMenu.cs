@@ -28,8 +28,8 @@ public static class LyricMenu
         menu.Items.Add(Item(Tr("编辑和打轴…", "Edit and time…"), () => new LyricEditorDialog(model, song!) { Owner = owner }.ShowDialog(), enabled: song != null));
         menu.Items.Add(Item(Tr("做成分享图…", "Make a picture to share…"), () => new LyricCardDialog(model, song!) { Owner = owner }.ShowDialog(), enabled: model.Lyrics.Lines.Count > 0));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item(Tr("显示翻译", "Show translations"), () => model.SetLyricLook(look with { Translation = !look.Translation }), look.Translation));
-        menu.Items.Add(Item(Tr("显示音译", "Show transliterations"), () => model.SetLyricLook(look with { Roman = !look.Roman }), look.Roman));
+        menu.Items.Add(Item(Tr("显示翻译", "Show translations"), () => model.ShowTranslation = !model.ShowTranslation, look.Translation));
+        menu.Items.Add(Item(Tr("显示读音", "Show pronunciation"), () => model.ShowReading = !model.ShowReading, look.Roman));
         menu.Items.Add(Item(Tr("居中", "Centred"), () => model.SetLyricLook(look with { Centered = !look.Centered }), look.Centered));
         menu.Items.Add(Sub(Tr("字号", "Text size"), [.. Sizes.Select(s => Item($"{s * 100:0}%", () => model.SetLyricLook(look with { Scale = s }), Math.Abs(look.Scale - s) < 0.01))]));
         menu.Items.Add(new Separator());

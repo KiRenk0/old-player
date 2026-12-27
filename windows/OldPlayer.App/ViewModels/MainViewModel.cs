@@ -97,6 +97,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _currentViz = AllViz.FirstOrDefault(p => p.Id == settings.Viz) ?? AllViz[0];
         _vizLowRes = settings.VizLowRes;
         _vocalLevel = Math.Clamp(settings.SingVocalLevel, 0f, 1f);
+        (_showReading, _showTranslation, _chineseReading) = (settings.ShowReading, settings.ShowTranslation, settings.ChineseReading ?? Lang.English);
         Player.Engine.SetSing(false, _vocalLevel);
         Player.Engine.SingStateChanged += s => _ui.BeginInvoke(() => OnSingState(s));
         _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
@@ -125,6 +126,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _dragging;
 
     public bool HasTrack => Current != null;
+    // The two lines under each line of the lyrics. LyricsView and the desktop lyrics look here.
+    [ObservableProperty] private bool _showReading, _showTranslation, _chineseReading;
+    public bool LyricsHaveMore => Lyrics.Lines.Any(l => l.Reading != null || l.Translation is { Length: > 0 } || l.Text.Any(c => c is >= '\u4E00' and <= '\u9FFF'));
+    partial void OnLyricsChanged(LyricDocument value) => OnPropertyChanged(nameof(LyricsHaveMore));
+    partial void OnShowReadingChanged(bool value) { Settings.ShowReading = value; Settings.Save(); Views.TaskbarLyrics.Update(this); }
+    partial void OnShowTranslationChanged(bool value) { Settings.ShowTranslation = value; Settings.Save(); Views.TaskbarLyrics.Update(this); }
+    partial void OnChineseReadingChanged(bool value)
+    {
+        if (value == (Settings.ChineseReading ?? Lang.English)) return;
+        Settings.ChineseReading = value;
+        Settings.Save();
+        ReloadLyrics();
+    }
+
     public string LyricOffsetText => Tr($"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} 秒", $"{LyricOffsetMs / 1000.0:+0.0;-0.0;0.0} s");
     partial void OnLyricOffsetMsChanged(int value) => OnPropertyChanged(nameof(LyricOffsetText));
 
@@ -291,6 +306,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var lyrics = await Player.LyricsAsync(t, cancel);
             if (lyrics.Lines.Count == 0 && await Plugins.LyricsAsync(t, cancel) is { } text) lyrics = LyricParser.Parse(text);
             if (lyrics.Lines.Count == 0 && Settings.OnlineLyrics) lyrics = await LrcLib.FindAsync(t, Path.Combine(CacheFolder, "lyrics"), cancel);
+            var pinyin = ChineseReading;
+            lyrics = await Task.Run(() => Readings.Add(lyrics, pinyin), cancel);
             if (!cancel.IsCancellationRequested) Lyrics = lyrics;
         }
         catch (OperationCanceledException) { }
@@ -917,11 +934,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CrossfadeSeconds: Settings.Engine.CrossfadeSeconds, PlaybackSpeed: Settings.Engine.PlaybackSpeed,
         OnlineLyrics: Settings.OnlineLyrics, OnlineCovers: Settings.OnlineCovers, LyricOffsetMs: Settings.LyricOffsetMs,
         Shuffle: Settings.Shuffle, Repeat: Settings.Repeat.ToString(), WheelClicks: Settings.WheelClicks, VizLowRes: Settings.VizLowRes,
+        ShowReading: ShowReading, ShowTranslation: ShowTranslation, SmartMix: Settings.Engine.SmartMix,
         PitchSemitones: Settings.Engine.PitchSemitones, FadeMs: Settings.Engine.FadeMs, SmartCrossfade: Settings.Engine.SmartCrossfade, SkipSilence: Settings.Engine.SkipSilence,
         VolumeLimit: Settings.Engine.VolumeLimit, RememberPlaces: Settings.RememberPlaces.ToString(), FollowCursor: Settings.FollowCursor,
         Effects: EffectBook.Write(Effects), SoundPresets: Settings.SoundPresets,
-        LyricScale: LyricLook.Scale, LyricCentered: LyricLook.Centered, LyricSpacing: LyricLook.Spacing, LyricBlur: LyricLook.Blur, LyricGlow: LyricLook.Glow,
-        LyricTranslation: LyricLook.Translation, LyricRoman: LyricLook.Roman);
+        LyricScale: LyricLook.Scale, LyricCentered: LyricLook.Centered, LyricSpacing: LyricLook.Spacing, LyricBlur: LyricLook.Blur, LyricGlow: LyricLook.Glow);
 
     public void ExportBackup(string path)
     {
@@ -957,6 +974,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (Enum.TryParse<ReplayGainMode>(s.ReplayGain, out var rg)) eng = eng with { ReplayGain = rg };
             if (s.ReplayGainPreampDb != null) eng = eng with { ReplayGainPreampDb = s.ReplayGainPreampDb.Value };
             if (s.CrossfadeSeconds != null) eng = eng with { CrossfadeSeconds = s.CrossfadeSeconds.Value };
+            if (s.SmartMix != null) eng = eng with { SmartMix = s.SmartMix.Value };
+            if (s.ShowReading != null) ShowReading = s.ShowReading.Value;
+            if (s.ShowTranslation != null) ShowTranslation = s.ShowTranslation.Value;
             if (s.PlaybackSpeed != null) eng = eng with { PlaybackSpeed = Math.Clamp(s.PlaybackSpeed.Value, 0.5, 2.0) };
             if (s.PitchSemitones != null) eng = eng with { PitchSemitones = Math.Clamp(s.PitchSemitones.Value, -12, 12) };
             if (s.FadeMs != null) eng = eng with { FadeMs = Math.Clamp(s.FadeMs.Value, 0, 5000) };
@@ -970,7 +990,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             SetLyricLook(LyricLook with
             {
                 Scale = Math.Clamp(s.LyricScale ?? LyricLook.Scale, 0.5, 2.5), Centered = s.LyricCentered ?? LyricLook.Centered, Spacing = Math.Clamp(s.LyricSpacing ?? LyricLook.Spacing, 0.3, 4),
-                Blur = s.LyricBlur ?? LyricLook.Blur, Glow = s.LyricGlow ?? LyricLook.Glow, Translation = s.LyricTranslation ?? LyricLook.Translation, Roman = s.LyricRoman ?? LyricLook.Roman,
+                Blur = s.LyricBlur ?? LyricLook.Blur, Glow = s.LyricGlow ?? LyricLook.Glow,
             });
             if (s.OnlineLyrics != null) Settings.OnlineLyrics = s.OnlineLyrics.Value;
             if (s.OnlineCovers != null) Settings.OnlineCovers = s.OnlineCovers.Value;

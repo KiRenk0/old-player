@@ -9,11 +9,12 @@ namespace OldPlayer.App.ViewModels;
 /// <summary>How lyrics look, and lyrics the listener edits.</summary>
 public sealed partial class MainViewModel
 {
-    public LyricLook LyricLook => Settings.LyricLook;
+    public LyricLook LyricLook => Settings.LyricLook with { Translation = ShowTranslation, Roman = ShowReading };
 
     public void SetLyricLook(LyricLook look)
     {
         Settings.LyricLook = look;
+        (ShowReading, ShowTranslation) = (look.Roman, look.Translation);
         Settings.Save();
         DesktopLyrics.Update(this);
         TaskbarLyrics.Update(this);

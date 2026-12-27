@@ -14,6 +14,8 @@ public sealed record PlayItem(
     public bool InAlbum { get; init; }
     /// <summary>Where to begin when it comes after another one, for songs that remember their place.</summary>
     public TimeSpan From { get; init; }
+    /// <summary>Lets <see cref="SmartMix"/> join it to its neighbours; null where reading a file twice costs too much.</summary>
+    public MixInfo? Mix { get; init; }
 }
 
 public sealed record EngineSettings
@@ -28,6 +30,8 @@ public sealed record EngineSettings
     public bool PcmToDsd { get; init; }
     public bool MakesDsd => PcmToDsd && !BitPerfect && Output != OutputKind.WasapiShared;
     public double CrossfadeSeconds { get; init; }
+    /// <summary>Joins songs by beat, key and voice instead of a plain crossfade, see <see cref="Audio.SmartMix"/>.</summary>
+    public bool SmartMix { get; init; }
     public ReplayGainMode ReplayGain { get; init; } = ReplayGainMode.Off;
     public double ReplayGainPreampDb { get; init; }
     public double PlaybackSpeed { get; init; } = 1.0;
@@ -62,6 +66,7 @@ public sealed class PlaybackEngine : IDisposable
         public long FramesRead;             // output frames since item start
         public long FrameLimit = long.MaxValue;
         public float Gain = 1;
+        public TimeSpan StartedAt;
         public TimeSpan Length => (item.End ?? decoder.Info.Duration) - item.Start;
 
         public int Read(Span<float> buffer)
@@ -268,6 +273,7 @@ public sealed class PlaybackEngine : IDisposable
         lock (_control)
         {
             var old = _settings;
+            if (settings.SmartMix != _settings.SmartMix) InvalidateNext();
             _settings = settings;
             // The rest takes effect while the music goes on.
             static EngineSettings Device(EngineSettings s) => new()
@@ -363,6 +369,8 @@ public sealed class PlaybackEngine : IDisposable
         try
         {
             voice = OpenVoice(item); // may take a while over a network; the old song goes on until the new one is there
+            // A smart transition slips into the new song by itself.
+            if (SlipInto(voice, from, paused)) return;
             if (State == PlaybackState.Playing) FadeOutLocked();
             Teardown();
             EnsureOutput(voice.Decoder);
@@ -419,6 +427,53 @@ public sealed class PlaybackEngine : IDisposable
         }
     }
 
+    private const double SlipSeconds = 0.9;
+
+    /// <summary>
+    /// Another song was asked for while one is playing: the sound goes on, the old song fades away under the beginning of the new one.
+    /// False when that is not possible here; then the new song starts the plain way.
+    /// </summary>
+    private bool SlipInto(Voice voice, TimeSpan from, bool paused)
+    {
+        if (!_settings.SmartMix || paused || State != PlaybackState.Playing || _dspBypass || _output is not { Channels: 2 } || !Compatible(voice)
+            || _audible is not { } old || ReferenceEquals(old.Item, voice.Item) || _sing.Wanted || Math.Abs(_settings.PlaybackSpeed - 1) > 1e-4 || _settings.PitchSemitones != 0) return false;
+        _stopThread = true; // the decoder of the old song stops, what it has already written goes on sounding
+        _wake.Set();
+        _thread?.Join();
+        _thread = null;
+        _loop = null;
+        Prepare(voice, from);
+        var rate = _output.SampleRate;
+        var head = new float[(int)(SlipSeconds * rate) * 2];
+        var got = voice.Read(head);
+        var info = voice.Decoder.Info;
+        lock (_ringLock)
+        {
+            var left = (int)Math.Min(_written - _read, got);
+            for (var f = 0; f < got; f++)
+            {
+                var up = (float)Math.Sin(Math.Min(1, f / (0.12 * rate)) * Math.PI / 2);
+                var down = f < left ? (float)Math.Cos(Math.Min(1, f / (double)left) * Math.PI / 2) : 0;
+                var at = (int)((_read + f) % (_ring.Length / 2)) * 2;
+                for (var c = 0; c < 2; c++) head[2 * f + c] = head[2 * f + c] * up + (down > 0 ? _ring[at + c] * down * down : 0);
+            }
+            _epoch++;
+            _read = 0;
+            _written = got;
+            head.AsSpan(0, got * 2).CopyTo(_ring);
+            _drained = _endRaised = false;
+            _reopenWith = null;
+            _segments.Clear();
+            _audible = new Segment(0, (long)(from.TotalSeconds * rate), voice.Item, info, voice.Length);
+        }
+        ThreadPool.QueueUserWorkItem(_ => ItemStarted?.Invoke(voice.Item, info));
+        _stopThread = false;
+        _nextInvalidated = false;
+        _thread = new Thread(() => DecodeLoop(voice)) { IsBackground = true, Name = "decode", Priority = ThreadPriority.AboveNormal };
+        _thread.Start();
+        return true;
+    }
+
     private Voice OpenVoice(PlayItem item)
     {
         var dop = _settings is { Dop: true, BitPerfect: true } && _settings.Output != OutputKind.WasapiShared;
@@ -455,6 +510,7 @@ public sealed class PlaybackEngine : IDisposable
         if (start > TimeSpan.Zero) voice.Decoder.Seek(start);
         if (voice.Item.End is { } end) voice.FrameLimit = (long)Math.Round((end - voice.Item.Start).TotalSeconds * rate);
         voice.FramesRead = (long)(from.TotalSeconds * rate);
+        voice.StartedAt = from;
         voice.Gain = _dspBypass ? 1 : GainOf(voice.Item);
     }
 
@@ -477,6 +533,8 @@ public sealed class PlaybackEngine : IDisposable
         var nextAsked = false;
         var quiet = false;
         long fadeTotal = 0, fadeDone = 0;     // non-zero while crossfading into `next`
+        MixPlanner? planner = null;
+        Transition? join = null;              // worked out: how to get into `next`, which stands ready behind it
         try
         {
             while (!_stopThread)
@@ -487,6 +545,8 @@ public sealed class PlaybackEngine : IDisposable
                     next?.Dispose();
                     next = null;
                     nextAsked = false;
+                    planner?.Dispose();
+                    (planner, join) = (null, null);
                 }
 
                 var wantedSpeed = _dspBypass ? 1.0 : Math.Clamp(_settings.PlaybackSpeed, 0.5, 2.0);
@@ -513,13 +573,36 @@ public sealed class PlaybackEngine : IDisposable
 
                 var remaining = loop != null ? long.MaxValue : current.Length > TimeSpan.Zero
                     ? (long)(current.Length.TotalSeconds * rate) - current.FramesRead : long.MaxValue;
-                var fade = _dspBypass ? 0 : (long)(_settings.CrossfadeSeconds * rate);
+                var smart = _settings.SmartMix && !_dspBypass && channels == 2 && current.Item.Mix != null;
+                var fade = _dspBypass || smart ? 0 : (long)(_settings.CrossfadeSeconds * rate);
 
-                if (!nextAsked && remaining < Math.Max(fade, 0) + rate * 5L)
+                // A transition takes some seconds to work out and may begin well before the end.
+                if (!nextAsked && remaining < (smart ? rate * 100L : fade + rate * 5L))
                 {
                     nextAsked = true;
                     next = OpenNext(current.Item, ref failing);
                     failing = current.Item;
+                    if (smart && next is { Item.Mix: not null, StartedAt.Ticks: 0 } && Compatible(next) && !Equals(next.Item.Tag, current.Item.Tag) && Math.Min(current.Length.TotalSeconds, next.Length.TotalSeconds) > 40)
+                        planner = new MixPlanner(current.Item, current.StartedAt, current.Gain, next.Item, next.Gain, rate, _settings.BestResampling);
+                }
+                if (planner is { Done: true })
+                {
+                    join = planner.Result;
+                    planner = null;
+                    if (join?.Cut <= current.FramesRead) join = null; // too late, or the listener has jumped past it
+                    // The second song goes on behind the transition; reading up to there leaves it on the very sample.
+                    while (join != null && next!.FramesRead < join.Resume && !_stopThread)
+                        if (next.Read(mix.AsSpan(0, (int)Math.Min(mix.Length / channels, join.Resume - next.FramesRead) * channels)) == 0) break;
+                }
+                if (join != null && current.FramesRead >= join.Cut)
+                {
+                    PlayJoin(join, current, next!, stretcher, stretched, activeSpeed);
+                    current.Dispose();
+                    (current, next, join) = (next!, null, null);
+                    silence.Reset();
+                    nextAsked = false;
+                    failing = current.Item;
+                    continue;
                 }
 
                 if (_settings.SmartCrossfade && fadeTotal == 0 && next?.Item.Follows?.Invoke(current.Item) == true) fade = 0;
@@ -530,7 +613,8 @@ public sealed class PlaybackEngine : IDisposable
                     AddSegment(next, activeSpeed);
                 }
 
-                var frames = current.Read(block.AsSpan(0, (int)Math.Min(block.Length / channels, loopEnd - current.FramesRead) * channels));
+                var stop = Math.Min(loopEnd, join?.Cut ?? long.MaxValue);
+                var frames = current.Read(block.AsSpan(0, (int)Math.Min(block.Length / channels, stop - current.FramesRead) * channels));
                 if (frames == 0 && loop != null) { Rewind(loop); continue; }
                 if (fadeTotal > 0)
                 {
@@ -610,6 +694,7 @@ public sealed class PlaybackEngine : IDisposable
         {
             current.Dispose();
             next?.Dispose();
+            planner?.Dispose();
             if (!quiet) lock (_ringLock) _drained = true;
         }
 
@@ -617,8 +702,24 @@ public sealed class PlaybackEngine : IDisposable
         {
             current.Decoder.Seek(current.Item.Start + part.From);
             current.FramesRead = (long)(part.From.TotalSeconds * rate);
+            current.StartedAt = part.From;
             AddSegment(current, activeSpeed);
         }
+    }
+
+    private void PlayJoin(Transition join, Voice first, Voice second, Tempo stretcher, List<float> scratch, double speed)
+    {
+        const int piece = 2048;
+        var place = 0;
+        for (var at = 0; at < join.Samples.Length / 2 && !_stopThread; at += piece)
+        {
+            while (!HasRoom(piece) && !_stopThread) _wake.WaitOne(20);
+            // The tempo changes on the way, so the place is told anew all the time.
+            for (; place < join.Places.Count && join.Places[place].At <= at; place++)
+                AddSegment(join.Places[place].Second ? second : first, join.Places[place].ItemFrame, speed);
+            WriteStretched(stretcher, join.Samples.AsSpan(2 * at, 2 * Math.Min(piece, join.Samples.Length / 2 - at)), scratch, 2);
+        }
+        AddSegment(second, second.FramesRead, speed);
     }
 
     /// <summary>Skips items that will not open, reporting each one, so a bad file never stops the queue.</summary>
@@ -675,10 +776,12 @@ public sealed class PlaybackEngine : IDisposable
         }
     }
 
-    private void AddSegment(Voice voice, double speed)
+    private void AddSegment(Voice voice, double speed) => AddSegment(voice, voice.FramesRead, speed);
+
+    private void AddSegment(Voice voice, long itemFrame, double speed)
     {
         lock (_ringLock)
-            _segments.Add(new Segment(_written, voice.FramesRead, voice.Item, voice.Decoder.Info, voice.Length, speed));
+            _segments.Add(new Segment(_written, itemFrame, voice.Item, voice.Decoder.Info, voice.Length, speed));
     }
 
     private bool HasRoom(int frames)

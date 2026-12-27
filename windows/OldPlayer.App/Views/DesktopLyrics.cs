@@ -70,7 +70,8 @@ public sealed class DesktopLyrics : Window
         private static readonly Pen Edge = Outline();
         private readonly MainViewModel _model;
         private (LyricDocument? Doc, int Index) _shown = (null, -2);
-        private Geometry? _line, _next;
+        private (bool, bool) _lines;
+        private Geometry? _line, _next, _third;
         private FormattedText? _text;
         private Point _at;
         private bool _hover;
@@ -107,8 +108,9 @@ public sealed class DesktopLyrics : Window
         {
             var doc = _model.Lyrics;
             var index = doc.Synced ? doc.IndexAt(NowMs) : -1;
-            if (!ReferenceEquals(doc, _shown.Doc) || index != _shown.Index)
+            if (!ReferenceEquals(doc, _shown.Doc) || index != _shown.Index || _lines != (_model.ShowReading, _model.ShowTranslation))
             {
+                _lines = (_model.ShowReading, _model.ShowTranslation);
                 _shown = (doc, index);
                 Lay(doc, index);
                 InvalidateVisual();
@@ -121,13 +123,15 @@ public sealed class DesktopLyrics : Window
 
         private void Lay(LyricDocument doc, int index)
         {
-            _line = _next = null;
+            _line = _next = _third = null;
             var size = _model.Settings.DesktopLyricsSize;
-            string first, second = "";
+            string first, second = "", third = "";
             if (doc.Synced && doc.Lines.Count > 0)
             {
                 first = index >= 0 ? doc.Lines[index].Text : _model.Current?.DisplayTitle ?? "";
-                second = index >= 0 && _model.LyricLook.Under(doc.Lines[index]) is { Length: > 0 } t ? t : index + 1 < doc.Lines.Count ? doc.Lines[index + 1].Text : "";
+                var under = index < 0 ? [] : new[] { _model.ShowReading ? doc.Lines[index].Reading?.Text : null, _model.ShowTranslation ? doc.Lines[index].Translation?.Split('\n')[0] : null }.Where(s => s is { Length: > 0 }).ToArray();
+                second = under.Length > 0 ? under[0]! : index + 1 < doc.Lines.Count ? doc.Lines[index + 1].Text : "";
+                if (under.Length > 1) third = under[1]!;
             }
             else first = _model.Current is { } track ? $"{track.DisplayTitle} - {track.DisplayArtist}" : "Old Player";
 
@@ -144,7 +148,10 @@ public sealed class DesktopLyrics : Window
             _line = _text.BuildGeometry(_at);
             if (second.Length == 0) return;
             var below = Text(second, size * 0.62);
-            _next = below.BuildGeometry(new Point((ActualWidth - below.Width) / 2, size * 1.85));
+            _next = below.BuildGeometry(new Point((ActualWidth - below.Width) / 2, size * (third.Length > 0 ? 1.6 : 1.85)));
+            if (third.Length == 0) return;
+            var last = Text(third, size * 0.5);
+            _third = last.BuildGeometry(new Point((ActualWidth - last.Width) / 2, size * 2.4));
         }
 
         protected override void OnRenderSizeChanged(SizeChangedInfo info) { base.OnRenderSizeChanged(info); Restyle(); }
@@ -171,6 +178,9 @@ public sealed class DesktopLyrics : Window
             if (_next is null) return;
             dc.DrawGeometry(null, Edge, _next);
             dc.DrawGeometry(Fill, null, _next);
+            if (_third is null) return;
+            dc.DrawGeometry(null, Edge, _third);
+            dc.DrawGeometry(Fill, null, _third);
         }
     }
 }

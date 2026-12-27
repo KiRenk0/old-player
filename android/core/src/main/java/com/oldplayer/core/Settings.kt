@@ -77,11 +77,12 @@ class Settings(context: Context) {
     private var smartCrossfade by flag(false)
     private var skipSilence by flag(false)
     private var volumePercent by number(100)
+    private var smartMix by flag(false)
     var engine: EngineSettings
         get() = EngineSettings(OutputMode.entries.firstOrNull { it.name == outputMode } ?: OutputMode.Standard, crossfade.toDouble(),
             ReplayGainMode.entries.firstOrNull { it.name == gainMode } ?: ReplayGainMode.Off, gainPreamp.toDouble(), (Math.round(speed * 100) / 100.0).coerceIn(0.5, 2.0),
-            pitch.toDouble().coerceIn(-12.0, 12.0), fadeMs.coerceIn(0, 5000), smartCrossfade, skipSilence, volumePercent.coerceIn(10, 100) / 100.0)
-        set(v) { outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f)
+            pitch.toDouble().coerceIn(-12.0, 12.0), fadeMs.coerceIn(0, 5000), smartCrossfade, skipSilence, volumePercent.coerceIn(10, 100) / 100.0, smartMix)
+        set(v) { smartMix = v.smartMix; outputMode = v.output.name; crossfade = v.crossfadeSeconds.toFloat(); gainMode = v.replayGain.name; gainPreamp = v.replayGainPreampDb.toFloat(); speed = v.playbackSpeed.toFloat().coerceIn(0.5f, 2f)
             pitch = v.pitchSemitones.toFloat(); fadeMs = v.fadeMs; smartCrossfade = v.smartCrossfade; skipSilence = v.skipSilence; volumePercent = Math.round(v.volumeLimit * 100).toInt() }
 
     /** The chain as EffectBook writes it, and the presets as SoundPreset does. */
@@ -145,13 +146,16 @@ class Settings(context: Context) {
     private var lyricSpacing by number(100)
     private var lyricBlur by flag(true)
     private var lyricGlow by flag(true)
-    private var lyricTranslation by flag(true)
-    private var lyricRoman by flag(true)
+    /** The lines under each line: how it is spoken, and what it means. */
+    var showReading by flag(true)
+    var showTranslation by flag(true)
+    /** Pinyin under Chinese lyrics: "on", "off", or empty for only when the player speaks English. */
+    var chineseReading by text("")
     var lyricLook: LyricLook
-        get() = LyricLook(lyricScale.coerceIn(50, 250) / 100f, lyricFont, lyricCentered, lyricSpacing.coerceIn(30, 400) / 100f, lyricBlur, lyricGlow, lyricTranslation, lyricRoman)
+        get() = LyricLook(lyricScale.coerceIn(50, 250) / 100f, lyricFont, lyricCentered, lyricSpacing.coerceIn(30, 400) / 100f, lyricBlur, lyricGlow, showTranslation, showReading)
         set(v) {
             lyricScale = Math.round(v.scale * 100); lyricFont = v.font; lyricCentered = v.centered; lyricSpacing = Math.round(v.spacing * 100)
-            lyricBlur = v.blur; lyricGlow = v.glow; lyricTranslation = v.translation; lyricRoman = v.roman
+            lyricBlur = v.blur; lyricGlow = v.glow; showTranslation = v.translation; showReading = v.roman
         }
     /** See SessionWords: what headsets, cars and the notification are told. */
     var sessionWords by text("Off")
