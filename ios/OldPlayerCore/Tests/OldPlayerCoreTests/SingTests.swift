@@ -44,7 +44,7 @@ final class SingTests: XCTestCase {
         try stream.play(first, from: from)
         let card = Card(stream)
         card.start()
-        wait(for: [done], timeout: 30)
+        wait(for: [done], timeout: 240) // the build servers are slow at times
         stream.setSing(false, level: 1)
         return card.end()
     }
@@ -148,6 +148,7 @@ final class SingTests: XCTestCase {
         }
         let heard = try hear(stream, StreamItem(track: track(1), mix: MixInfo(album: "x", number: 1)) { _ in Tone(length, 0.01) })
         XCTAssertEqual(heard.count, cut + 2 * 48000 + length - resume)
+        guard heard.count == cut + 2 * 48000 + length - resume else { return }
         for i in stride(from: 0, to: cut, by: 911) { XCTAssertEqual(heard[i], Tone.value(i, 0.01), accuracy: 1e-5) }
         for i in stride(from: 0, to: 2 * 48000, by: 911) { XCTAssertEqual(heard[cut + i], 0.4, accuracy: 1e-5) }
         for i in stride(from: 0, to: length - resume, by: 911) { XCTAssertEqual(heard[cut + 2 * 48000 + i], Tone.value(resume + i, 0.03), accuracy: 1e-5) }

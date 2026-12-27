@@ -10,6 +10,7 @@ verified: e85faa1
 
 - 两端是手写的平行实现。没有代码生成，没有共用的库。
 - 真正共用的只有 `shared/`：着色器、预设、`plugin-api.js`、`testdata/`。改这里两端同时生效。
+- `shared/mix/smartmix.h`（智能过渡）和 `shared/sing/voice.h`（人声）由 Android 和 iOS 共用，Windows 各有一份 C#。`mix.json`、`readings.json`、`voice.json` 是它们的标准答案，改一边就要核对另一边。
 - `core.json` 是标准答案，覆盖 13 段歌词、歌词动画的逐帧轨迹（`motion`）、1 份 CUE、3 种编码，以及均衡器、限幅、响度和峰值。由 Windows 计算，两端测试都比较。
 
 ## 不变式

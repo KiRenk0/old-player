@@ -162,7 +162,7 @@ private fun Backdrop(look: CarLook, track: Track?) {
             if (image != null) {
                 val side = size.maxDimension * 1.15f
                 drawImage(image, dstOffset = IntOffset(((size.width - side) / 2).toInt(), ((size.height - side) / 2).toInt()), dstSize = IntSize(side.toInt(), side.toInt()), filterQuality = FilterQuality.High)
-            }
+            } else if (look.cover) drawRect(Brush.radialGradient(listOf(look.accent.copy(alpha = 0.55f), Color.Transparent), Offset(size.width * 0.25f, 0f), size.maxDimension * 0.9f)) // no cover: the skin's own light
         }
     }
     Box(Modifier.fillMaxSize().fill(look.wash))

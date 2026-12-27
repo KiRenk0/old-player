@@ -159,7 +159,6 @@ struct CarModeView: View {
         }
         .background { CarBackdrop(look: look, track: store.currentTrack).ignoresSafeArea() }
         .environment(\.colorScheme, look.pale ? .light : .dark)
-        .statusBarHidden(false)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
@@ -233,6 +232,8 @@ private struct CarBackdrop: View {
                 .overlay(Color.black.opacity(look.pale ? 0 : 0.2))
                 .id(ObjectIdentifier(soft))
                 .transition(.opacity)
+            } else if look.cover { // no cover: the skin's own light
+                RadialGradient(colors: [look.accent.opacity(0.55), .clear], center: UnitPoint(x: 0.25, y: 0), startRadius: 0, endRadius: 700)
             }
             Rectangle().fill(look.wash)
         }

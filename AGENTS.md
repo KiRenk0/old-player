@@ -12,7 +12,7 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，版本 1.12.0）
+## 当前状态（2026-12-27，版本 1.13.0）
 
 - **`v1.11.0` 导入流媒体下载（Windows / Android / iOS）**：新增三端 `StreamingDownloads`（共用答案 `shared/testdata/streaming.json`）。Windows `StreamingDialog` 自动查找下载文件夹；Android `StreamingPage` 在常见位置打开文件夹选择器；iOS `StreamingDownloadsView` 从“文件”导入。加密格式只识别、计数、说明原因，不解密。同时修复 Windows 把整个盘符加入曲库、拔掉硬盘后歌曲被移除的问题。自动测试：Windows 170 项通过，Android `:core` 61 项（`SmbTest` 跳过）、`:app` 18 项通过。**没有验证**：真实手机上的下载位置和选择器、iOS 真机。
 
@@ -38,12 +38,16 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
   - 唱歌是真正的人声分离：Spleeter 2-stem 网络随应用离线自带，见 [playback](docs/cards/playback.md)。iOS 播放引擎改为与另外两端同构的 `SongStream`。
   - 歌词动画 `LyricMotion` / `LyricFlow` 三端一致，用 `core.json` 的 `motion` 核对；Selfie Sing 能录 MP4，见 [lyrics](docs/cards/lyrics.md)。
   - Apple 的模型不公开，听感不能保证与 Apple Music 一样。
-- **仍需人工验证**：在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真机实测 **Selfie Sing 的真实摄像头、麦克风录音与回声，人声分离在手机上的速度、耗电和听感**；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
+- **`v1.13.0`：读音行、智能过渡、车载界面（Windows / Android / iOS，车载只有手机端）**：
+  - 歌词读音行在本机实时生成，读音行和翻译行各有开关，见 [lyrics](docs/cards/lyrics.md)。
+  - 智能过渡（默认关）按节拍、和声和人声接歌，见 [playback](docs/cards/playback.md)。“比 Apple Music 更自然”只有客观测量，没有人耳对比。
+  - 车载界面重新设计：8 套皮肤共用一个无边框布局，见 [ui-android](docs/cards/ui-android.md)。上面 CarPlay / CarLife 一段里的旧布局和旧入口已不成立。
+- **仍需人工验证**：智能过渡的听感和手机上的耗电；在手机屏幕上点测音频出声、锁屏后台、Metal 可视化帧率、Cover Flow 手感、切换皮肤与转盘震动强度、AirPlay 2/DLNA 真实设备、Last.fm/ListenBrainz 真实账号与插件；真机实测 **Selfie Sing 的真实摄像头、麦克风录音与回声，人声分离在手机上的速度、耗电和听感**；真车 CarPlay（需 `com.apple.developer.carplay-audio` 签名证书）与真实百度 CarLife / Android Auto 车机；ASIO、USB 比特完美、DoP；Android 真机蓝牙/耗电/小部件/画中画/Android Auto。
 
 ## 接下来做什么
 
 1. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
-2. 在 Windows / Android / iPhone 真机实测 `v1.12.0` 的歌词、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
+2. 在 Windows / Android / iPhone 真机实测 `v1.13.0` 的歌词、读音、智能过渡、唱歌（速度、听感、耗电）和 Selfie Sing 录制。
 
 环境相关待处理：部分测试样本在仓库里没有来源，全新的环境跑不过全部 Windows 测试，见[坑和已知问题](docs/cards/pitfalls.md)。
 

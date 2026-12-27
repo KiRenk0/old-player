@@ -2,7 +2,7 @@
 id: lyrics
 title: 歌词
 when: 改歌词解析、查找或显示
-files: [windows/OldPlayer.Core/Lyrics/LyricMotion.cs, windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
+files: [windows/OldPlayer.Core/Lyrics/Readings.cs, windows/OldPlayer.Core/Lyrics/LyricMotion.cs, windows/OldPlayer.Core/Lyrics/Lyrics.cs, android/core/src/main/java/com/oldplayer/core/lyrics/Lyrics.kt, windows/OldPlayer.App/ViewModels/MainViewModel.cs, android/app/src/main/java/com/oldplayer/app/ui/Ui.kt]
 verified: e85faa1
 ---
 
@@ -20,6 +20,11 @@ verified: e85faa1
 - **显示只有一种样子**，没有样式可选：大字靠左，正在唱的行亮，其余按距离变暗变模糊，停在视图高度的 0.3 处；≥ 4 秒的间奏显示三个点。
 - `LyricMotion`（三端各一份）管行的位置：弹簧 k=100、c=16.7，下面的行依次晚 0.05 秒出发；`LyricFlow` 管词的排版、扫光边缘、字母起伏和发光。界面只测量和绘制：`LyricsView.cs`、`LyricPainter.kt`、`LyricPainter.swift`。
 - 逐词变亮的条件：歌词自带逐字时间，**或者**唱歌已打开（这时由 `KaraokeWords()` 按字词分配时间）。否则整行变亮。
+- **读音行**（三端）：原文下面一行罗马字或拼音，在本机实时生成，结果放在 `LyricLine.Reading`（带逐词时间，与原文的词一起亮）。`Readings` + `shared/readings/readings.dat`（2.4 MB，由 `native/make-readings.py` 生成）。
+  - 日语：缩减的 IPADIC + 维特比 → 平文式罗马字；中文：短语 + 相邻字 → 拼音；韩语：文化观光部式，含音变；俄语、希腊语等按表转写。
+  - 歌词自带罗马字（TTML `x-roman`，或翻译里与生成结果相近的拉丁字母行）时用它，不再重复生成。
+  - 三个开关：`ShowReading`、`ShowTranslation`（默认开）、`ChineseReading`（中文歌词标拼音，默认只在英文界面打开）。入口：歌词旁的“文A”按钮、设置、车载界面的“更多”。前两个进入备份。
+  - 准确率：日语 92.5% 的句子全对（同一测试集上 MeCab 是 92.1%），中文多音字 96.9%。人名、当て字、一字多训仍会错。
 - **Selfie Sing**（三端）：摄像头 + 歌词 + 人声滑块 + 录制 MP4（1280×720 或 720×1280，30 帧）。`TakeMixer` 把“听到的歌”和麦克风按时钟对齐。画面效果只有 `SelfieEffect.All` 四个颜色矩阵。没有摄像头时用模糊封面，没有麦克风时只录歌。文件只存在本机。
   - Windows：`SelfieSingWindow`、`TakeRecorder.cs`（MediaTranscoder）→ `视频\Old Player`。
   - Android：`SelfieStage.kt`（Camera2 → GLES → 屏幕和编码器）、`TakeRecorder.kt`（MediaCodec）→ `Movies/Old Player`。外放时用系统回声消除。
@@ -29,4 +34,5 @@ verified: e85faa1
 
 - 解析规则改动属于算法改动，按 [parity](parity.md) 的步骤更新 `core.json`。
 - LRCLIB 会发送歌名，必须保持默认关闭。
+- 读音算法三端结果必须相同，标准答案 `shared/testdata/readings.json`（`OP_WRITE_TESTDATA=1` 跑 `ReadingTests` 重写）。
 - 查找是异步的，结果到达时要确认当前歌曲没变（Windows 用 `_trackLoad`，Android 用 `collectLatest`）。

@@ -11,7 +11,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 def read(*path):
     found = glob.glob(os.path.join(tools, *path))
     if not found: sys.exit(f"missing {path}")
-    return open(sorted(found)[-1], encoding='utf-8-sig').read()
+    return open(sorted(found)[-1], encoding='utf-8-sig', errors='ignore').read()
 
 
 def from_jar(pattern, name):
@@ -27,6 +27,10 @@ The LGPL parts (FFmpeg, TagLib, TagLibSharp) are separate library files that you
 # name and version, where, licence, holder, source
 PARTS = [
     ("Spleeter, pretrained 2-stem model (weights rounded to 8 bits)", "Windows, Android, iOS", "MIT", "2019-present Deezer SA", "https://github.com/deezer/spleeter"),
+    ("IPA dictionary (mecab-ipadic 2.7.0), shortened, for the readings of Japanese lyrics", "Windows, Android, iOS", "IPADIC licence", "2000-2003 Nara Institute of Science and Technology; Institute for New Generation Computer Technology", "https://github.com/taku910/mecab"),
+    ("pinyin-data, phrase-pinyin-data", "Windows, Android, iOS", "MIT", "2016 mozillazg", "https://github.com/mozillazg/pinyin-data, https://github.com/mozillazg/phrase-pinyin-data"),
+    ("Chinese Polyphones with Pinyin (g2pM), counted", "Windows, Android, iOS", "Apache 2.0", "Kakao Brain", "https://github.com/kakaobrain/g2pM"),
+    ("OpenCC, table of simplified characters", "Windows, Android, iOS", "Apache 2.0", "Carbo Kuo and contributors", "https://github.com/BYVoid/OpenCC"),
     ("FFmpeg 8.1, LGPL shared build by BtbN", "Windows", "LGPL 3.0", "the FFmpeg developers", "https://ffmpeg.org, https://github.com/BtbN/FFmpeg-Builds\n(this build also contains the libraries named there, among them libopenmpt, game-music-emu, soxr and dav1d)"),
     ("FFmpeg 8.1.4, audio only", "Android", "LGPL 2.1 or later", "the FFmpeg developers", "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz"),
     ("libopenmpt 0.8.11", "Android", "BSD 3-Clause", "OpenMPT Project Developers and Contributors, Olivier Lapicque", "https://lib.openmpt.org"),
@@ -72,6 +76,7 @@ LLVM = """As an exception, if, as a result of your compiling your source code, p
 
 TEXTS = [
     ("MIT License (for the parts marked MIT, with the copyright holders named in the list)", MIT),
+    ("IPA dictionary", read('readings/src/mecab/mecab-ipadic/COPYING')),
     ("libopenmpt: BSD 3-Clause", read('openmpt/src/LICENSE')),
     ("Jint: BSD 2-Clause", f"Copyright (c) 2013, Sebastien Ros. All rights reserved.\n\n{BSD_START}\n\n{BSD_END}"),
     ("Acornima: BSD 3-Clause", f"Copyright (c) Adam Simon. All rights reserved.\n\n{BSD_START}\n\n3. Neither the name of Acornima nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\n{BSD_END}"),

@@ -249,6 +249,13 @@ class MainActivity : ComponentActivity() {
                     val navDark = if (ui.inCarMode) dark else (dark || ui.skin == Skin.Iphone)
                     enableEdgeToEdge(style, if (navDark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear))
                 }
+                // The car screen has a clock of its own. A swipe from the edge brings the bars back for a moment.
+                val wide = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+                LaunchedEffect(ui.inCarMode && wide) {
+                    val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (ui.inCarMode && wide) bars.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars()) else bars.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                }
                 val keepAwake = ui.inCarMode || ui.windows.lastOrNull() is com.oldplayer.app.ui.Window.SelfieSing
                 DisposableEffect(keepAwake) {
                     val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON

@@ -74,8 +74,8 @@ Windows 本机没有 Xcode，由 [.github/workflows/ios.yml](../../.github/workf
 1. `swift test --package-path ios/OldPlayerCore`（覆盖 `SharedDataTests`、`LibraryAndVizTests`、`Phase2Tests`、`Phase3Tests`）
 2. `xcodegen generate` 生成 `OldPlayer.xcodeproj`
 3. `xcodebuild` 编译无签名 Release `.app`（`generic/platform=iOS`，`arm64`）
-4. 手动运行时加 `-f look=true`，另有一个任务在模拟器里放一首合成的歌，保存歌词和 Selfie Sing 的截图与录制的短片（产物 `look`）
-5. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`、`voice.bin`
+4. 手动运行时加 `-f look=true`，另有一个任务在模拟器里放一首合成的歌，保存歌词、8 套皮肤的车载界面和 Selfie Sing 的截图与录制的短片（产物 `look`）
+5. 校验 `.ipa` 内必须包含 `OldPlayer`、`Info.plist`、`default.metallib`、`viz-presets.json`、`eq-presets.json`、`plugin-api.js`、`voice.bin`、`readings.dat`
 
 ## 真机实测记录（iPhone 12，iOS 27.4 / `24D5036h`）
 

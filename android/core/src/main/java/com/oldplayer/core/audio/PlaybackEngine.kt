@@ -148,6 +148,8 @@ class PlaybackEngine(
     }
 
     val singState get() = sing.state
+    /** What the last transition was made of, for tests on a device. */
+    @Volatile var lastMix = ""; private set
 
     /** False where the samples must not be touched (bit-perfect) or are not stereo. */
     val canSing get() = !bypass && output.let { it == null || it.channels == 2 }
@@ -388,6 +390,7 @@ class PlaybackEngine(
                         planner = MixPlanner(mixer!!, current.item, current.startedAt, current.gain, coming.item, coming.gain, rate)
                 }
                 if (planner?.done == true) {
+                    lastMix = planner.result.let { j -> "took=${planner.tookMs} rate=$rate " + (j?.run { "cut=$cut frames=${samples.size / 2} resume=$resume beat=$onBeat/$beats" } ?: "none") } + " at=${current.framesRead}"
                     // Null when it is too late, or the listener has jumped past it.
                     join = planner.result?.takeIf { it.cut > current.framesRead }
                     planner = null

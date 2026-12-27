@@ -51,9 +51,11 @@ internal class MixPlanner(private val mixer: Mixer, private val first: PlayItem,
     private val stop = AtomicBoolean()
     @Volatile var done = false; private set
     @Volatile var result: Transition? = null; private set
+    @Volatile var tookMs = 0L; private set
 
     init {
         thread(name = "mix", isDaemon = true, priority = Thread.MIN_PRIORITY + 1) {
+            val began = System.nanoTime()
             try {
                 // Read the same way as the engine did, the first item gives the very same samples.
                 val tail = read(first, from, firstGain, TAIL_SECONDS, true)
@@ -62,6 +64,7 @@ internal class MixPlanner(private val mixer: Mixer, private val first: PlayItem,
             } catch (_: ReadCancelled) {
             } catch (e: IOException) { ErrorLog.write("mix", e.message ?: "$e", e)
             } catch (e: OutOfMemoryError) { ErrorLog.write("mix", "memory", e) }
+            tookMs = (System.nanoTime() - began) / 1_000_000
             done = true
         }
     }
