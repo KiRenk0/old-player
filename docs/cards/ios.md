@@ -55,7 +55,7 @@ ios/
     ├── Assets.xcassets/         # AppIcon.appiconset（1024×1024 不透明 RGB AppIcon-1024.png → Assets.car）
     ├── Engine/                  # 双卡座 AVAudioEngine（含系统音乐引擎回退）、MediaLibrarySync（含 512 MB PCM .caf 缓存）、CastMediaServer、KeychainStore、RemoteAudioCache、PluginManager、扫描器、设置
     ├── Visuals/                 # Metal 着色器（OldPlayerViz.metal）+ MTKView 渲染器
-    ├── Engine/LibraryShelf.swift、UI/LibraryParts.swift  # 更多视图、筛选、分组、播放列表文件夹、多队列（1.12，尚未编译验证）
+    ├── Engine/LibraryShelf.swift、UI/LibraryParts.swift  # 更多视图、筛选、分组、播放列表文件夹、多队列（1.12，已编译，界面尚未在真机上看过）
     ├── UI/                      # SharedUI（AirPlayRoutePicker/TrackInfoSheet/IndexStrip/BatchSelectionBar）、CoverFlowView、SettingsSheet、YearReportView、ToolsSheets（含 CastSheetView 与官方插件目录）
     └── Skins/                   # IphoneSkin（多选 + A-Z 索引条）、IpodSkin（6/7 代拉丝铝原版风格 + UIKit 原生低延迟转盘防误触/惯性滚动/真实电量/菱形拖进度）、WmpSkin（WMP 9/10/11/12、Winamp、Zune + 插件配色）
 ```

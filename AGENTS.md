@@ -18,7 +18,7 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
   - 三端内核：`TitleFormat`、`TrackQuery`、`LibraryViews`、`LibraryRules`、`TagSet`，数据库 v4，备份和 WebDAV 同步。标准答案在 `shared/testdata/query.json`、`views.json`。写法说明见 [search.md](docs/search.md)。
   - 三端界面：文件夹等五种新视图、筛选、分组、播放列表文件夹和标签页、多队列、歌曲信息、“曲库显示”规则。Windows 另有自定义列和勾选框，手机上改为“第二行内容”。入口都放在现有菜单里。
   - 测试（合并 1.11.0 之后）：Windows 178/178；Android `:core` 72 项（`SmbTest` 跳过）、`:app` 22 项，全部通过。Android 默认界面与 1.10.0 逐像素比较，只多了新入口。
-  - **iOS 没有编译过**：本机没有 Swift 编译器，只用语法解析器查过，类型错误查不出来。要推送后由 GitHub Actions 验证。没有在真实手机上看过。
+  - iOS：GitHub Actions 编译成功，`swift test` 46 项通过（提交 `e6b8cdd`）。**界面没有看过**，没有在模拟器或真实手机上运行过。Android 也没有在真实手机上看过。
   - **合并时注意**：主文件夹 `F:\old player` 里有别人未提交的车载界面改动，与这个分支都改了 `Ui.kt`、`SettingsPages.kt`、`Music.kt`、`PlaybackService.kt`、`PlayerStore.swift`、`AppSettings.swift`、`AudioEngineController.swift`、`SettingsSheet.swift`、`OldPlayerApp.swift`、本文件、`map.md` 和 `roadmap.md`。主文件夹里还有 27 个本阶段文件的旧副本，以工作树的版本为准。
 - **`v1.11.0` 导入流媒体下载（Windows / Android / iOS）**：新增三端 `StreamingDownloads`（共用答案 `shared/testdata/streaming.json`）。Windows `StreamingDialog` 自动查找下载文件夹；Android `StreamingPage` 在常见位置打开文件夹选择器；iOS `StreamingDownloadsView` 从“文件”导入。加密格式只识别、计数、说明原因，不解密。同时修复 Windows 把整个盘符加入曲库、拔掉硬盘后歌曲被移除的问题。自动测试：Windows 170 项通过，Android `:core` 61 项（`SmbTest` 跳过）、`:app` 18 项通过。**没有验证**：真实手机上的下载位置和选择器、iOS 真机。
 - 已添加项目许可证 [LICENSE](LICENSE)：**MIT + NO CLAUDE License (MITNC-1.0)**（`LicenseRef-MITNC-1.0`，保留源码、排除 Anthropic / Claude 及其关联方）。
@@ -50,7 +50,7 @@ native/     工具链、打包、发布脚本   docs/      wiki、cards、插件
 
 ## 接下来做什么
 
-1. 看 `library-query` 分支的 iOS 编译结果并修正错误。用户检查 1.12 后，与车载界面的改动一起合并到 `main`。
+1. 用户检查 1.12，并在 iPhone 上看一遍新界面。之后与车载界面的改动一起合并到 `main`。
 2. 开始第二阶段（1.13：音效链与播放控制）。`bookmarks` 表和 `resume_ms` 列已经建好，还没有界面。
 3. 发布前把 `VERSION`、`ios/project.yml` 的版本号改成 1.12.0。
 4. 在真实 Android 手机上核对各流媒体软件的下载位置（`StreamingDownloads.kt` 的 `places`），不对就改。
