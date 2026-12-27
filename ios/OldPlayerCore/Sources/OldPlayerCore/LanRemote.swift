@@ -26,6 +26,10 @@ public final class LanAuth {
         return tokens.contains(token)
     }
 
+    public func revokeAll() {
+        tokens.removeAll()
+    }
+
     public func isRouteAllowed(_ path: String) -> Bool {
         let low = path.lowercased()
         if low.hasPrefix("/api/library") || low.hasPrefix("/api/stream/") || low.hasPrefix("/api/cover/") {

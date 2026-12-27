@@ -162,4 +162,26 @@ public enum PodcastParser {
     }
 }
 
+public enum RadioPodcastStore {
+    public static func readStations(_ json: String) -> [RadioStation] {
+        guard !json.isEmpty, let data = json.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([RadioStation].self, from: data)) ?? []
+    }
+
+    public static func writeStations(_ stations: [RadioStation]) -> String {
+        guard let data = try? JSONEncoder().encode(stations), let s = String(data: data, encoding: .utf8) else { return "[]" }
+        return s
+    }
+
+    public static func readFeeds(_ json: String) -> [PodcastFeed] {
+        guard !json.isEmpty, let data = json.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([PodcastFeed].self, from: data)) ?? []
+    }
+
+    public static func writeFeeds(_ feeds: [PodcastFeed]) -> String {
+        guard let data = try? JSONEncoder().encode(feeds), let s = String(data: data, encoding: .utf8) else { return "[]" }
+        return s
+    }
+}
+
 private extension String { var nilIfEmpty: String? { isEmpty ? nil : self } }
