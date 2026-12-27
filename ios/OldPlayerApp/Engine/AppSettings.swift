@@ -148,6 +148,44 @@ final class AppSettings: ObservableObject {
     @Published var singVocalLevel: Float {
         didSet { defaults.set(singVocalLevel, forKey: Keys.singVocalLevel) }
     }
+    /// The chain as `EffectBook` writes it, and the presets as `SoundPreset` does.
+    @Published var effects: String {
+        didSet { defaults.set(effects, forKey: Keys.effects) }
+    }
+    @Published var soundPresets: String {
+        didSet { defaults.set(soundPresets, forKey: Keys.soundPresets) }
+    }
+    @Published var pitchSemitones: Double {
+        didSet { defaults.set(pitchSemitones, forKey: Keys.pitchSemitones) }
+    }
+    @Published var fadeMs: Int {
+        didSet { defaults.set(fadeMs, forKey: Keys.fadeMs) }
+    }
+    @Published var smartCrossfade: Bool {
+        didSet { defaults.set(smartCrossfade, forKey: Keys.smartCrossfade) }
+    }
+    @Published var skipSilence: Bool {
+        didSet { defaults.set(skipSilence, forKey: Keys.skipSilence) }
+    }
+    /// What the volume control reaches at its end, from 0.1 to 1.
+    @Published var volumeLimit: Double {
+        didSet { defaults.set(volumeLimit, forKey: Keys.volumeLimit) }
+    }
+    /// Whether the song marked in a list is played next.
+    @Published var followCursor: Bool {
+        didSet { defaults.set(followCursor, forKey: Keys.followCursor) }
+    }
+    @Published var rememberPlaces: PlaceMemory {
+        didSet { defaults.set(rememberPlaces.rawValue, forKey: Keys.rememberPlaces) }
+    }
+    /// Names of the presets that come with an output device, by its id.
+    @Published var deviceSounds: [String: String] {
+        didSet { defaults.set(deviceSounds, forKey: Keys.deviceSounds) }
+    }
+    var soundDevice: String {
+        get { defaults.string(forKey: Keys.soundDevice) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.soundDevice) }
+    }
 
     var ignoredUpdateVersion: String {
         get { defaults.string(forKey: Keys.ignoredUpdateVersion) ?? "" }
@@ -217,6 +255,17 @@ final class AppSettings: ObservableObject {
         static let syncMediaLibraryPlaylists = "op.syncMediaLibraryPlaylists"
         static let autoCheckUpdates = "op.autoCheckUpdates"
         static let singVocalLevel = "op.singVocalLevel"
+        static let effects = "op.effects"
+        static let soundPresets = "op.soundPresets"
+        static let pitchSemitones = "op.pitchSemitones"
+        static let fadeMs = "op.fadeMs"
+        static let smartCrossfade = "op.smartCrossfade"
+        static let skipSilence = "op.skipSilence"
+        static let volumeLimit = "op.volumeLimit"
+        static let followCursor = "op.followCursor"
+        static let rememberPlaces = "op.rememberPlaces"
+        static let deviceSounds = "op.deviceSounds"
+        static let soundDevice = "op.soundDevice"
         static let ignoredUpdateVersion = "op.ignoredUpdateVersion"
         static let lastQueueUris = "op.lastQueueUris"
         static let lastQueueIndex = "op.lastQueueIndex"
@@ -280,5 +329,15 @@ final class AppSettings: ObservableObject {
         self.autoCheckUpdates = defaults.bool(forKey: Keys.autoCheckUpdates)
         let savedVocal = defaults.object(forKey: Keys.singVocalLevel) as? Float ?? 0.15
         self.singVocalLevel = min(1.0, max(0.0, savedVocal))
+        self.effects = defaults.string(forKey: Keys.effects) ?? ""
+        self.soundPresets = defaults.string(forKey: Keys.soundPresets) ?? ""
+        self.pitchSemitones = min(12, max(-12, defaults.double(forKey: Keys.pitchSemitones)))
+        self.fadeMs = min(5000, max(0, defaults.integer(forKey: Keys.fadeMs)))
+        self.smartCrossfade = defaults.bool(forKey: Keys.smartCrossfade)
+        self.skipSilence = defaults.bool(forKey: Keys.skipSilence)
+        self.volumeLimit = min(1, max(0.1, defaults.object(forKey: Keys.volumeLimit) as? Double ?? 1))
+        self.followCursor = defaults.bool(forKey: Keys.followCursor)
+        self.rememberPlaces = PlaceMemory(rawValue: defaults.string(forKey: Keys.rememberPlaces) ?? "") ?? .off
+        self.deviceSounds = defaults.dictionary(forKey: Keys.deviceSounds) as? [String: String] ?? [:]
     }
 }

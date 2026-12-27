@@ -508,6 +508,12 @@ struct IphoneSkin: View {
             Menu { QueuesMenu() } label: {
                 Label(Tr("播放队列", "Queues"), systemImage: "list.number")
             }
+            Menu { LoopMenu(sound: store.sound) } label: {
+                Label(Tr("片段循环 (A-B)", "Repeat a Passage (A-B)"), systemImage: "repeat")
+            }
+            Menu { BookmarkMenu(sound: store.sound) } label: {
+                Label(Tr("书签", "Bookmarks"), systemImage: "bookmark")
+            }
             Button {
                 Task { await store.syncMediaLibrary(enableIfNeeded: true) }
             } label: {

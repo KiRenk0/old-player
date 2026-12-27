@@ -24,6 +24,8 @@ public final class PlaybackQueue {
     public var sleepStopAfterTrack: Bool = false
 
     private var shuffleOrder: [Int] = []
+    /// The entry to come next whatever the order says, once.
+    private var marked: UInt64?
 
     public init() {}
 
@@ -77,6 +79,16 @@ public final class PlaybackQueue {
         rebuildShuffleOrder()
     }
 
+    /// Makes a song the next one. It gets a place right after the current one when it is not in the queue.
+    public func mark(_ track: Track) {
+        if let there = items.first(where: { $0.track.id == track.id && $0.track.uri == track.uri }) {
+            marked = there.key
+            return
+        }
+        marked = nextKey
+        addNext(track)
+    }
+
     public func move(from source: Int, to destination: Int) {
         guard source >= 0, source < items.count, destination >= 0, destination < items.count, source != destination else { return }
         let moving = items.remove(at: source)
@@ -120,6 +132,7 @@ public final class PlaybackQueue {
         guard !items.isEmpty, let cur = currentIndex else { return nil }
         if !manual && sleepStopAfterTrack { return nil }
         if !manual && repeatMode == .one { return cur }
+        if let marked, let at = items.firstIndex(where: { $0.key == marked }), at != cur { return at }
 
         if shuffle && items.count > 1 {
             if let pos = shuffleOrder.firstIndex(of: cur) {
@@ -143,6 +156,7 @@ public final class PlaybackQueue {
         }
         guard let next = peekNextIndex(manual: manual) else { return nil }
         currentIndex = next
+        if items[next].key == marked { marked = nil }
         return items[next]
     }
 

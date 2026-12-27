@@ -19,12 +19,22 @@ public struct BackupSettings: Codable, Equatable, Sendable {
     public var wheelClicks: Bool?
     public var vizLowRes: Bool?
     public var wheelHapticIntensity: Double?
+    public var pitchSemitones: Double?
+    public var fadeMs: Int?
+    public var smartCrossfade: Bool?
+    public var skipSilence: Bool?
+    public var volumeLimit: Double?
+    public var rememberPlaces: String?
+    public var followCursor: Bool?
+    public var effects: String?
+    public var soundPresets: String?
 
     enum CodingKeys: String, CodingKey {
         case skin, viz, language, eqEnabled, eqPreamp, eqGains, replayGain, replayGainPreampDb
         case crossfadeSeconds, playbackSpeed, onlineLyrics, onlineCovers, lyricOffsetMs, shuffle
         case repeatMode = "repeat"
         case wheelClicks, vizLowRes, wheelHapticIntensity
+        case pitchSemitones, fadeMs, smartCrossfade, skipSilence, volumeLimit, rememberPlaces, followCursor, effects, soundPresets
     }
 
     public init(
@@ -33,7 +43,9 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         replayGain: String? = nil, replayGainPreampDb: Double? = nil, crossfadeSeconds: Double? = nil,
         playbackSpeed: Double? = nil, onlineLyrics: Bool? = nil, onlineCovers: Bool? = nil,
         lyricOffsetMs: Int? = nil, shuffle: Bool? = nil, repeatMode: String? = nil,
-        wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil
+        wheelClicks: Bool? = nil, vizLowRes: Bool? = nil, wheelHapticIntensity: Double? = nil,
+        pitchSemitones: Double? = nil, fadeMs: Int? = nil, smartCrossfade: Bool? = nil, skipSilence: Bool? = nil, volumeLimit: Double? = nil,
+        rememberPlaces: String? = nil, followCursor: Bool? = nil, effects: String? = nil, soundPresets: String? = nil
     ) {
         self.skin = skin; self.viz = viz; self.language = language
         self.eqEnabled = eqEnabled; self.eqPreamp = eqPreamp; self.eqGains = eqGains
@@ -43,6 +55,15 @@ public struct BackupSettings: Codable, Equatable, Sendable {
         self.lyricOffsetMs = lyricOffsetMs; self.shuffle = shuffle; self.repeatMode = repeatMode
         self.wheelClicks = wheelClicks; self.vizLowRes = vizLowRes
         self.wheelHapticIntensity = wheelHapticIntensity
+        self.pitchSemitones = pitchSemitones
+        self.fadeMs = fadeMs
+        self.smartCrossfade = smartCrossfade
+        self.skipSilence = skipSilence
+        self.volumeLimit = volumeLimit
+        self.rememberPlaces = rememberPlaces
+        self.followCursor = followCursor
+        self.effects = effects
+        self.soundPresets = soundPresets
     }
 }
 

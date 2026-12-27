@@ -1,0 +1,13 @@
+{
+  "stored": [
+    {"name": " Headphones ", "effects": [{"kind": "Crossfeed", "on": true, "values": {"amount": 40, "nonsense": 3}}, {"kind": "FromTheFuture"}, {"kind": "Equalizer"}], "eqOn": true, "eqPreamp": -3.5, "eqGains": [1, 2, 99, "x", 0], "peqOn": true, "peqName": "HD 600", "peqPreamp": -6.2, "peqBands": [{"kind": "Peaking", "freq": 105, "gain": 2.5, "q": 0.7}, {"kind": "Notch", "freq": 50}, {"kind": "HighShelf", "freq": 10000, "gain": -1, "q": 0.71, "on": false}]},
+    {"name": "Headphones"}, {"name": ""}, 7,
+    {"name": "Plain"},
+    {"name": "Room", "effects": [{"kind": "Convolution", "on": false, "values": {"gain": -100}, "file": "room.wav"}]}
+  ],
+  "read": [
+    {"name": "Headphones", "effects": [{"kind": "Crossfeed", "on": true, "values": {"amount": 40}}, {"kind": "Equalizer", "on": true}, {"kind": "Parametric", "on": true}], "eqOn": true, "eqPreamp": -3.5, "eqGains": [1, 2, 12, 0, 0, 0, 0, 0, 0, 0], "peqOn": true, "peqName": "HD 600", "peqPreamp": -6.2, "peqBands": [{"kind": "Peaking", "freq": 105, "gain": 2.5, "q": 0.7, "on": true}, {"kind": "HighShelf", "freq": 10000, "gain": -1, "q": 0.71, "on": false}]},
+    {"name": "Plain", "effects": [{"kind": "Equalizer", "on": true}, {"kind": "Parametric", "on": true}], "eqOn": false, "eqPreamp": 0, "eqGains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "peqOn": false, "peqName": "", "peqPreamp": 0, "peqBands": []},
+    {"name": "Room", "effects": [{"kind": "Equalizer", "on": true}, {"kind": "Parametric", "on": true}, {"kind": "Convolution", "on": false, "values": {"gain": -30}, "file": "room.wav"}], "eqOn": false, "eqPreamp": 0, "eqGains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "peqOn": false, "peqName": "", "peqPreamp": 0, "peqBands": []}
+  ]
+}

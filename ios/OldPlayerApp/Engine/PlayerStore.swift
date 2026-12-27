@@ -85,6 +85,7 @@ final class PlayerStore: ObservableObject {
     private let scanner = LibraryScanner()
     private(set) var db: LibraryDb?
     private(set) lazy var shelf = LibraryShelf(store: self)
+    private(set) lazy var sound = SoundBook(store: self)
 
     /// The songs to show; `everyTrack` has the hidden ones too.
     @Published private(set) var tracks: [Track] = []
@@ -171,8 +172,8 @@ final class PlayerStore: ObservableObject {
 
         audio.applyEq(enabled: settings.eqEnabled, preampDb: settings.eqPreampDb, gainsDb: settings.eqGains)
         audio.applyParametricEq(enabled: settings.parametricEqEnabled, profile: AutoEqParser.parse(settings.parametricEqText))
-        audio.applySpeed(settings.playbackSpeed)
-        audio.applyVolume(settings.volume)
+        audio.applySpeed(settings.playbackSpeed, semitones: settings.pitchSemitones)
+        audio.applyVolume(loudness)
         audio.applyCrossfade(seconds: settings.crossfadeSeconds)
         audio.applyReplayGainPreamp(db: settings.replayGainPreampDb)
         audio.applySing(enabled: false, vocalLevel: settings.singVocalLevel)
@@ -180,6 +181,7 @@ final class PlayerStore: ObservableObject {
         lastFmPendingCount = lastFmScrobbler.pendingCount
 
         wireAudioCallbacks()
+        sound.start()
         pluginManager.attach(store: self)
         settings.objectWillChange
             .sink { [weak publisher = objectWillChange] _ in
@@ -246,8 +248,10 @@ final class PlayerStore: ObservableObject {
         }
         audio.onTrackFinished = { [weak self] in
             guard let self else { return }
+            if let ended = self.currentTrack { self.sound.leave(ended, at: nil) }
+            self.sound.claimCursor()
             if let next = self.queue.advance(manual: false) {
-                self.startEntry(next, startMs: 0)
+                self.startEntry(next, leaving: false)
             } else {
                 self.sleepStopAfterTrack = self.queue.sleepStopAfterTrack
                 self.audio.stop()
@@ -256,6 +260,8 @@ final class PlayerStore: ObservableObject {
         }
         audio.onGaplessTransition = { [weak self] track in
             guard let self else { return }
+            if let ended = self.currentTrack { self.sound.leave(ended, at: nil) }
+            self.sound.songChanged()
             if let advanced = self.queue.advance(manual: false) {
                 self.syncQueuePublished()
                 self.currentTrack = advanced.track
@@ -268,7 +274,9 @@ final class PlayerStore: ObservableObject {
             }
         }
         audio.onNextTrackQuery = { [weak self] in
-            guard let self, let idx = self.queue.peekNextIndex(manual: false) else { return nil }
+            guard let self else { return nil }
+            self.sound.claimCursor()
+            guard let idx = self.queue.peekNextIndex(manual: false) else { return nil }
             return self.queue.items[idx].track
         }
         audio.onScrobble = { [weak self] track, listenedMs in
@@ -360,19 +368,20 @@ final class PlayerStore: ObservableObject {
 
     // MARK: - Playback Controls
 
-    func play(tracks list: [Track], startIndex: Int = 0) {
+    /// Begins at `startMs`, or without it where the song was left if it remembers that.
+    func play(tracks list: [Track], startIndex: Int = 0, startMs: Int64? = nil) {
         guard !list.isEmpty else { return }
         queue.setQueue(list, startIndex: startIndex)
         syncQueuePublished()
         if let entry = queue.current {
-            startEntry(entry, startMs: 0)
+            startEntry(entry, startMs: startMs)
         }
     }
 
     func playEntry(_ entry: QueueEntry) {
         if let e = queue.playEntry(key: entry.key) {
             syncQueuePublished()
-            startEntry(e, startMs: 0)
+            startEntry(e)
         }
     }
 
@@ -402,12 +411,13 @@ final class PlayerStore: ObservableObject {
     }
 
     func nextTrack() {
+        sound.claimCursor()
         guard let next = queue.advance(manual: true) else { return }
         if let left = currentTrack, LibraryDb.countsAsSkip(listenedMs: audio.takeUncountedMs(), durationMs: left.durationMs) {
             try? db?.recordSkip(id: left.id)
         }
         syncQueuePublished()
-        startEntry(next, startMs: 0)
+        startEntry(next)
     }
 
     func previousTrack() {
@@ -417,7 +427,7 @@ final class PlayerStore: ObservableObject {
         }
         guard let prev = queue.stepBack() else { return }
         syncQueuePublished()
-        startEntry(prev, startMs: 0)
+        startEntry(prev)
     }
 
     func seek(toMs: Int64) {
@@ -448,8 +458,11 @@ final class PlayerStore: ObservableObject {
     func setVolume(_ value: Float) {
         let v = min(1.0, max(0.0, value))
         settings.volume = v
-        audio.applyVolume(v)
+        audio.applyVolume(loudness)
     }
+
+    /// What the volume control comes to under its limit.
+    var loudness: Float { settings.volume * Float(settings.volumeLimit) }
 
     func addNext(_ track: Track) {
         queue.addNext(track)
@@ -478,6 +491,7 @@ final class PlayerStore: ObservableObject {
     }
 
     func clearQueue() {
+        if let left = currentTrack, playbackState != .stopped { sound.leave(left, at: positionMs) }
         queue.clear()
         syncQueuePublished()
         audio.stop()
@@ -489,7 +503,11 @@ final class PlayerStore: ObservableObject {
         persistQueueState()
     }
 
-    private func startEntry(_ entry: QueueEntry, startMs: Int64) {
+    /// `leaving` is false when the song before was heard to its end.
+    private func startEntry(_ entry: QueueEntry, startMs wanted: Int64? = nil, leaving: Bool = true) {
+        if leaving, let left = currentTrack, playbackState != .stopped { sound.leave(left, at: positionMs) }
+        let startMs = wanted ?? sound.place(of: entry.track)
+        sound.songChanged()
         remotePlayTask?.cancel()
         mediaLibraryPlayTask?.cancel()
         openingKey = nil
@@ -1007,7 +1025,12 @@ final class PlayerStore: ObservableObject {
 
     func setPlaybackSpeed(_ speed: Double) {
         settings.playbackSpeed = speed
-        audio.applySpeed(speed)
+        audio.applySpeed(speed, semitones: settings.pitchSemitones)
+    }
+
+    func setPitch(_ semitones: Double) {
+        settings.pitchSemitones = min(12, max(-12, semitones))
+        audio.applySpeed(settings.playbackSpeed, semitones: settings.pitchSemitones)
     }
 
     func stepVizPreset(by delta: Int) {
@@ -1068,7 +1091,16 @@ final class PlayerStore: ObservableObject {
             repeatMode: settings.repeatMode.rawValue,
             wheelClicks: settings.wheelClicks,
             vizLowRes: settings.vizLowRes,
-            wheelHapticIntensity: settings.wheelHapticIntensity
+            wheelHapticIntensity: settings.wheelHapticIntensity,
+            pitchSemitones: settings.pitchSemitones,
+            fadeMs: settings.fadeMs,
+            smartCrossfade: settings.smartCrossfade,
+            skipSilence: settings.skipSilence,
+            volumeLimit: settings.volumeLimit,
+            rememberPlaces: settings.rememberPlaces.rawValue,
+            followCursor: settings.followCursor,
+            effects: EffectBook.write(sound.effects),
+            soundPresets: SoundPreset.write(sound.presets)
         )
         return (try? Backup.exportJson(db: db, settings: s)) ?? "{}"
     }
@@ -1096,7 +1128,20 @@ final class PlayerStore: ObservableObject {
             if let hi = s.wheelHapticIntensity { settings.wheelHapticIntensity = min(1.0, max(0.0, hi)) }
             if let lr = s.vizLowRes { settings.vizLowRes = lr }
             updateEq()
+            if let v = s.fadeMs { settings.fadeMs = min(5000, max(0, v)) }
+            if let v = s.smartCrossfade { settings.smartCrossfade = v }
+            if let v = s.skipSilence { settings.skipSilence = v }
+            sound.applyTransitions()
+            if let v = s.pitchSemitones { setPitch(v) }
+            if let v = s.volumeLimit {
+                settings.volumeLimit = min(1, max(0.1, v))
+                setVolume(settings.volume)
+            }
+            if let v = s.rememberPlaces.flatMap(PlaceMemory.init(rawValue:)) { settings.rememberPlaces = v }
+            if let v = s.followCursor { settings.followCursor = v }
+            sound.restore(effects: s.effects, presets: s.soundPresets)
             reloadFromDb()
+            sound.reloadBookmarks()
             toast(Tr("已恢复：匹配 \(res.tracksMatched) 首，列表 \(res.playlistsRestored)", "Restored: \(res.tracksMatched) tracks, \(res.playlistsRestored) playlists"))
         } catch {
             ErrorLog.shared.record("BackupRestore", error.localizedDescription)

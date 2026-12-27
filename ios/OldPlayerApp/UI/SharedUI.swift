@@ -337,6 +337,10 @@ struct TrackContextMenuContent: View {
         } label: {
             Label(Tr("歌曲信息", "Track Info"), systemImage: "info.circle")
         }
+        if track.id == store.currentTrack?.id {
+            Menu(Tr("片段循环 (A-B)", "Repeat a Passage (A-B)")) { LoopMenu(sound: store.sound) }
+            Menu(Tr("书签", "Bookmarks")) { BookmarkMenu(sound: store.sound) }
+        }
         if !store.playlists.isEmpty {
             Menu(Tr("添加到播放列表", "Add to Playlist")) {
                 ForEach(store.playlists) { pl in

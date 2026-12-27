@@ -170,6 +170,13 @@ struct SettingsSheet: View {
                         set: { store.setPlaybackSpeed($0) }
                     ), in: 0.5...2.0, step: 0.05)
 
+                    NavigationLink { EffectsView(sound: store.sound) } label: {
+                        Label(Tr("音效：效果链与预设", "Effects: Chain & Presets"), systemImage: "slider.horizontal.3")
+                    }
+                    NavigationLink { PlaybackView(sound: store.sound) } label: {
+                        Label(Tr("播放：衔接、音高、续播、书签", "Playback: Joins, Pitch, Places, Bookmarks"), systemImage: "repeat")
+                    }
+
                     Picker(Tr("响度均衡 (ReplayGain)", "ReplayGain"), selection: Binding(
                         get: { store.settings.replayGainMode },
                         set: { store.settings.replayGainMode = $0 }

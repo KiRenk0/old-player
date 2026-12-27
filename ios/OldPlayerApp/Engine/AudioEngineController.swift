@@ -265,9 +265,8 @@ final class AudioEngineController {
     }
     private nonisolated static let setting = DispatchQueue(label: "com.oldplayer.effects", qos: .userInitiated)
 
-    /// Impulse responses lie in the folder of the app, under their name.
     private nonisolated static func impulse(_ file: String, rate: Int) -> [[Float]]? {
-        let url = LibraryScanner.documentsDirectory().appendingPathComponent(file)
+        let url = SoundBook.impulseUrl(file)
         guard let source = try? FileSource(url: url, rate: rate) else { return nil }
         let most = rate * 10
         var stereo = [Float](repeating: 0, count: 4096 * 2), left: [Float] = [], right: [Float] = []

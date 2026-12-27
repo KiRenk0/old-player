@@ -670,6 +670,7 @@ struct IpodSkin: View {
             let maxIdx = max(0, stack[last].items.count - 1)
             let next = min(maxIdx, max(0, stack[last].selectedIndex + steps))
             stack[last].selectedIndex = next
+            if stack[last].items.indices.contains(next), !stack[last].items[next].leads, let song = stack[last].items[next].coverTrack { store.sound.setCursor(song) }
         case .flow:
             guard !store.albums.isEmpty else { return }
             if flowFlipped {
@@ -1071,6 +1072,19 @@ struct IpodSkin: View {
                 }
             },
             PodItem(title: Tr("播放队列", "Queues"), leads: true) { push(queuesMenu()) },
+            PodItem(title: Tr("片段循环 (A-B)", "Repeat A-B"), leads: true) {
+                push(PodMenuScreen(title: Tr("片段循环", "Repeat A-B"), wide: true, items: [
+                    PodItem(title: Tr("从这里开始", "Start Here"), value: { store.sound.loopText }) { store.sound.markLoopStart() },
+                    PodItem(title: Tr("到这里为止", "End Here")) { store.sound.markLoopEnd() },
+                    PodItem(title: Tr("取消循环", "Stop Repeating")) { store.sound.clearLoop() }
+                ]))
+            },
+            PodItem(title: Tr("书签", "Bookmarks"), leads: true) {
+                let own = store.sound.bookmarks.filter { $0.trackId == store.currentTrack?.id }
+                push(PodMenuScreen(title: Tr("书签", "Bookmarks"), wide: true, items: [
+                    PodItem(title: Tr("在这里加书签", "Bookmark This Place")) { store.sound.addBookmark() }
+                ] + own.map { b in PodItem(title: "\(Track.formatTime(ms: b.positionMs))  \(b.name)") { store.sound.open(b) } }))
+            },
             PodItem(title: Tr("歌曲信息", "Track Info"), leads: true) { store.infoTrack = store.currentTrack },
             PodItem(title: Tr("皮肤", "Skin"), leads: true) {
                 push(PodMenuScreen(
