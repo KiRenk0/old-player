@@ -81,6 +81,8 @@ public final class SongStream: @unchecked Sendable {
         var framesRead: Int // frames since the item's start
         let seconds: Double
         let startedAt: Double
+        /// The same song played twice is two of these.
+        let id = UUID()
 
         init(item: StreamItem, rate: Int, from: Double) throws {
             self.item = item
@@ -108,6 +110,7 @@ public final class SongStream: @unchecked Sendable {
         let itemFrame: Int
         let track: Track
         let seconds: Double
+        let voice: UUID
     }
 
     private static let block = 2048
@@ -202,7 +205,7 @@ public final class SongStream: @unchecked Sendable {
             drained = false
             endRaised = false
             segments = []
-            audible = Segment(atFrame: 0, itemFrame: Int(from * Double(rate)), track: item.track, seconds: first.seconds)
+            audible = Segment(atFrame: 0, itemFrame: Int(from * Double(rate)), track: item.track, seconds: first.seconds, voice: first.id)
             lastRender = (0, 0)
             playing = !paused
             lock.broadcast()
@@ -367,18 +370,18 @@ public final class SongStream: @unchecked Sendable {
             // The tempo changes on the way, so the place is told anew all the time.
             while place < join.places.count, join.places[place].at <= at {
                 let p = join.places[place], v = p.second ? second : first
-                locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: p.itemFrame, track: v.item.track, seconds: v.seconds)) } }
+                locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: p.itemFrame, track: v.item.track, seconds: v.seconds, voice: v.id)) } }
                 place += 1
             }
             let count = min(Self.block, frames - at)
             join.samples.withUnsafeBufferPointer { write($0.baseAddress! + 2 * at, count, mine) }
             at += count
         }
-        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: second.framesRead, track: second.item.track, seconds: second.seconds)) } }
+        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: second.framesRead, track: second.item.track, seconds: second.seconds, voice: second.id)) } }
     }
 
     private func addSegment(_ v: Voice, _ mine: Int) {
-        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: 0, track: v.item.track, seconds: v.seconds)) } }
+        locked { if epoch == mine { segments.append(Segment(atFrame: written, itemFrame: 0, track: v.item.track, seconds: v.seconds, voice: v.id)) } }
     }
 
     /// How far decoding may run ahead of what is heard. The voice takes about a second of future to tell apart.
@@ -592,8 +595,9 @@ public final class SongStream: @unchecked Sendable {
 
             var started: Segment?
             while let first = segments.first, first.atFrame <= read {
+                // Inside a transition the place is told anew all the time; only another song has started.
+                if audible?.voice != first.voice { started = first }
                 audible = first
-                started = first
                 segments.removeFirst()
             }
             let mine = epoch

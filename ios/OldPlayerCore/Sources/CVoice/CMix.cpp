@@ -13,7 +13,7 @@ OPMix* op_mix_make(const void* model, size_t size, const float* first, int first
     try {
         std::unique_ptr<voice::Separator> cutter;
         const mix::Voices voices = [&](const float* stereo, int frames) -> mix::Floats {
-            if (!model) return {}; // songs can be joined without it
+            if (!model || size == 0) return {}; // songs can be joined without it
             if (!cutter) cutter = std::make_unique<voice::Separator>(static_cast<const uint8_t*>(model), size, rate);
             return mix::splitVoice(*cutter, stereo, frames, &stop->set);
         };
