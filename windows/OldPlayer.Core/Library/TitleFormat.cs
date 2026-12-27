@@ -24,7 +24,9 @@ public sealed class TitleFormat
     {
         public readonly Track Track = track;
         public readonly FormatScene Scene = scene;
-        public readonly Dictionary<string, Value> Kept = [];
+        private Dictionary<string, Value>? _kept;
+        public void Put(string key, Value value) => (_kept ??= [])[key] = value;
+        public Value Get(string key) => _kept != null && _kept.TryGetValue(key, out var v) ? v : new Value("", false);
     }
     private delegate Value Node(Run run);
     private delegate Value Function(Run run, Node[] args);
@@ -301,9 +303,9 @@ public sealed class TitleFormat
         });
         Add("meta_test", 1, Many, (run, a) => new Value("", a.All(n => TitleFields.Values(run.Track, n(run).Text).Length > 0)));
         Add("info", 1, 1, (run, a) => a[0](run).Text.Trim().ToLowerInvariant() is var name && TitleFields.Find(run.Track, name, run.Scene) is { } v ? new Value(InName(run, name, v), true) : new Value("?", false));
-        Add("put", 2, 2, (run, a) => run.Kept[a[0](run).Text] = a[1](run));
-        Add("puts", 2, 2, (run, a) => { var v = run.Kept[a[0](run).Text] = a[1](run); return new Value("", v.Found); });
-        Add("get", 1, 1, (run, a) => run.Kept.GetValueOrDefault(a[0](run).Text, new Value("", false)));
+        Add("put", 2, 2, (run, a) => { var v = a[1](run); run.Put(a[0](run).Text, v); return v; });
+        Add("puts", 2, 2, (run, a) => { var v = a[1](run); run.Put(a[0](run).Text, v); return new Value("", v.Found); });
+        Add("get", 1, 1, (run, a) => run.Get(a[0](run).Text));
         return all;
     }
 

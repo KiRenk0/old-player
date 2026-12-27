@@ -16,11 +16,21 @@ public final class AudioAnalyzer {
     private let window: [Float]
     private let turnRe: [Double]
     private let turnIm: [Double]
+    private let freqLift: [Double]
+    private let bitRevA: [Int]
+    private let bitRevB: [Int]
     private var specL = [Float](repeating: 0, count: points)
     private var specR = [Float](repeating: 0, count: points)
     private var bars = [Float](repeating: 0, count: maxBars)
     private var peak = [Float](repeating: 0, count: maxBars)
     private var peakSpeed = [Float](repeating: 0, count: maxBars)
+    private var barLo = [Int](repeating: 0, count: maxBars)
+    private var barHi = [Int](repeating: 0, count: maxBars)
+    private var barIdx = [Int](repeating: 0, count: maxBars)
+    private var barFrac = [Float](repeating: 0, count: maxBars)
+    private var barInterp = [Bool](repeating: false, count: maxBars)
+    private var cachedRate = 0
+    private var cachedBars = 0
     private var softL = [Float](repeating: 0, count: points)
     private var softR = [Float](repeating: 0, count: points)
     private var work = [Float](repeating: 0, count: points + 64)
@@ -44,6 +54,26 @@ public final class AudioAnalyzer {
         self.window = (0..<n).map { Float(0.5 - 0.5 * cos(2.0 * Double.pi * Double($0) / Double(n - 1))) }
         self.turnRe = (0..<(n / 2)).map { cos(-2.0 * Double.pi * Double($0) / Double(n)) }
         self.turnIm = (0..<(n / 2)).map { sin(-2.0 * Double.pi * Double($0) / Double(n)) }
+        self.freqLift = (0..<Self.points).map { 6.0 * log10(1.0 + Double($0) / 24.0) + 72.0 }
+        var aList: [Int] = []
+        var bList: [Int] = []
+        aList.reserveCapacity(n / 2)
+        bList.reserveCapacity(n / 2)
+        var j = 0
+        for i in 1..<n {
+            var bit = n >> 1
+            while (j & bit) != 0 {
+                j ^= bit
+                bit >>= 1
+            }
+            j ^= bit
+            if i < j {
+                aList.append(i)
+                bList.append(j)
+            }
+        }
+        self.bitRevA = aList
+        self.bitRevB = bList
     }
 
     public func update(source: (_ left: inout [Float], _ right: inout [Float]) -> Bool, sampleRate: Int, barCount: Int, elapsed: Double) {
@@ -75,42 +105,67 @@ public final class AudioAnalyzer {
     }
 
     private func scale(re: Double, im: Double, k: Int) -> Float {
-        let db = 20.0 * log10(sqrt(re * re + im * im) / (Double(Self.fftSize) / 4.0) + 1e-9) + 6.0 * log10(1.0 + Double(k) / 24.0)
-        return Float(min(1.0, max(0.0, (db + 72.0) / 72.0)))
+        let v = (20.0 * log10(sqrt(re * re + im * im) * (1.0 / (Double(Self.fftSize) / 4.0)) + 1e-9) + freqLift[k]) * (1.0 / 72.0)
+        return v <= 0.0 ? 0.0 : (v >= 1.0 ? 1.0 : Float(v))
     }
 
     private func both(_ k: Int) -> Float { max(specL[k], specR[k]) }
 
-    private func updateBars(rate: Int, count: Int, dt: Double) {
+    private func ensureBarMap(rate: Int, count: Int) {
+        if rate == cachedRate && count == cachedBars { return }
+        cachedRate = rate
+        cachedBars = count
         let low = 40.0
         let ratio = min(16000.0, Double(rate) * 0.45) / low
-        let fRate = Double(rate)
+        let fScale = Double(Self.fftSize) / Double(rate)
         for b in 0..<count {
-            let from = low * pow(ratio, Double(b) / Double(count)) * Double(Self.fftSize) / fRate
-            let to = low * pow(ratio, Double(b + 1) / Double(count)) * Double(Self.fftSize) / fRate
-            var v: Float = 0
+            let from = low * pow(ratio, Double(b) / Double(count)) * fScale
+            let to = low * pow(ratio, Double(b + 1) / Double(count)) * fScale
             if to - from < 1.5 {
-                let c = min(Double(Self.points - 2), max(1.0, (from + to) / 2.0))
+                let c = min(Double(Self.points - 2), max(1.0, (from + to) * 0.5))
                 let idx = Int(c)
-                let f = Float(c - Double(idx))
+                barInterp[b] = true
+                barIdx[b] = idx
+                barFrac[b] = Float(c - Double(idx))
+            } else {
+                barInterp[b] = false
+                barLo[b] = max(1, Int(from))
+                barHi[b] = min(Self.points - 1, Int(to))
+            }
+        }
+    }
+
+    private func updateBars(rate: Int, count: Int, dt: Double) {
+        ensureBarMap(rate: rate, count: count)
+        let fall = Float(dt * 1.9)
+        let accel = Float(dt * 1.6)
+        let fdt = Float(dt)
+        for b in 0..<count {
+            var v: Float = 0
+            if barInterp[b] {
+                let idx = barIdx[b]
+                let f = barFrac[b]
                 v = both(idx) * (1 - f) + both(idx + 1) * f
             } else {
-                let lo = max(1, Int(from))
-                let hi = min(Self.points - 1, Int(to))
+                let lo = barLo[b]
+                let hi = barHi[b]
                 if lo <= hi {
-                    for k in lo...hi { v = max(v, both(k)) }
+                    for k in lo...hi {
+                        let bk = both(k)
+                        if bk > v { v = bk }
+                    }
                 }
             }
             v = min(1.0, max(0.0, (v - 0.18) / 0.78))
             v *= v * (3 - 2 * v) * 0.35 + 0.65
 
-            bars[b] = v > bars[b] ? v : max(v, bars[b] - Float(dt * 1.9))
+            bars[b] = v > bars[b] ? v : max(v, bars[b] - fall)
             if bars[b] >= peak[b] {
                 peak[b] = bars[b]
                 peakSpeed[b] = -0.25
             } else {
-                peakSpeed[b] += Float(dt * 1.6)
-                peak[b] = max(0, peak[b] - max(0, peakSpeed[b]) * Float(dt))
+                peakSpeed[b] += accel
+                peak[b] = max(0, peak[b] - max(0, peakSpeed[b]) * fdt)
             }
         }
     }
@@ -147,16 +202,17 @@ public final class AudioAnalyzer {
 
     private func soften(_ source: [Float], start: Int, target: inout [Float], ease: Float) {
         let half = 16
+        let invWindow: Float = 1.0 / Float(half * 2)
         for i in 0..<work.count {
             let idx = min(Self.fftSize - 1, max(0, start - 32 + i))
             work[i] = source[idx]
         }
         for _ in 0..<2 {
-            for i in 0..<work.count { copy[i] = work[i] }
+            copy = work
             var sum: Float = 0
             for i in 0..<(half * 2) { sum += copy[i] }
             for i in half..<(work.count - half) {
-                work[i] = sum / Float(half * 2)
+                work[i] = sum * invWindow
                 sum += copy[i + half] - copy[i - half]
             }
         }
@@ -194,30 +250,22 @@ public final class AudioAnalyzer {
 
     private func fft() {
         let n = Self.fftSize
-        var j = 0
-        for i in 1..<n {
-            var bit = n >> 1
-            while (j & bit) != 0 {
-                j ^= bit
-                bit >>= 1
-            }
-            j ^= bit
-            if i < j {
-                re.swapAt(i, j)
-                im.swapAt(i, j)
-            }
+        for i in 0..<bitRevA.count {
+            re.swapAt(bitRevA[i], bitRevB[i])
+            im.swapAt(bitRevA[i], bitRevB[i])
         }
         var len = 2
         while len <= n {
             let skip = n / len
-            let half = len / 2
+            let half = len >> 1
             var i = 0
             while i < n {
                 for k in 0..<half {
                     let a = i + k
                     let b = a + half
-                    let cr = turnRe[k * skip]
-                    let ci = turnIm[k * skip]
+                    let tw = k * skip
+                    let cr = turnRe[tw]
+                    let ci = turnIm[tw]
                     let tr = re[b] * cr - im[b] * ci
                     let ti = re[b] * ci + im[b] * cr
                     re[b] = re[a] - tr

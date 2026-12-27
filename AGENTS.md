@@ -12,8 +12,14 @@ plugins/    插件例子                android/   core（内核 + C++ 解码）
 native/     工具链、打包、发布脚本   docs/      wiki、cards、插件手册、路线图
 ```
 
-## 当前状态（2026-12-27，分支 `library-query`，版本 `1.15.0`，路线图全部功能代码已完成）
+## 当前状态（2026-12-27，分支 `main`，版本 `1.16.0`）
 
+- **`v1.16.0` 跨端性能优化（数据库、DSP、FFT、歌词、UI，保持全部功能与 `core.json` 逐比特一致，已升版 `VERSION` / `ios/project.yml` 至 `1.16.0` / `11600`）**：
+  - **数据库（Windows / Android / iOS）**：新增 `temp_store=MEMORY`、`cache_size=-16000`、`mmap_size=67108864`（Windows）、`synchronous=NORMAL`（iOS）与 `history_track_time` / `playlist_items_track` / `bookmarks_track` 索引（保持 schema v5）；复用预编译语句（`Upsert`/`Remove`/`SetAlbumGain`/`SetPlaylist`/`AddToPlaylist`/`ImportHistory`），预解析列序号，JOIN 查询 `RecentHistory`，一次读取 `AllPlaylistItemIds()` 消除 N+1，`AvailableYears()` 改用索引跳跃扫描。
+  - **音频与可视化（三端）**：`Equalizer` / `ParametricEqualizer` 预压缩激活频段并按 128 帧立体声块外层按频段级联；`Limiter` 与 `LoudnessMeter` 增加立体声寄存器提升快路径（保留精确浮点累加顺序）；`TimeStretcher` 使用 `CollectionsMarshal.SetCount` + `Span.CopyTo` 与立体声 `FindBestOffset`；`PlaybackEngine.FillDevice` 跳过 1.0 增益循环；`AudioAnalyzer` / `VizCore` 预计算位反转表、旋转因子、`freqLift` 与频段映射缓存；`VizRenderer` 预解析 uniform location 字段并跳过无变化音频纹理上传。
+  - **歌词与 UI（三端）**：`LyricLine` 缓存 `KaraokeWords` 与字符前缀和，`KaraokeProgress` 改用二分查找；Windows `LyricsView`、`CoverFlow` 与 Android `LyricsView` 在静止/暂停时停止帧循环（0 Hz 空闲）；`CoverFlow` 缓存冻结倒影画刷并复用淘汰列表；`MainViewModel` 按播放状态启停 `_clock`、缓存播放列表、消除 `Matches` 分配、FIFO 淘汰封面缓存、向 `StatsView.Build`/`LocalStats.summarize` 复用预加载曲库；`TitleFormat` 延迟分配 `Run.Kept`。
+  - **验证**：Windows Debug 全套 **288/288 通过**（含 `SharedDataTests` 逐比特一致校验），`OldPlayer.App` 编译 **0 警告 0 错误**；Android `:core:testDebugUnitTest` **123 项无失败（1 项跳过）**、`:app:compileDebugKotlin` 成功（待 CI 验证 iOS `swift test` 与打包）。
+  - **Release 基准（`PerfBenchmarkTests`）**：`Upsert 5000 tracks` `178.63 ms`、`SetAlbumGain 500` `4.20 ms`、`ImportHistory 10000` `100.42 ms`、`ImportHistory 2000 dup` `10.09 ms`、`RecentHistory(100)` `4.22 ms`、`AvailableYears` `1.32 ms`、`AddToPlaylist(+10 on 1000)` `1.72 ms`、`KaraokeProgress x100k` `23.63 ms`、`Equalizer 10s (9 bands)` `14.67 ms (682x rt)`、`ParametricEq 10s (10 bands)` `17.15 ms (583x rt)`、`Limiter 10s` `2.19 ms (4559x rt)`、`LoudnessMeter 10s` `4.38 ms (2281x rt)`、`AudioAnalyzer 600 frames` `110.65 ms (5423 fps)`。
 - **第七阶段（1.19 音频扩展、压缩包直接播放与 Selfie Sing 回声消除）已完成本地实现与验证（`VERSION` / `ios/project.yml` 升至 `1.15.0` / `11500`）**：
   - 共用标准答案 `shared/testdata/stage7.json`（AEC ERLE 向量、归档安全路径、VST3 `moduleinfo.json`、UAC1/UAC2 原始 USB 描述符、AUv3 效果链）。
   - **Selfie Sing 回声消除**：三端新增 `EchoCanceller`（NLMS 自适应 FIR、双讲保护与权重限幅）与 `TakeMixer.EchoCancellation`（单测默认关、录音开关默认开）；iOS 外放同步启用 `AVAudioSession.Mode.voiceChat`。

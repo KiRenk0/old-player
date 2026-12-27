@@ -46,8 +46,19 @@ data class LyricLine(
             return startMs + minOf(rawDur, maxOf(1200, minOf(9500, rawDur)))
         }
 
+    private class KaraokeCache(val tokens: List<KaraokeToken>, val charPrefix: IntArray, val totalChars: Int)
+
+    private val karaokeCache: KaraokeCache by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val tokens = buildKaraokeWords()
+        val prefix = IntArray(tokens.size + 1)
+        for (i in tokens.indices) prefix[i + 1] = prefix[i] + tokens[i].charLength
+        KaraokeCache(tokens, prefix, max(1, prefix[tokens.size]))
+    }
+
     /** Word-by-word tokens for karaoke rendering (true timings if present, else deterministic CJK/word split). */
-    fun karaokeWords(): List<KaraokeToken> {
+    fun karaokeWords(): List<KaraokeToken> = karaokeCache.tokens
+
+    private fun buildKaraokeWords(): List<KaraokeToken> {
         if (text.isEmpty()) return emptyList()
         if (hasWords) {
             val mapped = ArrayList<KaraokeToken>(words.size)
@@ -94,17 +105,22 @@ data class LyricLine(
     /** Smooth 0..1 character progress using [karaokeWords]. */
     fun karaokeProgress(ms: Int): Double {
         if (text.isEmpty() || ms <= startMs) return 0.0
-        val tokens = karaokeWords()
+        val cache = karaokeCache
+        val tokens = cache.tokens
         if (tokens.isEmpty()) return if (ms >= endMs) 1.0 else 0.0
         if (ms >= tokens.last().endMs) return 1.0
-        var done = 0.0
-        val total = max(1, tokens.sumOf { it.charLength }).toDouble()
-        for (t in tokens) {
-            if (ms >= t.endMs) { done += t.charLength; continue }
-            if (ms > t.startMs) done += t.charLength * (ms - t.startMs) / max(1, t.endMs - t.startMs).toDouble()
-            break
+        var lo = 0
+        var hi = tokens.lastIndex
+        var idx = tokens.size
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (ms < tokens[mid].endMs) { idx = mid; hi = mid - 1 } else lo = mid + 1
         }
-        return (done / total).coerceIn(0.0, 1.0)
+        if (idx >= tokens.size) return 1.0
+        var done = cache.charPrefix[idx].toDouble()
+        val t = tokens[idx]
+        if (ms > t.startMs) done += t.charLength * (ms - t.startMs) / max(1, t.endMs - t.startMs).toDouble()
+        return (done / cache.totalChars).coerceIn(0.0, 1.0)
     }
 
     private fun isCjk(c: Char): Boolean =

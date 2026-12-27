@@ -34,8 +34,14 @@ public final class LibraryDb {
         }
         self.db = handle
         try exec("PRAGMA journal_mode=WAL;")
+        try exec("PRAGMA synchronous=NORMAL;")
         try exec("PRAGMA foreign_keys=ON;")
+        try exec("PRAGMA temp_store=MEMORY;")
+        try exec("PRAGMA cache_size=-16000;")
         try migrate()
+        try exec("CREATE INDEX IF NOT EXISTS history_track_time ON history(track_id, played_at);")
+        try exec("CREATE INDEX IF NOT EXISTS playlist_items_track ON playlist_items(track_id);")
+        try exec("CREATE INDEX IF NOT EXISTS bookmarks_track ON bookmarks(track_id, position_ms);")
     }
 
     deinit {
@@ -355,14 +361,25 @@ public final class LibraryDb {
         guard !tracks.isEmpty else { return }
         try inTransaction {
             let grouped = Dictionary(grouping: tracks, by: \.uri)
+            var pruneSingle: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM tracks WHERE uri=? AND cue_start_ms <> 0;", -1, &pruneSingle, nil) == SQLITE_OK else {
+                throw DbError.prepareFailed(errorMessage())
+            }
+            defer { sqlite3_finalize(pruneSingle) }
             for (uri, parts) in grouped {
-                let starts = parts.map { String($0.cueStartMs) }.joined(separator: ",")
-                var delStmt: OpaquePointer?
-                let delSql = "DELETE FROM tracks WHERE uri=? AND cue_start_ms NOT IN (\(starts));"
-                if sqlite3_prepare_v2(db, delSql, -1, &delStmt, nil) == SQLITE_OK {
-                    bindText(delStmt, 1, uri)
-                    sqlite3_step(delStmt)
-                    sqlite3_finalize(delStmt)
+                if parts.count == 1 && parts[0].cueStartMs == 0 {
+                    sqlite3_reset(pruneSingle)
+                    bindText(pruneSingle, 1, uri)
+                    sqlite3_step(pruneSingle)
+                } else {
+                    let starts = parts.map { String($0.cueStartMs) }.joined(separator: ",")
+                    var delStmt: OpaquePointer?
+                    let delSql = "DELETE FROM tracks WHERE uri=? AND cue_start_ms NOT IN (\(starts));"
+                    if sqlite3_prepare_v2(db, delSql, -1, &delStmt, nil) == SQLITE_OK {
+                        bindText(delStmt, 1, uri)
+                        sqlite3_step(delStmt)
+                        sqlite3_finalize(delStmt)
+                    }
                 }
             }
 
@@ -394,6 +411,23 @@ public final class LibraryDb {
             defer {
                 sqlite3_finalize(updStmt)
                 sqlite3_finalize(insStmt)
+            }
+
+            var findIdStmt: OpaquePointer?
+            var clearTagsStmt: OpaquePointer?
+            var insTagStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?;", -1, &findIdStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "DELETE FROM track_tags WHERE track_id=?;", -1, &clearTagsStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "INSERT INTO track_tags(track_id, name, value) VALUES (?, ?, ?);", -1, &insTagStmt, nil) == SQLITE_OK else {
+                sqlite3_finalize(findIdStmt)
+                sqlite3_finalize(clearTagsStmt)
+                sqlite3_finalize(insTagStmt)
+                throw DbError.prepareFailed(errorMessage())
+            }
+            defer {
+                sqlite3_finalize(findIdStmt)
+                sqlite3_finalize(clearTagsStmt)
+                sqlite3_finalize(insTagStmt)
             }
 
             let now = nowMs()
@@ -459,18 +493,20 @@ public final class LibraryDb {
                     }
                 }
 
-                let own = try query("SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?;", bind: { stmt in
-                    self.bindText(stmt, 1, t.uri)
-                    sqlite3_bind_int64(stmt, 2, t.cueStartMs)
-                }, read: { sqlite3_column_int64($0, 0) })
-                guard let id = own.first else { continue }
-                try run("DELETE FROM track_tags WHERE track_id=?;") { sqlite3_bind_int64($0, 1, id) }
+                sqlite3_reset(findIdStmt)
+                bindText(findIdStmt, 1, t.uri)
+                sqlite3_bind_int64(findIdStmt, 2, t.cueStartMs)
+                guard sqlite3_step(findIdStmt) == SQLITE_ROW else { continue }
+                let id = sqlite3_column_int64(findIdStmt, 0)
+                sqlite3_reset(clearTagsStmt)
+                sqlite3_bind_int64(clearTagsStmt, 1, id)
+                if sqlite3_step(clearTagsStmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
                 for item in t.tags.items {
-                    try run("INSERT INTO track_tags(track_id, name, value) VALUES (?, ?, ?);") { stmt in
-                        sqlite3_bind_int64(stmt, 1, id)
-                        bindText(stmt, 2, item.name)
-                        bindText(stmt, 3, item.value)
-                    }
+                    sqlite3_reset(insTagStmt)
+                    sqlite3_bind_int64(insTagStmt, 1, id)
+                    bindText(insTagStmt, 2, item.name)
+                    bindText(insTagStmt, 3, item.value)
+                    if sqlite3_step(insTagStmt) != SQLITE_DONE { throw DbError.stepFailed(errorMessage()) }
                 }
             }
         }
@@ -580,6 +616,23 @@ public final class LibraryDb {
 
     public func recordPlay(id: Int64, listenedMs: Int64) throws {
         try inTransaction {
+            var findIdStmt: OpaquePointer?
+            var clearTagsStmt: OpaquePointer?
+            var insTagStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?;", -1, &findIdStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "DELETE FROM track_tags WHERE track_id=?;", -1, &clearTagsStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "INSERT INTO track_tags(track_id, name, value) VALUES (?, ?, ?);", -1, &insTagStmt, nil) == SQLITE_OK else {
+                sqlite3_finalize(findIdStmt)
+                sqlite3_finalize(clearTagsStmt)
+                sqlite3_finalize(insTagStmt)
+                throw DbError.prepareFailed(errorMessage())
+            }
+            defer {
+                sqlite3_finalize(findIdStmt)
+                sqlite3_finalize(clearTagsStmt)
+                sqlite3_finalize(insTagStmt)
+            }
+
             let now = nowMs()
             var stmt1: OpaquePointer?
             guard sqlite3_prepare_v2(db, "INSERT INTO history(track_id, played_at, listened_ms) SELECT ?1, ?2, ?3 WHERE EXISTS(SELECT 1 FROM tracks WHERE id=?1);", -1, &stmt1, nil) == SQLITE_OK else {
@@ -1021,19 +1074,44 @@ public final class LibraryDb {
     public func availableYears() throws -> [Int] {
         lock.lock()
         defer { lock.unlock() }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT played_at FROM history ORDER BY played_at DESC;", -1, &stmt, nil) == SQLITE_OK else {
+        var firstStmt: OpaquePointer?
+        var nextStmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT MAX(played_at) FROM history;", -1, &firstStmt, nil) == SQLITE_OK,
+              sqlite3_prepare_v2(db, "SELECT MAX(played_at) FROM history WHERE played_at < ?;", -1, &nextStmt, nil) == SQLITE_OK else {
+            sqlite3_finalize(firstStmt)
+            sqlite3_finalize(nextStmt)
             throw DbError.prepareFailed(errorMessage())
         }
-        defer { sqlite3_finalize(stmt) }
-        let cal = Calendar.current
-        var years = Set<Int>()
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let ms = sqlite3_column_int64(stmt, 0)
-            let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
-            years.insert(cal.component(.year, from: date))
+        defer {
+            sqlite3_finalize(firstStmt)
+            sqlite3_finalize(nextStmt)
         }
-        return years.sorted(by: >)
+        guard sqlite3_step(firstStmt) == SQLITE_ROW, sqlite3_column_type(firstStmt, 0) != SQLITE_NULL else {
+            return []
+        }
+        let cal = Calendar.current
+        var years: [Int] = []
+        var currentMs: Int64? = sqlite3_column_int64(firstStmt, 0)
+        while let ms = currentMs {
+            let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+            let year = cal.component(.year, from: date)
+            years.append(year)
+            var cutoff: Int64
+            if let startOfYear = cal.date(from: DateComponents(year: year, month: 1, day: 1)) {
+                cutoff = Int64(startOfYear.timeIntervalSince1970 * 1000.0)
+            } else {
+                cutoff = ms - 1
+            }
+            if cutoff >= ms { cutoff = ms - 1 }
+            sqlite3_reset(nextStmt)
+            sqlite3_bind_int64(nextStmt, 1, cutoff)
+            if sqlite3_step(nextStmt) == SQLITE_ROW && sqlite3_column_type(nextStmt, 0) != SQLITE_NULL {
+                currentMs = sqlite3_column_int64(nextStmt, 0)
+            } else {
+                currentMs = nil
+            }
+        }
+        return years
     }
 
     @discardableResult

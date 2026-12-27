@@ -859,11 +859,34 @@ public sealed class PlaybackEngine : IDisposable
         {
             // Ramp volume across the block so slider moves do not click.
             var target = Loudness();
-            var step = (target - _appliedVolume) / frames;
-            for (var f = 0; f < frames; f++)
+            if (target != 1f || _appliedVolume != 1f)
             {
-                _appliedVolume += step;
-                for (var c = 0; c < channels; c++) audio[f * channels + c] *= _appliedVolume;
+                var step = (target - _appliedVolume) / frames;
+                if (step == 0f)
+                {
+                    for (var i = 0; i < audio.Length; i++) audio[i] *= target;
+                }
+                else if (channels == 2)
+                {
+                    var vol = _appliedVolume;
+                    for (var f = 0; f < frames; f++)
+                    {
+                        vol += step;
+                        var k = f << 1;
+                        audio[k] *= vol;
+                        audio[k + 1] *= vol;
+                    }
+                }
+                else
+                {
+                    var vol = _appliedVolume;
+                    for (var f = 0; f < frames; f++)
+                    {
+                        vol += step;
+                        var k = f * channels;
+                        for (var c = 0; c < channels; c++) audio[k + c] *= vol;
+                    }
+                }
             }
             _appliedVolume = target;
             _limiter?.Process(audio);

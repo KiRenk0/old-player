@@ -17,11 +17,11 @@ namespace OldPlayer.App.Controls;
 public sealed class LyricsView : FrameworkElement
 {
     public static readonly DependencyProperty ActiveBrushProperty = DependencyProperty.Register(nameof(ActiveBrush), typeof(Brush), typeof(LyricsView),
-        new FrameworkPropertyMetadata(Brushes.White, (d, _) => ((LyricsView)d)._width = 0));
+        new FrameworkPropertyMetadata(Brushes.White, (d, _) => { var v = (LyricsView)d; v._width = 0; v.Wake(); }));
     public static readonly DependencyProperty FontSizeProperty = DependencyProperty.Register(nameof(FontSize), typeof(double), typeof(LyricsView),
-        new FrameworkPropertyMetadata(20.0, (d, _) => ((LyricsView)d)._width = 0));
+        new FrameworkPropertyMetadata(20.0, (d, _) => { var v = (LyricsView)d; v._width = 0; v.Wake(); }));
     public static readonly DependencyProperty FontFamilyProperty = DependencyProperty.Register(nameof(FontFamily), typeof(FontFamily),
-        typeof(LyricsView), new FrameworkPropertyMetadata(new FontFamily("Segoe UI, Microsoft YaHei UI"), (d, _) => ((LyricsView)d)._width = 0));
+        typeof(LyricsView), new FrameworkPropertyMetadata(new FontFamily("Segoe UI, Microsoft YaHei UI"), (d, _) => { var v = (LyricsView)d; v._width = 0; v.Wake(); }));
 
     /// <summary>A plain colour, or white is used.</summary>
     public Brush ActiveBrush { get => (Brush)GetValue(ActiveBrushProperty); set => SetValue(ActiveBrushProperty, value); }
@@ -70,6 +70,8 @@ public sealed class LyricsView : FrameworkElement
     private double _width;
     private DateTime _browsingUntil;
     private TimeSpan _lastFrame;
+    private bool _rendering;
+    private MainViewModel? _hookedModel;
 
     private MainViewModel? Model => DataContext as MainViewModel;
 
@@ -77,9 +79,48 @@ public sealed class LyricsView : FrameworkElement
     {
         ClipToBounds = true;
         _visuals = new VisualCollection(this);
-        Loaded += (_, _) => { CompositionTarget.Rendering -= OnFrame; CompositionTarget.Rendering += OnFrame; };
-        Unloaded += (_, _) => CompositionTarget.Rendering -= OnFrame;
-        SizeChanged += (_, _) => { if (!Plain) Dissolve(); };
+        Loaded += (_, _) => { HookModel(); Wake(); };
+        Unloaded += (_, _) => { StopLoop(); UnhookModel(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Wake(); else StopLoop(); };
+        DataContextChanged += (_, _) => { HookModel(); Wake(); };
+        SizeChanged += (_, _) => { if (!Plain) Dissolve(); Wake(); };
+    }
+
+    private void HookModel()
+    {
+        if (ReferenceEquals(_hookedModel, Model)) return;
+        UnhookModel();
+        _hookedModel = Model;
+        if (_hookedModel != null) _hookedModel.PropertyChanged += OnModelChanged;
+    }
+
+    private void UnhookModel()
+    {
+        if (_hookedModel != null) _hookedModel.PropertyChanged -= OnModelChanged;
+        _hookedModel = null;
+    }
+
+    private void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.IsPlaying) or nameof(MainViewModel.Lyrics) or nameof(MainViewModel.LyricLook)
+            or nameof(MainViewModel.Current) or nameof(MainViewModel.LyricOffsetMs) or nameof(MainViewModel.Progress)
+            or nameof(MainViewModel.SingEnabled) or null)
+            Wake();
+    }
+
+    private void Wake()
+    {
+        if (!IsLoaded || !IsVisible || _rendering) return;
+        _rendering = true;
+        _lastFrame = default;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void StopLoop()
+    {
+        if (!_rendering) return;
+        _rendering = false;
+        CompositionTarget.Rendering -= OnFrame;
     }
 
     protected override int VisualChildrenCount => _visuals.Count;
@@ -99,22 +140,24 @@ public sealed class LyricsView : FrameworkElement
 
     private void OnFrame(object? sender, EventArgs e)
     {
-        if (!IsVisible || Model is not { } model) return;
+        if (!IsVisible || Model is not { } model) { StopLoop(); return; }
         var time = ((RenderingEventArgs)e).RenderingTime;
         if (time == _lastFrame) return; // WPF can raise this twice per frame
-        var dt = Math.Clamp((time - _lastFrame).TotalSeconds, 0, 0.1);
+        var dt = _lastFrame == default ? 0 : Math.Clamp((time - _lastFrame).TotalSeconds, 0, 0.1);
         _lastFrame = time;
-        Advance(model, dt);
+        var moving = Advance(model, dt);
+        if (!moving && model.Player.Engine.State != PlaybackState.Playing && DateTime.UtcNow >= _browsingUntil)
+            StopLoop();
     }
 
     /// <summary>One frame. Public so that a picture can be taken without a screen.</summary>
-    public void Advance(MainViewModel model, double dt)
+    public bool Advance(MainViewModel model, double dt)
     {
         if (!ReferenceEquals(model.Lyrics, _document) || Math.Abs(ActualWidth - _width) > 0.5 || model.LyricLook != _look) { _look = model.LyricLook; Arrange(model.Lyrics); }
-        if (_rows.Length == 0) return;
+        if (_rows.Length == 0) return false;
         var playing = model.Player.Engine.State == PlaybackState.Playing;
         var speed = playing ? model.Settings.Engine.PlaybackSpeed : 0;
-        _motion.Step(dt, model.Player.Position.TotalMilliseconds + model.LyricOffsetMs, speed, ActualHeight, Em, DateTime.UtcNow < _browsingUntil);
+        var moving = _motion.Step(dt, model.Player.Position.TotalMilliseconds + model.LyricOffsetMs, speed, ActualHeight, Em, DateTime.UtcNow < _browsingUntil);
 
         for (var i = 0; i < _rows.Length; i++)
         {
@@ -146,6 +189,7 @@ public sealed class LyricsView : FrameworkElement
             }
         }
         DrawDots();
+        return moving;
     }
 
     private void Arrange(LyricDocument document)
@@ -359,6 +403,7 @@ public sealed class LyricsView : FrameworkElement
         if (_rows.Length == 0) return;
         _motion.Browse(-e.Delta * 0.6);
         _browsingUntil = DateTime.UtcNow.AddSeconds(4);
+        Wake();
         e.Handled = true;
     }
 
@@ -378,6 +423,7 @@ public sealed class LyricsView : FrameworkElement
             if (y < _motion.Y(i) || y >= _motion.Y(i) + _rows[i].Height) continue;
             model.Player.Seek(TimeSpan.FromMilliseconds(Math.Max(0, _rows[i].Line.StartMs - model.LyricOffsetMs)));
             _browsingUntil = default;
+            Wake();
             return;
         }
     }

@@ -9,11 +9,21 @@ public sealed class Equalizer
     public static readonly double[] Frequencies = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     private const double Q = 1.41;
 
-    private sealed record Coefficients(bool Active, float Preamp, double[] B0, double[] B1, double[] B2, double[] A1, double[] A2);
+    private sealed record Coefficients(
+        bool Active,
+        float Preamp,
+        int ActiveCount,
+        int[] ActiveIndex,
+        double[] B0,
+        double[] B1,
+        double[] B2,
+        double[] A1,
+        double[] A2);
 
     private readonly int _rate, _channels;
     private readonly double[] _z1, _z2;
     private volatile Coefficients _current;
+    private Coefficients? _lastCoeff;
 
     public Equalizer(int sampleRate, int channels)
     {
@@ -29,36 +39,115 @@ public sealed class Equalizer
     private Coefficients Build(bool enabled, double preampDb, IReadOnlyList<double> gains)
     {
         var n = Frequencies.Length;
+        var idx = new int[n];
         double[] b0 = new double[n], b1 = new double[n], b2 = new double[n], a1 = new double[n], a2 = new double[n];
+        var active = 0;
         for (var i = 0; i < n; i++)
         {
             // Bands at or above Nyquist, and flat bands, pass straight through.
-            if (Frequencies[i] >= _rate * 0.49 || Math.Abs(gains[i]) < 0.01) { b0[i] = 1; continue; }
+            if (Frequencies[i] >= _rate * 0.49 || Math.Abs(gains[i]) < 0.01) continue;
             var a = Math.Pow(10, gains[i] / 40);
             var w = 2 * Math.PI * Frequencies[i] / _rate;
             var alpha = Math.Sin(w) / (2 * Q);
             var a0 = 1 + alpha / a;
-            b0[i] = (1 + alpha * a) / a0;
-            b1[i] = -2 * Math.Cos(w) / a0;
-            b2[i] = (1 - alpha * a) / a0;
-            a1[i] = b1[i];
-            a2[i] = (1 - alpha / a) / a0;
+            idx[active] = i;
+            b0[active] = (1 + alpha * a) / a0;
+            b1[active] = -2 * Math.Cos(w) / a0;
+            b2[active] = (1 - alpha * a) / a0;
+            a1[active] = b1[active];
+            a2[active] = (1 - alpha / a) / a0;
+            active++;
         }
-        return new Coefficients(enabled, (float)Math.Pow(10, preampDb / 20), b0, b1, b2, a1, a2);
+        return new Coefficients(enabled, (float)Math.Pow(10, preampDb / 20), active, idx, b0, b1, b2, a1, a2);
     }
 
     public void Process(Span<float> samples)
     {
         var c = _current;
-        if (!c.Active) return;
+        if (!c.Active || samples.IsEmpty) return;
         var bands = Frequencies.Length;
+        var active = c.ActiveCount;
+        if (!ReferenceEquals(_lastCoeff, c))
+        {
+            for (var ch = 0; ch < _channels; ch++)
+            {
+                var chBase = ch * bands;
+                for (var b = 0; b < bands; b++)
+                {
+                    var used = false;
+                    for (var k = 0; k < active; k++)
+                    {
+                        if (c.ActiveIndex[k] == b) { used = true; break; }
+                    }
+                    if (!used) { _z1[chBase + b] = 0; _z2[chBase + b] = 0; }
+                }
+            }
+            _lastCoeff = c;
+        }
+        var preamp = c.Preamp;
+        if (active == 0)
+        {
+            if (preamp == 1f) return;
+            for (var i = 0; i < samples.Length; i++) samples[i] *= preamp;
+            return;
+        }
+        if (_channels == 2)
+        {
+            const int Chunk = 128;
+            Span<double> xl = stackalloc double[Chunk];
+            Span<double> xr = stackalloc double[Chunk];
+            var frames = samples.Length >> 1;
+            var offset = 0;
+            while (offset < frames)
+            {
+                var count = Math.Min(Chunk, frames - offset);
+                var sBase = offset << 1;
+                for (var i = 0; i < count; i++)
+                {
+                    xl[i] = samples[sBase + (i << 1)] * preamp;
+                    xr[i] = samples[sBase + (i << 1) + 1] * preamp;
+                }
+                for (var b = 0; b < active; b++)
+                {
+                    var b0 = c.B0[b]; var b1 = c.B1[b]; var b2 = c.B2[b];
+                    var a1 = c.A1[b]; var a2 = c.A2[b];
+                    var sl = c.ActiveIndex[b];
+                    var sr = bands + sl;
+                    var z1l = _z1[sl]; var z2l = _z2[sl];
+                    var z1r = _z1[sr]; var z2r = _z2[sr];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var x = xl[i];
+                        var y = b0 * x + z1l;
+                        z1l = b1 * x - a1 * y + z2l;
+                        z2l = b2 * x - a2 * y;
+                        xl[i] = y;
+
+                        var rx = xr[i];
+                        var ry = b0 * rx + z1r;
+                        z1r = b1 * rx - a1 * ry + z2r;
+                        z2r = b2 * rx - a2 * ry;
+                        xr[i] = ry;
+                    }
+                    _z1[sl] = z1l; _z2[sl] = z2l;
+                    _z1[sr] = z1r; _z2[sr] = z2r;
+                }
+                for (var i = 0; i < count; i++)
+                {
+                    samples[sBase + (i << 1)] = (float)xl[i];
+                    samples[sBase + (i << 1) + 1] = (float)xr[i];
+                }
+                offset += count;
+            }
+            return;
+        }
         for (var i = 0; i < samples.Length; i++)
         {
-            var channel = i % _channels;
-            double x = samples[i] * c.Preamp;
-            for (var b = 0; b < bands; b++)
+            var chBase = (i % _channels) * bands;
+            double x = samples[i] * preamp;
+            for (var b = 0; b < active; b++)
             {
-                var s = channel * bands + b;
+                var s = chBase + c.ActiveIndex[b];
                 var y = c.B0[b] * x + _z1[s];
                 _z1[s] = c.B1[b] * x - c.A1[b] * y + _z2[s];
                 _z2[s] = c.B2[b] * x - c.A2[b] * y;
@@ -78,18 +167,19 @@ public sealed record ParametricProfile(string Name, double PreampDb, List<Parame
 /// <summary>Arbitrary-band RBJ cookbook parametric EQ (PK / LSC / HSC) for AutoEq headphone correction.</summary>
 public sealed class ParametricEqualizer
 {
-    private sealed record Coeff(double B0, double B1, double B2, double A1, double A2);
-    private sealed record State(bool Active, float Preamp, Coeff[] Filters);
+    private sealed record State(bool Active, float Preamp, int Count, double[] B0, double[] B1, double[] B2, double[] A1, double[] A2);
 
     private readonly int _rate, _channels;
     private double[] _z1 = [], _z2 = [];
-    private volatile State _current = new(false, 1f, []);
+    private volatile State _current = new(false, 1f, 0, [], [], [], [], []);
 
     public ParametricEqualizer(int sampleRate, int channels) => (_rate, _channels) = (sampleRate, channels);
 
     public void Set(bool enabled, double preampDb, IReadOnlyList<ParametricBand> bands)
     {
-        var list = new List<Coeff>(bands.Count);
+        var cap = bands.Count;
+        double[] b0a = new double[cap], b1a = new double[cap], b2a = new double[cap], a1a = new double[cap], a2a = new double[cap];
+        var n = 0;
         foreach (var b in bands)
         {
             if (!b.Enabled || b.Frequency <= 0 || b.Frequency >= _rate * 0.49 || b.Q <= 0 || Math.Abs(b.GainDb) < 0.01) continue;
@@ -134,32 +224,86 @@ public sealed class ParametricEqualizer
                     break;
                 }
             }
-            list.Add(new Coeff(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0));
+            b0a[n] = b0 / a0;
+            b1a[n] = b1 / a0;
+            b2a[n] = b2 / a0;
+            a1a[n] = a1 / a0;
+            a2a[n] = a2 / a0;
+            n++;
         }
-        _current = new State(enabled && list.Count > 0, (float)Math.Pow(10, preampDb / 20.0), [.. list]);
+        _current = new State(enabled && n > 0, (float)Math.Pow(10, preampDb / 20.0), n, b0a, b1a, b2a, a1a, a2a);
     }
 
     public void Process(Span<float> samples)
     {
         var st = _current;
-        if (!st.Active) return;
-        var count = st.Filters.Length;
+        if (!st.Active || samples.IsEmpty) return;
+        var count = st.Count;
         if (_z1.Length != count * _channels)
         {
             _z1 = new double[count * _channels];
             _z2 = new double[count * _channels];
         }
+        var preamp = st.Preamp;
+        if (_channels == 2)
+        {
+            const int Chunk = 128;
+            Span<double> xl = stackalloc double[Chunk];
+            Span<double> xr = stackalloc double[Chunk];
+            var frames = samples.Length >> 1;
+            var offset = 0;
+            while (offset < frames)
+            {
+                var n = Math.Min(Chunk, frames - offset);
+                var sBase = offset << 1;
+                for (var i = 0; i < n; i++)
+                {
+                    xl[i] = samples[sBase + (i << 1)] * preamp;
+                    xr[i] = samples[sBase + (i << 1) + 1] * preamp;
+                }
+                for (var f = 0; f < count; f++)
+                {
+                    var b0 = st.B0[f]; var b1 = st.B1[f]; var b2 = st.B2[f];
+                    var a1 = st.A1[f]; var a2 = st.A2[f];
+                    var sr = count + f;
+                    var z1l = _z1[f]; var z2l = _z2[f];
+                    var z1r = _z1[sr]; var z2r = _z2[sr];
+                    for (var i = 0; i < n; i++)
+                    {
+                        var x = xl[i];
+                        var y = b0 * x + z1l;
+                        z1l = b1 * x - a1 * y + z2l;
+                        z2l = b2 * x - a2 * y;
+                        xl[i] = y;
+
+                        var rx = xr[i];
+                        var ry = b0 * rx + z1r;
+                        z1r = b1 * rx - a1 * ry + z2r;
+                        z2r = b2 * rx - a2 * ry;
+                        xr[i] = ry;
+                    }
+                    _z1[f] = z1l; _z2[f] = z2l;
+                    _z1[sr] = z1r; _z2[sr] = z2r;
+                }
+                for (var i = 0; i < n; i++)
+                {
+                    samples[sBase + (i << 1)] = (float)xl[i];
+                    samples[sBase + (i << 1) + 1] = (float)xr[i];
+                }
+                offset += n;
+            }
+            return;
+        }
         for (var i = 0; i < samples.Length; i++)
         {
             var ch = i % _channels;
-            double x = samples[i] * st.Preamp;
+            double x = samples[i] * preamp;
             for (var f = 0; f < count; f++)
             {
-                var c = st.Filters[f];
                 var s = ch * count + f;
-                var y = c.B0 * x + _z1[s];
-                _z1[s] = c.B1 * x - c.A1 * y + _z2[s];
-                _z2[s] = c.B2 * x - c.A2 * y;
+                var y = st.B0[f] * x + _z1[s];
+                _z1[s] = st.B1[f] * x - st.A1[f] * y + _z2[s];
+                _z2[s] = st.B2[f] * x - st.A2[f] * y;
                 x = y;
             }
             samples[i] = (float)x;
@@ -216,15 +360,35 @@ public sealed class Limiter(int sampleRate, int channels)
 
     public void Process(Span<float> samples)
     {
+        var gain = _gain;
+        var release = _release;
+        if (channels == 2)
+        {
+            var limit = samples.Length - 1;
+            for (var i = 0; i < limit; i += 2)
+            {
+                var l = samples[i];
+                var r = samples[i + 1];
+                var peak = Math.Max(Math.Abs(l), Math.Abs(r));
+                gain = 1f - (1f - gain) * release;
+                if (peak * gain > Ceiling) gain = Ceiling / peak;
+                if (gain >= 0.99999f) continue;
+                samples[i] = l * gain;
+                samples[i + 1] = r * gain;
+            }
+            _gain = gain;
+            return;
+        }
         for (var i = 0; i + channels <= samples.Length; i += channels)
         {
             var peak = 0f;
             for (var c = 0; c < channels; c++) peak = Math.Max(peak, Math.Abs(samples[i + c]));
-            _gain = 1 - (1 - _gain) * _release;
-            if (peak * _gain > Ceiling) _gain = Ceiling / peak;
-            if (_gain >= 0.99999f) continue;
-            for (var c = 0; c < channels; c++) samples[i + c] *= _gain;
+            gain = 1 - (1 - gain) * release;
+            if (peak * gain > Ceiling) gain = Ceiling / peak;
+            if (gain >= 0.99999f) continue;
+            for (var c = 0; c < channels; c++) samples[i + c] *= gain;
         }
+        _gain = gain;
     }
 }
 
@@ -298,11 +462,19 @@ public sealed class TimeStretcher
         Array.Clear(_prevTail);
     }
 
+    private static void AppendSpan(List<float> output, ReadOnlySpan<float> src)
+    {
+        if (src.IsEmpty) return;
+        var start = output.Count;
+        System.Runtime.InteropServices.CollectionsMarshal.SetCount(output, start + src.Length);
+        src.CopyTo(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(output).Slice(start, src.Length));
+    }
+
     public void Process(ReadOnlySpan<float> samples, List<float> output)
     {
         if (IsBypass)
         {
-            for (var i = 0; i < samples.Length; i++) output.Add(samples[i]);
+            AppendSpan(output, samples);
             return;
         }
         AppendInput(samples);
@@ -314,14 +486,9 @@ public sealed class TimeStretcher
         if (IsBypass) return;
         Drain(output, flush: true);
         if (_primed)
-        {
-            for (var i = 0; i < _prevTail.Length; i++) output.Add(_prevTail[i]);
-        }
+            AppendSpan(output, _prevTail);
         else if (_inputFrames > 0)
-        {
-            var n = _inputFrames * _channels;
-            for (var i = 0; i < n; i++) output.Add(_input[i]);
-        }
+            AppendSpan(output, _input.AsSpan(0, _inputFrames * _channels));
         Reset();
     }
 
@@ -345,7 +512,7 @@ public sealed class TimeStretcher
         if (!_primed)
         {
             if (_inputFrames < _window) return;
-            for (var i = 0; i < _overlap * _channels; i++) output.Add(_input[i]);
+            AppendSpan(output, _input.AsSpan(0, _overlap * _channels));
             Array.Copy(_input, _overlap * _channels, _prevTail, 0, _overlap * _channels);
             _nextPos = _overlap * _speed;
             _primed = true;
@@ -364,14 +531,32 @@ public sealed class TimeStretcher
 
             var best = expected >= lo && expected <= hi ? FindBestOffset(lo, hi) : Math.Clamp(expected, lo, hi);
             var baseIdx = best * _channels;
-            for (var i = 0; i < _overlap; i++)
+            var outStart = output.Count;
+            var blockSamples = _overlap * _channels;
+            System.Runtime.InteropServices.CollectionsMarshal.SetCount(output, outStart + blockSamples);
+            var outSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(output).Slice(outStart, blockSamples);
+            if (_channels == 2)
             {
-                var wUp = _hann[i];
-                var wDown = 1f - wUp;
-                for (var c = 0; c < _channels; c++)
+                for (var i = 0; i < _overlap; i++)
                 {
-                    var k = i * _channels + c;
-                    output.Add(_prevTail[k] * wDown + _input[baseIdx + k] * wUp);
+                    var wUp = _hann[i];
+                    var wDown = 1f - wUp;
+                    var k = i << 1;
+                    outSpan[k] = _prevTail[k] * wDown + _input[baseIdx + k] * wUp;
+                    outSpan[k + 1] = _prevTail[k + 1] * wDown + _input[baseIdx + k + 1] * wUp;
+                }
+            }
+            else
+            {
+                for (var i = 0; i < _overlap; i++)
+                {
+                    var wUp = _hann[i];
+                    var wDown = 1f - wUp;
+                    for (var c = 0; c < _channels; c++)
+                    {
+                        var k = i * _channels + c;
+                        outSpan[k] = _prevTail[k] * wDown + _input[baseIdx + k] * wUp;
+                    }
                 }
             }
             Array.Copy(_input, (best + _overlap) * _channels, _prevTail, 0, _overlap * _channels);
@@ -392,6 +577,29 @@ public sealed class TimeStretcher
     {
         var bestOffset = lo;
         var bestScore = double.NegativeInfinity;
+        if (_channels == 2)
+        {
+            for (var pos = lo; pos <= hi; pos += 2)
+            {
+                double corr = 0, norm = 1e-9;
+                var baseIdx = pos << 1;
+                for (var i = 0; i < _overlap; i += 2)
+                {
+                    var k = i << 1;
+                    var al = _prevTail[k]; var ar = _prevTail[k + 1];
+                    var bl = _input[baseIdx + k]; var br = _input[baseIdx + k + 1];
+                    corr += al * bl + ar * br;
+                    norm += bl * bl + br * br;
+                }
+                var score = corr / Math.Sqrt(norm);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestOffset = pos;
+                }
+            }
+            return bestOffset;
+        }
         for (var pos = lo; pos <= hi; pos += 2)
         {
             double corr = 0, norm = 1e-9;

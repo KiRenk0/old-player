@@ -11,6 +11,16 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) {
+            db.rawQuery("PRAGMA temp_store=MEMORY", null).use { it.moveToFirst() }
+            db.rawQuery("PRAGMA cache_size=-16000", null).use { it.moveToFirst() }
+            db.execSQL("CREATE INDEX IF NOT EXISTS history_track_time ON history(track_id, played_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS playlist_items_track ON playlist_items(track_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS bookmarks_track ON bookmarks(track_id, position_ms)")
+        }
+    }
     override fun onUpgrade(db: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) db.execSQL("ALTER TABLE tracks ADD COLUMN lyric_offset_ms INTEGER NOT NULL DEFAULT 0")
         if (from < 3) db.execSQL("CREATE TABLE IF NOT EXISTS smart_playlists(id INTEGER PRIMARY KEY, name TEXT NOT NULL, rules_json TEXT NOT NULL, created_at INTEGER NOT NULL)")
@@ -76,26 +86,66 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     }
 
     private fun tracks(sql: String, vararg args: String): List<Track> = readableDatabase.rawQuery(sql, args).use { c ->
-        val at = HashMap<String, Int>()
-        for (i in 0 until c.columnCount) at.putIfAbsent(c.getColumnName(i), i)
-        fun s(n: String) = c.getString(at[n]!!)
-        fun i(n: String) = c.getInt(at[n]!!)
-        fun l(n: String) = c.getLong(at[n]!!)
-        fun d(n: String) = at[n]!!.let { if (c.isNull(it)) null else c.getDouble(it) }
-        fun ln(n: String) = at[n]!!.let { if (c.isNull(it)) null else c.getLong(it) }
+        val cId = c.getColumnIndexOrThrow("id")
+        val cUri = c.getColumnIndexOrThrow("uri")
+        val cTitle = c.getColumnIndexOrThrow("title")
+        val cArtist = c.getColumnIndexOrThrow("artist")
+        val cAlbum = c.getColumnIndexOrThrow("album")
+        val cAlbumArtist = c.getColumnIndexOrThrow("album_artist")
+        val cGenre = c.getColumnIndexOrThrow("genre")
+        val cComposer = c.getColumnIndexOrThrow("composer")
+        val cYear = c.getColumnIndexOrThrow("year")
+        val cTrackNo = c.getColumnIndexOrThrow("track_no")
+        val cDiscNo = c.getColumnIndexOrThrow("disc_no")
+        val cDurationMs = c.getColumnIndexOrThrow("duration_ms")
+        val cCodec = c.getColumnIndexOrThrow("codec")
+        val cSampleRate = c.getColumnIndexOrThrow("sample_rate")
+        val cBitDepth = c.getColumnIndexOrThrow("bit_depth")
+        val cChannels = c.getColumnIndexOrThrow("channels")
+        val cBitRate = c.getColumnIndexOrThrow("bit_rate")
+        val cCueStart = c.getColumnIndexOrThrow("cue_start_ms")
+        val cCueEnd = c.getColumnIndexOrThrow("cue_end_ms")
+        val cTrackGain = c.getColumnIndexOrThrow("track_gain")
+        val cTrackPeak = c.getColumnIndexOrThrow("track_peak")
+        val cAlbumGain = c.getColumnIndexOrThrow("album_gain")
+        val cAlbumPeak = c.getColumnIndexOrThrow("album_peak")
+        val cSize = c.getColumnIndexOrThrow("size")
+        val cModifiedAt = c.getColumnIndexOrThrow("modified_at")
+        val cAddedAt = c.getColumnIndexOrThrow("added_at")
+        val cPlayCount = c.getColumnIndexOrThrow("play_count")
+        val cLastPlayedAt = c.getColumnIndexOrThrow("last_played_at")
+        val cRating = c.getColumnIndexOrThrow("rating")
+        val cLyricOffset = c.getColumnIndexOrThrow("lyric_offset_ms")
+        val cFirstPlayedAt = c.getColumnIndexOrThrow("first_played_at")
+        val cSkipCount = c.getColumnIndexOrThrow("skip_count")
+        val cResumeMs = c.getColumnIndexOrThrow("resume_ms")
         c.rows {
-            Track(l("id"), s("uri"), s("title"), s("artist"), s("album"), s("album_artist"), s("genre"), s("composer"), i("year"), i("track_no"),
-                i("disc_no"), l("duration_ms"), s("codec"), i("sample_rate"), i("bit_depth"), i("channels"), i("bit_rate"), l("cue_start_ms"),
-                ln("cue_end_ms"), d("track_gain"), d("track_peak"), d("album_gain"), d("album_peak"), l("size"), l("modified_at"), l("added_at"),
-                i("play_count"), ln("last_played_at"), i("rating"), i("lyric_offset_ms"), ln("first_played_at"), i("skip_count"), l("resume_ms"))
+            Track(
+                c.getLong(cId), c.getString(cUri), c.getString(cTitle), c.getString(cArtist), c.getString(cAlbum),
+                c.getString(cAlbumArtist), c.getString(cGenre), c.getString(cComposer), c.getInt(cYear), c.getInt(cTrackNo),
+                c.getInt(cDiscNo), c.getLong(cDurationMs), c.getString(cCodec), c.getInt(cSampleRate), c.getInt(cBitDepth),
+                c.getInt(cChannels), c.getInt(cBitRate), c.getLong(cCueStart),
+                if (c.isNull(cCueEnd)) null else c.getLong(cCueEnd),
+                if (c.isNull(cTrackGain)) null else c.getDouble(cTrackGain),
+                if (c.isNull(cTrackPeak)) null else c.getDouble(cTrackPeak),
+                if (c.isNull(cAlbumGain)) null else c.getDouble(cAlbumGain),
+                if (c.isNull(cAlbumPeak)) null else c.getDouble(cAlbumPeak),
+                c.getLong(cSize), c.getLong(cModifiedAt), c.getLong(cAddedAt), c.getInt(cPlayCount),
+                if (c.isNull(cLastPlayedAt)) null else c.getLong(cLastPlayedAt),
+                c.getInt(cRating), c.getInt(cLyricOffset),
+                if (c.isNull(cFirstPlayedAt)) null else c.getLong(cFirstPlayedAt),
+                c.getInt(cSkipCount), c.getLong(cResumeMs),
+            )
         }
     }.let { all ->
-        val tags = tagsOf(all.mapTo(HashSet()) { it.id })
+        if (all.isEmpty()) return@let all
+        val tags = tagsOf(all.mapTo(HashSet(all.size)) { it.id })
         if (tags.isEmpty()) all else all.map { t -> tags[t.id]?.let { t.copy(tags = it) } ?: t }
     }
 
     /** A short list does not need everybody's tags. */
     private fun tagsOf(ids: Set<Long>): Map<Long, TagSet> {
+        if (ids.isEmpty()) return emptyMap()
         val map = HashMap<Long, HashMap<String, String>>()
         readableDatabase.rawQuery("SELECT track_id, name, value FROM track_tags" + if (ids.size <= 500) " WHERE track_id IN (${ids.joinToString(",")})" else "", null)
             .use { c -> while (c.moveToNext()) map.getOrPut(c.getLong(0)) { HashMap() }[c.getString(1)] = c.getString(2) }
@@ -117,34 +167,93 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
      * positions that no longer exist are removed. (Old Androids have an SQLite without UPSERT.)
      */
     fun upsert(all: List<Track>) = transaction { db ->
-        for ((uri, parts) in all.groupBy { it.uri })
-            db.delete("tracks", "uri=? AND cue_start_ms NOT IN (${parts.joinToString(",") { it.cueStartMs.toString() }})", arrayOf(uri))
-        for (t in all) {
-            val v = ContentValues().apply {
-                put("uri", t.uri); put("title", t.title); put("artist", t.artist); put("album", t.album); put("album_artist", t.albumArtist)
-                put("genre", t.genre); put("composer", t.composer); put("year", t.year); put("track_no", t.trackNo); put("disc_no", t.discNo)
-                put("duration_ms", t.durationMs); put("codec", t.codec); put("sample_rate", t.sampleRate); put("bit_depth", t.bitDepth)
-                put("channels", t.channels); put("bit_rate", t.bitRate); put("cue_start_ms", t.cueStartMs); put("cue_end_ms", t.cueEndMs)
+        if (all.isEmpty()) return@transaction
+        val pruneSingle = db.compileStatement("DELETE FROM tracks WHERE uri=? AND cue_start_ms <> 0")
+        val findId = db.compileStatement("SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?")
+        val clearTags = db.compileStatement("DELETE FROM track_tags WHERE track_id=?")
+        val addTag = db.compileStatement("INSERT INTO track_tags VALUES(?,?,?)")
+        try {
+            for ((uri, parts) in all.groupBy { it.uri }) {
+                if (parts.size == 1 && parts[0].cueStartMs == 0L) {
+                    pruneSingle.clearBindings()
+                    pruneSingle.bindString(1, uri)
+                    pruneSingle.executeUpdateDelete()
+                } else {
+                    db.delete("tracks", "uri=? AND cue_start_ms NOT IN (${parts.joinToString(",") { it.cueStartMs.toString() }})", arrayOf(uri))
+                }
+            }
+            val nowMs = now
+            val v = ContentValues()
+            for (t in all) {
+                v.clear()
+                v.put("uri", t.uri); v.put("title", t.title); v.put("artist", t.artist); v.put("album", t.album); v.put("album_artist", t.albumArtist)
+                v.put("genre", t.genre); v.put("composer", t.composer); v.put("year", t.year); v.put("track_no", t.trackNo); v.put("disc_no", t.discNo)
+                v.put("duration_ms", t.durationMs); v.put("codec", t.codec); v.put("sample_rate", t.sampleRate); v.put("bit_depth", t.bitDepth)
+                v.put("channels", t.channels); v.put("bit_rate", t.bitRate); v.put("cue_start_ms", t.cueStartMs); v.put("cue_end_ms", t.cueEndMs)
                 // A gain measured here survives a rescan of a file that carries none.
-                t.trackGain?.let { put("track_gain", it) }; t.trackPeak?.let { put("track_peak", it) }
-                t.albumGain?.let { put("album_gain", it) }; t.albumPeak?.let { put("album_peak", it) }
-                put("size", t.size); put("modified_at", t.modifiedAt)
+                t.trackGain?.let { v.put("track_gain", it) }; t.trackPeak?.let { v.put("track_peak", it) }
+                t.albumGain?.let { v.put("album_gain", it) }; t.albumPeak?.let { v.put("album_peak", it) }
+                v.put("size", t.size); v.put("modified_at", t.modifiedAt)
+                val id = if (db.update("tracks", v, "uri=? AND cue_start_ms=?", arrayOf(t.uri, t.cueStartMs.toString())) == 0) {
+                    v.put("added_at", nowMs)
+                    db.insertOrThrow("tracks", null, v)
+                } else {
+                    findId.clearBindings()
+                    findId.bindString(1, t.uri)
+                    findId.bindLong(2, t.cueStartMs)
+                    findId.simpleQueryForLong()
+                }
+                clearTags.clearBindings()
+                clearTags.bindLong(1, id)
+                clearTags.executeUpdateDelete()
+                if (t.tags.items.isNotEmpty()) {
+                    for ((name, value) in t.tags.items) {
+                        addTag.clearBindings()
+                        addTag.bindLong(1, id)
+                        addTag.bindString(2, name)
+                        addTag.bindString(3, value)
+                        addTag.executeInsert()
+                    }
+                }
             }
-            if (db.update("tracks", v, "uri=? AND cue_start_ms=?", arrayOf(t.uri, t.cueStartMs.toString())) == 0) {
-                v.put("added_at", now)
-                db.insertOrThrow("tracks", null, v)
-            }
-            val id = db.rawQuery("SELECT id FROM tracks WHERE uri=? AND cue_start_ms=?", arrayOf(t.uri, t.cueStartMs.toString())).use { it.moveToFirst(); it.getLong(0) }
-            db.delete("track_tags", "track_id=?", arrayOf(id.toString()))
-            for ((name, value) in t.tags.items) db.execSQL("INSERT INTO track_tags VALUES(?,?,?)", arrayOf<Any>(id, name, value))
+        } finally {
+            pruneSingle.close()
+            findId.close()
+            clearTags.close()
+            addTag.close()
         }
     }
 
-    fun remove(uris: Collection<String>) = transaction { db -> for (u in uris) db.delete("tracks", "uri=?", arrayOf(u)) }
+    fun remove(uris: Collection<String>) = transaction { db ->
+        if (uris.isEmpty()) return@transaction
+        val stmt = db.compileStatement("DELETE FROM tracks WHERE uri=?")
+        try {
+            for (u in uris) {
+                stmt.clearBindings()
+                stmt.bindString(1, u)
+                stmt.executeUpdateDelete()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
 
     fun setGain(id: Long, gain: Double, peak: Double) = writableDatabase.execSQL("UPDATE tracks SET track_gain=?, track_peak=? WHERE id=?", arrayOf<Any>(gain, peak, id))
     fun setAlbumGain(ids: List<Long>, gain: Double, peak: Double) =
-        transaction { db -> for (id in ids) db.execSQL("UPDATE tracks SET album_gain=?, album_peak=? WHERE id=?", arrayOf<Any>(gain, peak, id)) }
+        transaction { db ->
+            if (ids.isEmpty()) return@transaction
+            val stmt = db.compileStatement("UPDATE tracks SET album_gain=?, album_peak=? WHERE id=?")
+            try {
+                stmt.bindDouble(1, gain)
+                stmt.bindDouble(2, peak)
+                for (id in ids) {
+                    stmt.bindLong(3, id)
+                    stmt.executeUpdateDelete()
+                }
+            } finally {
+                stmt.close()
+            }
+        }
     /** A file moved; its history, rating and playlists stay with it. */
     fun rename(from: String, to: String) = writableDatabase.execSQL("UPDATE OR REPLACE tracks SET uri=? WHERE uri=?", arrayOf(to, from))
     fun setRating(id: Long, rating: Int) = writableDatabase.execSQL("UPDATE tracks SET rating=? WHERE id=?", arrayOf<Any>(rating.coerceIn(0, 5), id))
@@ -200,23 +309,46 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
             .use { c -> c.rows { HistoryRow(it.getLong(0), it.getLong(1), it.getLong(2)) } }
 
     fun availableYears(): List<Int> {
+        val db = readableDatabase
         val cal = java.util.Calendar.getInstance()
-        return readableDatabase.rawQuery("SELECT played_at FROM history ORDER BY played_at DESC", null).use { c ->
-            val years = java.util.TreeSet<Int>(compareByDescending { it })
-            while (c.moveToNext()) { cal.timeInMillis = c.getLong(0); years.add(cal.get(java.util.Calendar.YEAR)) }
-            years.toList()
+        val years = ArrayList<Int>()
+        var raw: Long? = db.rawQuery("SELECT MAX(played_at) FROM history", null).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
         }
+        while (raw != null) {
+            val ms = raw
+            cal.timeInMillis = ms
+            val year = cal.get(java.util.Calendar.YEAR)
+            years.add(year)
+            cal.clear()
+            cal.set(year, java.util.Calendar.JANUARY, 1, 0, 0, 0)
+            var cutoff = cal.timeInMillis
+            if (cutoff >= ms) cutoff = ms - 1
+            raw = db.rawQuery("SELECT MAX(played_at) FROM history WHERE played_at < ?", arrayOf(cutoff.toString())).use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }
+        return years
     }
 
     fun importHistory(rows: List<HistoryRow>): Int = transaction { db ->
+        if (rows.isEmpty()) return@transaction 0
         var added = 0
-        for (h in rows) {
-            val exists = db.rawQuery("SELECT 1 FROM tracks WHERE id=?", arrayOf(h.trackId.toString())).use { it.moveToFirst() }
-            if (!exists) continue
-            val dup = db.rawQuery("SELECT 1 FROM history WHERE track_id=? AND played_at=?", arrayOf(h.trackId.toString(), h.playedAt.toString())).use { it.moveToFirst() }
-            if (dup) continue
-            db.insert("history", null, ContentValues().apply { put("track_id", h.trackId); put("played_at", h.playedAt); put("listened_ms", h.listenedMs) })
-            added++
+        val ins = db.compileStatement(
+            "INSERT INTO history(track_id, played_at, listened_ms) " +
+                "SELECT ?1, ?2, ?3 WHERE EXISTS(SELECT 1 FROM tracks WHERE id=?1) " +
+                "AND NOT EXISTS(SELECT 1 FROM history WHERE track_id=?1 AND played_at=?2)"
+        )
+        try {
+            for (h in rows) {
+                ins.clearBindings()
+                ins.bindLong(1, h.trackId)
+                ins.bindLong(2, h.playedAt)
+                ins.bindLong(3, h.listenedMs)
+                if (ins.executeInsert() != -1L) added++
+            }
+        } finally {
+            ins.close()
         }
         added
     }
@@ -244,11 +376,46 @@ class LibraryDb(context: Context, name: String? = "library.db") : SQLiteOpenHelp
     fun renamePlaylist(id: Long, name: String) = writableDatabase.execSQL("UPDATE playlists SET name=? WHERE id=?", arrayOf<Any>(name, id))
     fun deletePlaylist(id: Long) = writableDatabase.execSQL("DELETE FROM playlists WHERE id=?", arrayOf<Any>(id))
     fun playlistTracks(id: Long) = tracks("SELECT t.* FROM playlist_items i JOIN tracks t ON t.id=i.track_id WHERE i.playlist_id=? ORDER BY i.position", id.toString())
+
+    fun allPlaylistItemIds(): Map<Long, List<Long>> =
+        readableDatabase.rawQuery("SELECT playlist_id, track_id FROM playlist_items ORDER BY playlist_id, position", null).use { c ->
+            val map = HashMap<Long, ArrayList<Long>>()
+            while (c.moveToNext()) map.getOrPut(c.getLong(0)) { ArrayList() }.add(c.getLong(1))
+            map
+        }
+
     fun setPlaylist(id: Long, trackIds: List<Long>) = transaction { db ->
         db.delete("playlist_items", "playlist_id=?", arrayOf(id.toString()))
-        trackIds.forEachIndexed { i, t -> db.execSQL("INSERT INTO playlist_items VALUES(?,?,?)", arrayOf<Any>(id, i, t)) }
+        if (trackIds.isEmpty()) return@transaction
+        val stmt = db.compileStatement("INSERT INTO playlist_items VALUES(?,?,?)")
+        try {
+            stmt.bindLong(1, id)
+            trackIds.forEachIndexed { i, t ->
+                stmt.bindLong(2, i.toLong())
+                stmt.bindLong(3, t)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
     }
-    fun addToPlaylist(id: Long, trackIds: List<Long>) = setPlaylist(id, playlistTracks(id).map { it.id } + trackIds)
+
+    fun addToPlaylist(id: Long, trackIds: List<Long>) = transaction { db ->
+        if (trackIds.isEmpty()) return@transaction
+        var pos = db.rawQuery("SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_items WHERE playlist_id=?", arrayOf(id.toString()))
+            .use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        val stmt = db.compileStatement("INSERT INTO playlist_items VALUES(?,?,?)")
+        try {
+            stmt.bindLong(1, id)
+            for (t in trackIds) {
+                stmt.bindLong(2, pos++)
+                stmt.bindLong(3, t)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
 
     // ---- playlist folders ----------------------------------------------------------------------
 

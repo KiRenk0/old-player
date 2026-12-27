@@ -23,7 +23,7 @@ public sealed class CoverFlow : Border
     public static readonly DependencyProperty ItemsProperty = DependencyProperty.Register(nameof(Items), typeof(IReadOnlyList<GroupItem>), typeof(CoverFlow),
         new PropertyMetadata(Array.Empty<GroupItem>(), (d, _) => ((CoverFlow)d).Reset()));
     public static readonly DependencyProperty IndexProperty = DependencyProperty.Register(nameof(Index), typeof(int), typeof(CoverFlow),
-        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, _) => ((CoverFlow)d).IndexChanged?.Invoke(), (d, v) => ((CoverFlow)d).Limit((int)v)));
+        new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, _) => { var cf = (CoverFlow)d; cf.IndexChanged?.Invoke(); cf.StartLoop(); }, (d, v) => ((CoverFlow)d).Limit((int)v)));
     public static readonly DependencyProperty BackContentProperty = DependencyProperty.Register(nameof(BackContent), typeof(FrameworkElement), typeof(CoverFlow),
         new PropertyMetadata(null, (d, e) => ((CoverFlow)d).SetBackContent((FrameworkElement?)e.NewValue)));
     public static readonly DependencyProperty FlipWidthFactorProperty = DependencyProperty.Register(nameof(FlipWidthFactor), typeof(double), typeof(CoverFlow),
@@ -62,13 +62,15 @@ public sealed class CoverFlow : Border
     private readonly PerspectiveCamera _camera = new() { Position = new Point3D(0, CameraY, CameraZ), LookDirection = new Vector3D(0, 0, -1) };
     private readonly Model3DGroup _scene = new();
     private readonly Dictionary<int, Slot> _slots = [];
+    private readonly List<int> _evict = [];
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageSource, ImageBrush> MirrorBrushes = new();
     private double _position, _speed;
     private double _flip, _flipTarget;
     private int _flippedIndex = -1;
     private TimeSpan _last;
     private Point? _press;
     private double _pressPosition;
-    private bool _dragged;
+    private bool _dragged, _rendering;
 
     public CoverFlow()
     {
@@ -88,10 +90,26 @@ public sealed class CoverFlow : Border
             if (e.NewSize.Height < 1) return;
             // The field of view is horizontal, so derive it from the height the sleeves should fill; tall windows keep room for the neighbours.
             _camera.FieldOfView = Math.Min(150, 2 * Math.Atan(Math.Max(0.28, 0.27 * e.NewSize.Width / e.NewSize.Height)) * 180 / Math.PI);
-            if (IsFlippingOrFlipped) PositionBackHost();
+            if (IsFlippingOrFlipped) { PositionBackHost(); StartLoop(); }
         };
-        Loaded += (_, _) => { CompositionTarget.Rendering -= OnFrame; CompositionTarget.Rendering += OnFrame; };
-        Unloaded += (_, _) => CompositionTarget.Rendering -= OnFrame;
+        Loaded += (_, _) => StartLoop();
+        Unloaded += (_, _) => StopLoop();
+        IsVisibleChanged += (_, _) => { if (IsVisible) StartLoop(); else StopLoop(); };
+    }
+
+    private void StartLoop()
+    {
+        if (!IsLoaded || !IsVisible || _rendering) return;
+        _rendering = true;
+        _last = default;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void StopLoop()
+    {
+        if (!_rendering) return;
+        _rendering = false;
+        CompositionTarget.Rendering -= OnFrame;
     }
 
     private void SetBackContent(FrameworkElement? content)
@@ -215,6 +233,7 @@ public sealed class CoverFlow : Border
         }
         _flipTarget = 1;
         _scrim.Visibility = Visibility.Visible;
+        StartLoop();
     }
 
     public void FlipClose()
@@ -226,6 +245,7 @@ public sealed class CoverFlow : Border
         _backHost.IsHitTestVisible = false;
         _scrim.Visibility = Visibility.Collapsed;
         _flipTarget = 0;
+        StartLoop();
     }
 
     public void SnapFlipped()
@@ -279,9 +299,10 @@ public sealed class CoverFlow : Border
     private void OnFrame(object? sender, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
-        var dt = Math.Min(0.05, (now - _last).TotalSeconds);
+        var dt = _last == default ? 0 : Math.Min(0.05, (now - _last).TotalSeconds);
         _last = now;
-        if (!IsVisible || dt <= 0) return;
+        if (!IsVisible) { StopLoop(); return; }
+        if (dt <= 0) return;
 
         var moving = false;
         if (_press is null && !IsFlippingOrFlipped)
@@ -322,7 +343,7 @@ public sealed class CoverFlow : Border
             }
         }
 
-        if (!moving && !flipping) return;
+        if (!moving && !flipping) { StopLoop(); return; }
         Place();
     }
 
@@ -330,7 +351,10 @@ public sealed class CoverFlow : Border
     {
         if (Items.Count == 0) return;
         int from = Math.Max(0, (int)_position - Reach), to = Math.Min(Items.Count - 1, (int)_position + Reach + 1);
-        foreach (var gone in _slots.Keys.Where(i => i < from || i > to).ToList()) { _scene.Children.Remove(_slots[gone].Model); _slots.Remove(gone); }
+        _evict.Clear();
+        foreach (var k in _slots.Keys)
+            if (k < from || k > to) _evict.Add(k);
+        foreach (var gone in _evict) { _scene.Children.Remove(_slots[gone].Model); _slots.Remove(gone); }
         var f = EaseInOut(_flip);
         for (var i = from; i <= to; i++)
         {
@@ -402,20 +426,25 @@ public sealed class CoverFlow : Border
         var scale = Math.Min(image.Width, image.Height);
         var square = new Rect((image.Width - scale) / 2 / image.Width, (image.Height - scale) / 2 / image.Height, scale / image.Width, scale / image.Height);
         slot.Front.Brush = new ImageBrush(image) { Viewbox = square };
-        // The mirror image is painted once: upside down and sinking into black.
-        const int size = 220;
-        var picture = new DrawingVisual();
-        using (var dc = picture.RenderOpen())
+        // The mirror image is painted once per ImageSource: upside down and sinking into black.
+        slot.Mirror.Brush = MirrorBrushes.GetValue(image, img =>
         {
-            dc.PushTransform(new ScaleTransform(1, -1, 0, size / 2.0));
-            dc.DrawRectangle(new ImageBrush(image) { Viewbox = square }, null, new Rect(0, 0, size, size));
-            dc.Pop();
-            dc.DrawRectangle(new LinearGradientBrush([new(Color.FromArgb(0x8A, 0, 0, 0), 0), new(Colors.Black, 0.62)], 90), null, new Rect(0, 0, size, size));
-        }
-        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(picture);
-        bitmap.Freeze();
-        slot.Mirror.Brush = new ImageBrush(bitmap);
+            const int size = 220;
+            var picture = new DrawingVisual();
+            using (var dc = picture.RenderOpen())
+            {
+                dc.PushTransform(new ScaleTransform(1, -1, 0, size / 2.0));
+                dc.DrawRectangle(new ImageBrush(img) { Viewbox = square }, null, new Rect(0, 0, size, size));
+                dc.Pop();
+                dc.DrawRectangle(new LinearGradientBrush([new(Color.FromArgb(0x8A, 0, 0, 0), 0), new(Colors.Black, 0.62)], 90), null, new Rect(0, 0, size, size));
+            }
+            var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(picture);
+            bitmap.Freeze();
+            var brush = new ImageBrush(bitmap);
+            brush.Freeze();
+            return brush;
+        });
     }
 
     // ---- pointer -------------------------------------------------------------------------------
@@ -424,6 +453,7 @@ public sealed class CoverFlow : Border
     {
         if (IsFlippingOrFlipped) return;
         Index += e.Delta > 0 ? -1 : 1;
+        StartLoop();
         e.Handled = true;
     }
 
@@ -433,6 +463,7 @@ public sealed class CoverFlow : Border
         _press = e.GetPosition(this);
         (_pressPosition, _dragged) = (_position, false);
         CaptureMouse();
+        StartLoop();
         e.Handled = true;
     }
 

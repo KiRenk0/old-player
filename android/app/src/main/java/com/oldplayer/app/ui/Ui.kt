@@ -342,11 +342,18 @@ class Ui private constructor(val context: Context) {
         Section.Years -> by(Facet.Year, from)
         Section.Decades -> by(Facet.Decade, from)
         Section.Folders -> shelf.folders(null, from).orEmpty()
-        Section.Playlists -> music.db.playlists().map { Group(it.name, songCount(it.count), music.db.playlistTracks(it.id), it.id, folderId = it.folderId) } +
-            music.db.smartPlaylists().map { sp ->
-                val list = SmartPlaylistEngine.evaluate(from, SmartSpec.parse(sp.rulesJson))
-                Group(sp.name, t("智能 · ${list.size} 首", "Smart · ${list.size} songs"), list, smartPlaylist = sp.id, folderId = sp.folderId)
-            }
+        Section.Playlists -> {
+            val allItems = music.db.allPlaylistItemIds()
+            val byId = (music.tracks.value ?: from).associateBy { it.id }
+            music.db.playlists().map { p ->
+                val list = allItems[p.id]?.mapNotNull { byId[it] } ?: emptyList()
+                Group(p.name, songCount(p.count), list, p.id, folderId = p.folderId)
+            } +
+                music.db.smartPlaylists().map { sp ->
+                    val list = SmartPlaylistEngine.evaluate(from, SmartSpec.parse(sp.rulesJson))
+                    Group(sp.name, t("智能 · ${list.size} 首", "Smart · ${list.size} songs"), list, smartPlaylist = sp.id, folderId = sp.folderId)
+                }
+        }
         else -> emptyList()
     }
 
@@ -408,7 +415,7 @@ class Ui private constructor(val context: Context) {
             Section.Recent -> list(recent(300))
             Section.Added -> list(all) { it.sortedWith(compareByDescending<Track> { s -> s.addedAt }.thenBy(order) { s -> s.displayTitle }) }
             Section.Favorites -> list(all.filter { it.rating >= 4 }) { it.sortedWith(compareByDescending<Track> { s -> s.rating }.thenBy(order) { s -> s.displayTitle }) }
-            Section.Stats -> Page(section, null, null, emptyList(), stats(), emptyList())
+            Section.Stats -> Page(section, null, null, emptyList(), stats(all), emptyList())
             Section.Playlists -> groups(section, all).let { if (find.isEmpty()) shelf.lists(null, it) else it.filter(named) }.let { Page(section, null, it, emptyList(), null, emptyList()) }
             Section.Folders -> Page(section, null, shelf.folders(null, all, finder::of), emptyList(), null, emptyList(), finder.problem)
             else -> groups(section, finder.of(all)).let { Page(section, null, it, emptyList(), null, marks(it) { g -> if (g.nameless) "" else g.title }, finder.problem) }
@@ -424,8 +431,8 @@ class Ui private constructor(val context: Context) {
         }.distinctBy { it.label }
     }
 
-    private fun stats(): Stats {
-        val snap = LocalStats.build(music.db, localStatsRange)
+    private fun stats(from: List<Track>): Stats {
+        val snap = LocalStats.summarize(music.tracks.value ?: from, music.db.allHistory(), localStatsRange)
         fun words(plays: Int, ms: Long): String {
             val m = ms / 60_000
             return t("$plays 次，${m / 60} 小时 ${m % 60} 分", "$plays plays, ${m / 60} h ${m % 60} min")

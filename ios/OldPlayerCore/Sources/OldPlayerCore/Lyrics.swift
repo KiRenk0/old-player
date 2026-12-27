@@ -59,6 +59,48 @@ public struct LyricLine: Equatable, Sendable {
     public var background: LyricLine? { backing.first }
     /// How the line is spoken, in Latin letters, where the lyrics themselves tell.
     public let roman: String?
+    private let karaokeCache = KaraokeCacheBox()
+
+    private final class KaraokeCacheBox: @unchecked Sendable {
+        struct Entry {
+            let tokens: [KaraokeToken]
+            let charPrefix: [Int]
+            let totalChars: Int
+        }
+        private let lock = NSLock()
+        private var cached: Entry?
+
+        func get(_ build: () -> [KaraokeToken]) -> Entry {
+            lock.lock()
+            if let entry = cached {
+                lock.unlock()
+                return entry
+            }
+            lock.unlock()
+            let tokens = build()
+            var prefix = [Int](repeating: 0, count: tokens.count + 1)
+            for i in 0..<tokens.count {
+                prefix[i + 1] = prefix[i] + tokens[i].charLength
+            }
+            let entry = Entry(tokens: tokens, charPrefix: prefix, totalChars: max(1, prefix[tokens.count]))
+            lock.lock()
+            cached = entry
+            lock.unlock()
+            return entry
+        }
+    }
+
+    public static func == (lhs: LyricLine, rhs: LyricLine) -> Bool {
+        lhs.startMs == rhs.startMs &&
+        lhs.endMs == rhs.endMs &&
+        lhs.text == rhs.text &&
+        lhs.words == rhs.words &&
+        lhs.translation == rhs.translation &&
+        lhs.right == rhs.right &&
+        lhs.backing == rhs.backing &&
+        lhs.read == rhs.read &&
+        lhs.roman == rhs.roman
+    }
 
     public init(startMs: Int, endMs: Int, text: String, words: [LyricWord], translation: String?, right: Bool = false, background: LyricLine? = nil, roman: String? = nil, reading: LyricLine? = nil) {
         self.roman = roman
@@ -102,6 +144,10 @@ public struct LyricLine: Equatable, Sendable {
 
     /// Word-by-word tokens for karaoke rendering (true word timings when available, else deterministic CJK/word split).
     public func karaokeWords() -> [KaraokeToken] {
+        karaokeCache.get { buildKaraokeWords() }.tokens
+    }
+
+    private func buildKaraokeWords() -> [KaraokeToken] {
         let chars = Array(text)
         if chars.isEmpty { return [] }
         if hasWords {
@@ -167,22 +213,29 @@ public struct LyricLine: Equatable, Sendable {
 
     public func karaokeProgress(ms: Int) -> Double {
         if text.isEmpty || ms <= startMs { return 0.0 }
-        let tokens = karaokeWords()
+        let cache = karaokeCache.get { buildKaraokeWords() }
+        let tokens = cache.tokens
         guard let last = tokens.last else { return ms >= endMs ? 1.0 : 0.0 }
         if ms >= last.endMs { return 1.0 }
-        var done = 0.0
-        let total = Double(max(1, tokens.reduce(0) { $0 + $1.charLength }))
-        for t in tokens {
-            if ms >= t.endMs {
-                done += Double(t.charLength)
-                continue
+        var lo = 0
+        var hi = tokens.count - 1
+        var idx = tokens.count
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            if ms < tokens[mid].endMs {
+                idx = mid
+                hi = mid - 1
+            } else {
+                lo = mid + 1
             }
-            if ms > t.startMs {
-                done += Double(t.charLength) * Double(ms - t.startMs) / Double(max(1, t.endMs - t.startMs))
-            }
-            break
         }
-        return min(1.0, max(0.0, done / total))
+        if idx >= tokens.count { return 1.0 }
+        var done = Double(cache.charPrefix[idx])
+        let t = tokens[idx]
+        if ms > t.startMs {
+            done += Double(t.charLength) * Double(ms - t.startMs) / Double(max(1, t.endMs - t.startMs))
+        }
+        return min(1.0, max(0.0, done / Double(cache.totalChars)))
     }
 
     private static func isCjk(_ c: Character) -> Bool {

@@ -20,7 +20,11 @@ class PatternException(message: String) : Exception(message)
  */
 class TitleFormat private constructor(private val root: Node) {
     private class Value(val text: String, val found: Boolean)
-    private class Run(val track: Track, val scene: FormatScene) { val kept = HashMap<String, Value>() }
+    private class Run(val track: Track, val scene: FormatScene) {
+        private var kept: HashMap<String, Value>? = null
+        fun put(key: String, value: Value) { (kept ?: HashMap<String, Value>().also { kept = it })[key] = value }
+        fun get(key: String): Value = kept?.get(key) ?: NOTHING
+    }
     private fun interface Node { fun of(run: Run): Value }
     private class Function(val least: Int, val most: Int, val call: (Run, List<Node>) -> Value)
 
@@ -259,9 +263,9 @@ class TitleFormat private constructor(private val root: Node) {
             }
             add("meta_test", 1, MANY) { run, a -> Value("", a.all { TitleFields.values(run.track, it.of(run).text).isNotEmpty() }) }
             add("info", 1, 1) { run, a -> val name = a[0].of(run).text.trim().lowercase(); TitleFields.find(run.track, name, run.scene)?.let { Value(inName(run, name, it), true) } ?: Value("?", false) }
-            add("put", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).also { run.kept[name] = it } }
-            add("puts", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).let { run.kept[name] = it; Value("", it.found) } }
-            add("get", 1, 1) { run, a -> run.kept[a[0].of(run).text] ?: NOTHING }
+            add("put", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).also { run.put(name, it) } }
+            add("puts", 2, 2) { run, a -> val name = a[0].of(run).text; a[1].of(run).let { run.put(name, it); Value("", it.found) } }
+            add("get", 1, 1) { run, a -> run.get(a[0].of(run).text) }
             return all
         }
 

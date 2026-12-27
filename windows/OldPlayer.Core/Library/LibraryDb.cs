@@ -21,6 +21,9 @@ public sealed class LibraryDb : IDisposable
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;
             PRAGMA foreign_keys=ON;
+            PRAGMA temp_store=MEMORY;
+            PRAGMA cache_size=-16000;
+            PRAGMA mmap_size=67108864;
             CREATE TABLE IF NOT EXISTS tracks(
               id INTEGER PRIMARY KEY, uri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL,
               album_artist TEXT NOT NULL, genre TEXT NOT NULL, composer TEXT NOT NULL, year INTEGER NOT NULL,
@@ -56,6 +59,9 @@ public sealed class LibraryDb : IDisposable
               id INTEGER PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
               played_at INTEGER NOT NULL, listened_ms INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS history_time ON history(played_at);
+            CREATE INDEX IF NOT EXISTS history_track_time ON history(track_id, played_at);
+            CREATE INDEX IF NOT EXISTS playlist_items_track ON playlist_items(track_id);
+            CREATE INDEX IF NOT EXISTS bookmarks_track ON bookmarks(track_id, position_ms);
             """);
         Migrate();
     }
@@ -144,17 +150,59 @@ public sealed class LibraryDb : IDisposable
 
     public List<Track> AllTracks() => QueryTracks("SELECT * FROM tracks");
 
+    private readonly record struct TrackOrdinals(
+        int Id, int Uri, int Title, int Artist, int Album, int AlbumArtist, int Genre, int Composer,
+        int Year, int TrackNo, int DiscNo, int DurationMs, int Codec, int SampleRate, int BitDepth,
+        int Channels, int BitRate, int CueStartMs, int CueEndMs, int TrackGain, int TrackPeak,
+        int AlbumGain, int AlbumPeak, int Size, int ModifiedAt, int AddedAt, int PlayCount,
+        int LastPlayedAt, int Rating, int LyricOffsetMs, int FirstPlayedAt, int SkipCount, int ResumeMs)
+    {
+        public static TrackOrdinals From(SqliteDataReader r) => new(
+            r.GetOrdinal("id"), r.GetOrdinal("uri"), r.GetOrdinal("title"), r.GetOrdinal("artist"),
+            r.GetOrdinal("album"), r.GetOrdinal("album_artist"), r.GetOrdinal("genre"), r.GetOrdinal("composer"),
+            r.GetOrdinal("year"), r.GetOrdinal("track_no"), r.GetOrdinal("disc_no"), r.GetOrdinal("duration_ms"),
+            r.GetOrdinal("codec"), r.GetOrdinal("sample_rate"), r.GetOrdinal("bit_depth"), r.GetOrdinal("channels"),
+            r.GetOrdinal("bit_rate"), r.GetOrdinal("cue_start_ms"), r.GetOrdinal("cue_end_ms"),
+            r.GetOrdinal("track_gain"), r.GetOrdinal("track_peak"), r.GetOrdinal("album_gain"), r.GetOrdinal("album_peak"),
+            r.GetOrdinal("size"), r.GetOrdinal("modified_at"), r.GetOrdinal("added_at"), r.GetOrdinal("play_count"),
+            r.GetOrdinal("last_played_at"), r.GetOrdinal("rating"), r.GetOrdinal("lyric_offset_ms"),
+            r.GetOrdinal("first_played_at"), r.GetOrdinal("skip_count"), r.GetOrdinal("resume_ms"));
+    }
+
+    private static Track ReadTrackRow(SqliteDataReader r, in TrackOrdinals o) => new()
+    {
+        Id = r.GetInt64(o.Id), Uri = r.GetString(o.Uri), Title = r.GetString(o.Title),
+        Artist = r.GetString(o.Artist), Album = r.GetString(o.Album), AlbumArtist = r.GetString(o.AlbumArtist),
+        Genre = r.GetString(o.Genre), Composer = r.GetString(o.Composer), Year = r.GetInt32(o.Year),
+        TrackNo = r.GetInt32(o.TrackNo), DiscNo = r.GetInt32(o.DiscNo), DurationMs = r.GetInt64(o.DurationMs),
+        Codec = r.GetString(o.Codec), SampleRate = r.GetInt32(o.SampleRate), BitDepth = r.GetInt32(o.BitDepth),
+        Channels = r.GetInt32(o.Channels), BitRate = r.GetInt32(o.BitRate), CueStartMs = r.GetInt64(o.CueStartMs),
+        CueEndMs = r.IsDBNull(o.CueEndMs) ? null : r.GetInt64(o.CueEndMs),
+        TrackGain = r.IsDBNull(o.TrackGain) ? null : r.GetDouble(o.TrackGain),
+        TrackPeak = r.IsDBNull(o.TrackPeak) ? null : r.GetDouble(o.TrackPeak),
+        AlbumGain = r.IsDBNull(o.AlbumGain) ? null : r.GetDouble(o.AlbumGain),
+        AlbumPeak = r.IsDBNull(o.AlbumPeak) ? null : r.GetDouble(o.AlbumPeak),
+        Size = r.GetInt64(o.Size), ModifiedAt = r.GetInt64(o.ModifiedAt), AddedAt = r.GetInt64(o.AddedAt),
+        PlayCount = r.GetInt32(o.PlayCount),
+        LastPlayedAt = r.IsDBNull(o.LastPlayedAt) ? null : r.GetInt64(o.LastPlayedAt),
+        Rating = r.GetInt32(o.Rating), LyricOffsetMs = r.GetInt32(o.LyricOffsetMs),
+        FirstPlayedAt = r.IsDBNull(o.FirstPlayedAt) ? null : r.GetInt64(o.FirstPlayedAt),
+        SkipCount = r.GetInt32(o.SkipCount), ResumeMs = r.GetInt64(o.ResumeMs),
+    };
+
     private Dictionary<long, TagSet> ReadTags(IReadOnlyCollection<long> ids)
     {
+        var map = new Dictionary<long, TagSet>();
+        if (ids.Count == 0) return map;
         // A short list does not need everybody's tags.
         using var c = Command($"SELECT track_id, name, value FROM track_tags {(ids.Count <= 500 ? $"WHERE track_id IN ({string.Join(',', ids)})" : "")} ORDER BY track_id");
         using var r = c.ExecuteReader();
-        var map = new Dictionary<long, TagSet>();
         var (id, rows) = (0L, new List<KeyValuePair<string, string>>());
         while (r.Read())
         {
-            if (r.GetInt64(0) != id && rows.Count > 0) { map[id] = TagSet.Stored(rows); rows.Clear(); }
-            id = r.GetInt64(0);
+            var tid = r.GetInt64(0);
+            if (tid != id && rows.Count > 0) { map[id] = TagSet.Stored(rows); rows.Clear(); }
+            id = tid;
             rows.Add(new(r.GetString(1), r.GetString(2)));
         }
         if (rows.Count > 0) map[id] = TagSet.Stored(rows);
@@ -169,27 +217,19 @@ public sealed class LibraryDb : IDisposable
             using var r = c.ExecuteReader();
             var list = new List<Track>();
             if (!r.HasRows) return list;
-            var o = Enumerable.Range(0, r.FieldCount).ToDictionary(r.GetName, i => i);
-            string S(string n) => r.GetString(o[n]);
-            int I(string n) => r.GetInt32(o[n]);
-            long L(string n) => r.GetInt64(o[n]);
-            long? Ln(string n) => r.IsDBNull(o[n]) ? null : r.GetInt64(o[n]);
-            double? D(string n) => r.IsDBNull(o[n]) ? null : r.GetDouble(o[n]);
+            var o = TrackOrdinals.From(r);
+            var ids = new HashSet<long>();
             while (r.Read())
-                list.Add(new Track
-                {
-                    Id = L("id"), Uri = S("uri"), Title = S("title"), Artist = S("artist"), Album = S("album"),
-                    AlbumArtist = S("album_artist"), Genre = S("genre"), Composer = S("composer"), Year = I("year"),
-                    TrackNo = I("track_no"), DiscNo = I("disc_no"), DurationMs = L("duration_ms"), Codec = S("codec"),
-                    SampleRate = I("sample_rate"), BitDepth = I("bit_depth"), Channels = I("channels"), BitRate = I("bit_rate"),
-                    CueStartMs = L("cue_start_ms"), CueEndMs = Ln("cue_end_ms"), TrackGain = D("track_gain"),
-                    TrackPeak = D("track_peak"), AlbumGain = D("album_gain"), AlbumPeak = D("album_peak"), Size = L("size"),
-                    ModifiedAt = L("modified_at"), AddedAt = L("added_at"), PlayCount = I("play_count"),
-                    LastPlayedAt = Ln("last_played_at"), Rating = I("rating"), LyricOffsetMs = I("lyric_offset_ms"),
-                    FirstPlayedAt = Ln("first_played_at"), SkipCount = I("skip_count"), ResumeMs = L("resume_ms"),
-                });
-            var tags = ReadTags([.. list.Select(t => t.Id).Distinct()]);
-            return tags.Count == 0 ? list : [.. list.Select(t => tags.TryGetValue(t.Id, out var own) ? t with { Tags = own } : t)];
+            {
+                var track = ReadTrackRow(r, in o);
+                list.Add(track);
+                ids.Add(track.Id);
+            }
+            var tags = ReadTags(ids);
+            if (tags.Count > 0)
+                for (var i = 0; i < list.Count; i++)
+                    if (tags.TryGetValue(list[i].Id, out var own)) list[i] = list[i] with { Tags = own };
+            return list;
         }
     }
 
@@ -217,12 +257,28 @@ public sealed class LibraryDb : IDisposable
         lock (_lock)
         {
             using var tx = _db.BeginTransaction();
+            using var pruneSingle = _db.CreateCommand();
+            pruneSingle.Transaction = tx;
+            pruneSingle.CommandText = "DELETE FROM tracks WHERE uri=$u AND cue_start_ms <> 0";
+            var pruneUri = pruneSingle.Parameters.Add(new SqliteParameter("$u", null));
+
             foreach (var file in tracks.GroupBy(t => t.Uri))
             {
-                var starts = string.Join(',', file.Select(t => t.CueStartMs));
-                using var prune = Command($"DELETE FROM tracks WHERE uri=$u AND cue_start_ms NOT IN ({starts})", ("$u", file.Key));
-                prune.Transaction = tx;
-                prune.ExecuteNonQuery();
+                using var enumerator = file.GetEnumerator();
+                if (!enumerator.MoveNext()) continue;
+                var first = enumerator.Current;
+                if (!enumerator.MoveNext() && first.CueStartMs == 0)
+                {
+                    pruneUri.Value = file.Key;
+                    pruneSingle.ExecuteNonQuery();
+                }
+                else
+                {
+                    var starts = string.Join(',', file.Select(t => t.CueStartMs));
+                    using var prune = Command($"DELETE FROM tracks WHERE uri=$u AND cue_start_ms NOT IN ({starts})", ("$u", file.Key));
+                    prune.Transaction = tx;
+                    prune.ExecuteNonQuery();
+                }
             }
             using var c = _db.CreateCommand();
             c.Transaction = tx;
@@ -231,24 +287,51 @@ public sealed class LibraryDb : IDisposable
                 ON CONFLICT(uri,cue_start_ms) DO UPDATE SET {string.Join(',', names.Select(n => n.EndsWith("_gain") || n.EndsWith("_peak") ? $"{n}=COALESCE(excluded.{n},{n})" : $"{n}=excluded.{n}"))}
                 RETURNING id
                 """;
-            var p = names.Append("added_at").ToDictionary(n => n, n => c.Parameters.Add(new SqliteParameter("$" + n, null)));
+            SqliteParameter Param(string name) => c.Parameters.Add(new SqliteParameter(name, null));
+            var pUri = Param("$uri"); var pTitle = Param("$title"); var pArtist = Param("$artist"); var pAlbum = Param("$album");
+            var pAlbumArtist = Param("$album_artist"); var pGenre = Param("$genre"); var pComposer = Param("$composer");
+            var pYear = Param("$year"); var pTrackNo = Param("$track_no"); var pDiscNo = Param("$disc_no");
+            var pDurationMs = Param("$duration_ms"); var pCodec = Param("$codec"); var pSampleRate = Param("$sample_rate");
+            var pBitDepth = Param("$bit_depth"); var pChannels = Param("$channels"); var pBitRate = Param("$bit_rate");
+            var pCueStart = Param("$cue_start_ms"); var pCueEnd = Param("$cue_end_ms");
+            var pTrackGain = Param("$track_gain"); var pTrackPeak = Param("$track_peak");
+            var pAlbumGain = Param("$album_gain"); var pAlbumPeak = Param("$album_peak");
+            var pSize = Param("$size"); var pModified = Param("$modified_at"); var pAdded = Param("$added_at");
+
+            using var clearTags = _db.CreateCommand();
+            clearTags.Transaction = tx;
+            clearTags.CommandText = "DELETE FROM track_tags WHERE track_id=$i";
+            var clearTagId = clearTags.Parameters.Add(new SqliteParameter("$i", null));
+
+            using var addTag = _db.CreateCommand();
+            addTag.Transaction = tx;
+            addTag.CommandText = "INSERT INTO track_tags VALUES($i,$n,$v)";
+            var addTagId = addTag.Parameters.Add(new SqliteParameter("$i", null));
+            var addTagName = addTag.Parameters.Add(new SqliteParameter("$n", null));
+            var addTagValue = addTag.Parameters.Add(new SqliteParameter("$v", null));
+
+            var now = Now;
             foreach (var t in tracks)
             {
-                object?[] values =
-                [
-                    t.Uri, t.Title, t.Artist, t.Album, t.AlbumArtist, t.Genre, t.Composer, t.Year, t.TrackNo, t.DiscNo,
-                    t.DurationMs, t.Codec, t.SampleRate, t.BitDepth, t.Channels, t.BitRate, t.CueStartMs, t.CueEndMs,
-                    t.TrackGain, t.TrackPeak, t.AlbumGain, t.AlbumPeak, t.Size, t.ModifiedAt,
-                ];
-                for (var i = 0; i < names.Length; i++) p[names[i]].Value = values[i] ?? DBNull.Value;
-                p["added_at"].Value = Now;
+                pUri.Value = t.Uri; pTitle.Value = t.Title; pArtist.Value = t.Artist; pAlbum.Value = t.Album;
+                pAlbumArtist.Value = t.AlbumArtist; pGenre.Value = t.Genre; pComposer.Value = t.Composer;
+                pYear.Value = t.Year; pTrackNo.Value = t.TrackNo; pDiscNo.Value = t.DiscNo;
+                pDurationMs.Value = t.DurationMs; pCodec.Value = t.Codec; pSampleRate.Value = t.SampleRate;
+                pBitDepth.Value = t.BitDepth; pChannels.Value = t.Channels; pBitRate.Value = t.BitRate;
+                pCueStart.Value = t.CueStartMs; pCueEnd.Value = (object?)t.CueEndMs ?? DBNull.Value;
+                pTrackGain.Value = (object?)t.TrackGain ?? DBNull.Value; pTrackPeak.Value = (object?)t.TrackPeak ?? DBNull.Value;
+                pAlbumGain.Value = (object?)t.AlbumGain ?? DBNull.Value; pAlbumPeak.Value = (object?)t.AlbumPeak ?? DBNull.Value;
+                pSize.Value = t.Size; pModified.Value = t.ModifiedAt; pAdded.Value = now;
                 var id = (long)c.ExecuteScalar()!;
-                using (var clear = Command("DELETE FROM track_tags WHERE track_id=$i", ("$i", id))) { clear.Transaction = tx; clear.ExecuteNonQuery(); }
+                clearTagId.Value = id;
+                clearTags.ExecuteNonQuery();
+                var tagIdSet = false;
                 foreach (var (name, value) in t.Tags.Items)
                 {
-                    using var add = Command("INSERT INTO track_tags VALUES($i,$n,$v)", ("$i", id), ("$n", name), ("$v", value));
-                    add.Transaction = tx;
-                    add.ExecuteNonQuery();
+                    if (!tagIdSet) { addTagId.Value = id; tagIdSet = true; }
+                    addTagName.Value = name;
+                    addTagValue.Value = value;
+                    addTag.ExecuteNonQuery();
                 }
             }
             tx.Commit();
@@ -260,10 +343,13 @@ public sealed class LibraryDb : IDisposable
         lock (_lock)
         {
             using var tx = _db.BeginTransaction();
+            using var c = _db.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = "DELETE FROM tracks WHERE uri=$u";
+            var p = c.Parameters.Add(new SqliteParameter("$u", null));
             foreach (var uri in uris)
             {
-                using var c = Command("DELETE FROM tracks WHERE uri=$u", ("$u", uri));
-                c.Transaction = tx;
+                p.Value = uri;
                 c.ExecuteNonQuery();
             }
             tx.Commit();
@@ -275,8 +361,22 @@ public sealed class LibraryDb : IDisposable
 
     public void SetAlbumGain(IEnumerable<long> ids, double gain, double peak)
     {
-        foreach (var id in ids)
-            Execute("UPDATE tracks SET album_gain=$g, album_peak=$p WHERE id=$i", ("$g", gain), ("$p", peak), ("$i", id));
+        lock (_lock)
+        {
+            using var tx = _db.BeginTransaction();
+            using var c = _db.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = "UPDATE tracks SET album_gain=$g, album_peak=$p WHERE id=$i";
+            c.Parameters.AddWithValue("$g", gain);
+            c.Parameters.AddWithValue("$p", peak);
+            var pId = c.Parameters.Add(new SqliteParameter("$i", null));
+            foreach (var id in ids)
+            {
+                pId.Value = id;
+                c.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
     }
 
     /// <summary>A file moved on disk; its history, rating and playlists stay with it.</summary>
@@ -336,13 +436,27 @@ public sealed class LibraryDb : IDisposable
 
     public List<(Track Track, long PlayedAt)> RecentHistory(int limit)
     {
-        var byId = AllTracks().ToDictionary(t => t.Id);
         lock (_lock)
         {
-            using var c = Command("SELECT track_id, played_at FROM history ORDER BY played_at DESC LIMIT $l", ("$l", limit));
+            using var c = Command(
+                "SELECT t.*, h.played_at AS _h_played_at FROM history h JOIN tracks t ON t.id=h.track_id ORDER BY h.played_at DESC LIMIT $l",
+                ("$l", limit));
             using var r = c.ExecuteReader();
-            var list = new List<(Track, long)>();
-            while (r.Read()) if (byId.TryGetValue(r.GetInt64(0), out var t)) list.Add((t, r.GetInt64(1)));
+            var list = new List<(Track Track, long PlayedAt)>();
+            if (!r.HasRows) return list;
+            var o = TrackOrdinals.From(r);
+            var hPlayedAt = r.GetOrdinal("_h_played_at");
+            var ids = new HashSet<long>();
+            while (r.Read())
+            {
+                var track = ReadTrackRow(r, in o);
+                list.Add((track, r.GetInt64(hPlayedAt)));
+                ids.Add(track.Id);
+            }
+            var tags = ReadTags(ids);
+            if (tags.Count > 0)
+                for (var i = 0; i < list.Count; i++)
+                    if (tags.TryGetValue(list[i].Track.Id, out var own)) list[i] = (list[i].Track with { Tags = own }, list[i].PlayedAt);
             return list;
         }
     }
@@ -405,11 +519,24 @@ public sealed class LibraryDb : IDisposable
     {
         lock (_lock)
         {
-            using var c = Command("SELECT DISTINCT played_at FROM history ORDER BY played_at DESC");
-            using var r = c.ExecuteReader();
-            var years = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
-            while (r.Read()) years.Add(DateTimeOffset.FromUnixTimeMilliseconds(r.GetInt64(0)).ToLocalTime().Year);
-            return [.. years];
+            var years = new List<int>();
+            using var first = Command("SELECT MAX(played_at) FROM history");
+            var raw = first.ExecuteScalar();
+            if (raw is null or DBNull) return years;
+
+            using var next = Command("SELECT MAX(played_at) FROM history WHERE played_at < $before");
+            var pBefore = next.Parameters.Add(new SqliteParameter("$before", null));
+            while (raw is not (null or DBNull))
+            {
+                var ms = Convert.ToInt64(raw);
+                var year = DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().Year;
+                years.Add(year);
+                var cutoff = new DateTimeOffset(new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Local)).ToUnixTimeMilliseconds();
+                if (cutoff >= ms) cutoff = ms - 1;
+                pBefore.Value = cutoff;
+                raw = next.ExecuteScalar();
+            }
+            return years;
         }
     }
 
@@ -419,14 +546,21 @@ public sealed class LibraryDb : IDisposable
         lock (_lock)
         {
             using var tx = _db.BeginTransaction();
+            using var c = _db.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = """
+                INSERT INTO history(track_id, played_at, listened_ms)
+                SELECT $t, $p, $l WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)
+                  AND NOT EXISTS(SELECT 1 FROM history WHERE track_id=$t AND played_at=$p)
+                """;
+            var pT = c.Parameters.Add(new SqliteParameter("$t", null));
+            var pP = c.Parameters.Add(new SqliteParameter("$p", null));
+            var pL = c.Parameters.Add(new SqliteParameter("$l", null));
             foreach (var h in rows)
             {
-                using var c = Command("""
-                    INSERT INTO history(track_id, played_at, listened_ms)
-                    SELECT $t, $p, $l WHERE EXISTS(SELECT 1 FROM tracks WHERE id=$t)
-                      AND NOT EXISTS(SELECT 1 FROM history WHERE track_id=$t AND played_at=$p)
-                    """, ("$t", h.TrackId), ("$p", h.PlayedAt), ("$l", h.ListenedMs));
-                c.Transaction = tx;
+                pT.Value = h.TrackId;
+                pP.Value = h.PlayedAt;
+                pL.Value = h.ListenedMs;
                 added += c.ExecuteNonQuery();
             }
             tx.Commit();
@@ -495,6 +629,23 @@ public sealed class LibraryDb : IDisposable
     public List<Track> PlaylistTracks(long id) => QueryTracks(
         "SELECT t.* FROM playlist_items i JOIN tracks t ON t.id=i.track_id WHERE i.playlist_id=$p ORDER BY i.position", ("$p", id));
 
+    public Dictionary<long, List<long>> AllPlaylistItemIds()
+    {
+        lock (_lock)
+        {
+            using var c = Command("SELECT playlist_id, track_id FROM playlist_items ORDER BY playlist_id, position");
+            using var r = c.ExecuteReader();
+            var map = new Dictionary<long, List<long>>();
+            while (r.Read())
+            {
+                var pid = r.GetInt64(0);
+                if (!map.TryGetValue(pid, out var list)) map[pid] = list = [];
+                list.Add(r.GetInt64(1));
+            }
+            return map;
+        }
+    }
+
     public void SetPlaylist(long id, IEnumerable<long> trackIds)
     {
         lock (_lock)
@@ -505,19 +656,49 @@ public sealed class LibraryDb : IDisposable
                 clear.Transaction = tx;
                 clear.ExecuteNonQuery();
             }
+            using var c = _db.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = "INSERT INTO playlist_items VALUES($p,$o,$t)";
+            c.Parameters.AddWithValue("$p", id);
+            var pPos = c.Parameters.Add(new SqliteParameter("$o", null));
+            var pTrack = c.Parameters.Add(new SqliteParameter("$t", null));
             var position = 0;
             foreach (var track in trackIds)
             {
-                using var c = Command("INSERT INTO playlist_items VALUES($p,$o,$t)", ("$p", id), ("$o", position++), ("$t", track));
-                c.Transaction = tx;
+                pPos.Value = position++;
+                pTrack.Value = track;
                 c.ExecuteNonQuery();
             }
             tx.Commit();
         }
     }
 
-    public void AddToPlaylist(long id, IEnumerable<long> trackIds) =>
-        SetPlaylist(id, PlaylistTracks(id).Select(t => t.Id).Concat(trackIds).ToList());
+    public void AddToPlaylist(long id, IEnumerable<long> trackIds)
+    {
+        lock (_lock)
+        {
+            using var tx = _db.BeginTransaction();
+            int position;
+            using (var max = Command("SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_items WHERE playlist_id=$p", ("$p", id)))
+            {
+                max.Transaction = tx;
+                position = Convert.ToInt32(max.ExecuteScalar());
+            }
+            using var c = _db.CreateCommand();
+            c.Transaction = tx;
+            c.CommandText = "INSERT INTO playlist_items VALUES($p,$o,$t)";
+            c.Parameters.AddWithValue("$p", id);
+            var pPos = c.Parameters.Add(new SqliteParameter("$o", null));
+            var pTrack = c.Parameters.Add(new SqliteParameter("$t", null));
+            foreach (var track in trackIds)
+            {
+                pPos.Value = position++;
+                pTrack.Value = track;
+                c.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+    }
 
     // ---- playlist folders ----------------------------------------------------------------------
 

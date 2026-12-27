@@ -14,11 +14,21 @@ class AudioAnalyzer {
     private val window = FloatArray(FFT) { 0.5f - 0.5f * cos(2 * PI.toFloat() * it / (FFT - 1)) }
     private val turnRe = DoubleArray(FFT / 2) { cos(-2 * PI * it / FFT) }
     private val turnIm = DoubleArray(FFT / 2) { sin(-2 * PI * it / FFT) }
+    private val freqLift = DoubleArray(POINTS) { 6.0 * log10(1 + it / 24.0) + 72.0 }
+    private val bitRevA: IntArray
+    private val bitRevB: IntArray
     private val specL = FloatArray(POINTS)
     private val specR = FloatArray(POINTS)
     private val bars = FloatArray(MAX_BARS)
     private val peak = FloatArray(MAX_BARS)
     private val peakSpeed = FloatArray(MAX_BARS)
+    private val barLo = IntArray(MAX_BARS)
+    private val barHi = IntArray(MAX_BARS)
+    private val barIdx = IntArray(MAX_BARS)
+    private val barFrac = FloatArray(MAX_BARS)
+    private val barInterp = BooleanArray(MAX_BARS)
+    private var cachedRate = 0
+    private var cachedBars = 0
     private val softL = FloatArray(POINTS)
     private val softR = FloatArray(POINTS)
     private val work = FloatArray(POINTS + 64)
@@ -26,6 +36,20 @@ class AudioAnalyzer {
     private var bassAverage = 0f
     private var sinceBeat = 0.0
     private var silence = 0.0
+
+    init {
+        val aList = ArrayList<Int>(FFT / 2)
+        val bList = ArrayList<Int>(FFT / 2)
+        var j = 0
+        for (i in 1 until FFT) {
+            var bit = FFT shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) { aList.add(i); bList.add(j) }
+        }
+        bitRevA = aList.toIntArray()
+        bitRevB = bList.toIntArray()
+    }
 
     /** RGBA float texture, 1024 x 2; layout described in shared/shaders/common.glsl. */
     val texture = FloatArray(POINTS * 2 * 4)
@@ -62,34 +86,64 @@ class AudioAnalyzer {
 
     /** Maps -72..0 dB to 0..1, lifting highs a little because music falls off with frequency. */
     private fun scale(re: Double, im: Double, k: Int): Float {
-        val db = 20 * log10(sqrt(re * re + im * im) / (FFT / 4.0) + 1e-9) + 6.0 * log10(1 + k / 24.0)
-        return ((db + 72) / 72).coerceIn(0.0, 1.0).toFloat()
+        val v = (20.0 * log10(sqrt(re * re + im * im) * (1.0 / (FFT / 4.0)) + 1e-9) + freqLift[k]) * (1.0 / 72.0)
+        return if (v <= 0.0) 0f else if (v >= 1.0) 1f else v.toFloat()
     }
 
     private fun both(k: Int) = max(specL[k], specR[k])
 
-    private fun updateBars(rate: Int, count: Int, dt: Double) {
+    private fun ensureBarMap(rate: Int, count: Int) {
+        if (rate == cachedRate && count == cachedBars) return
+        cachedRate = rate
+        cachedBars = count
         val low = 40.0
         val ratio = min(16000.0, rate * 0.45) / low
+        val scale = FFT.toDouble() / rate
         for (b in 0 until count) {
-            val from = low * ratio.pow(b / count.toDouble()) * FFT / rate
-            val to = low * ratio.pow((b + 1) / count.toDouble()) * FFT / rate
-            var v = 0f
+            val from = low * ratio.pow(b / count.toDouble()) * scale
+            val to = low * ratio.pow((b + 1) / count.toDouble()) * scale
             if (to - from < 1.5) {
-                // Bass bars are narrower than one FFT bin, so interpolate instead of repeating a value.
-                val c = ((from + to) / 2).coerceIn(1.0, POINTS - 2.0)
+                val c = ((from + to) * 0.5).coerceIn(1.0, POINTS - 2.0)
                 val i = c.toInt()
-                val f = (c - i).toFloat()
+                barInterp[b] = true
+                barIdx[b] = i
+                barFrac[b] = (c - i).toFloat()
+            } else {
+                barInterp[b] = false
+                barLo[b] = max(1, from.toInt())
+                barHi[b] = min(POINTS - 1, to.toInt())
+            }
+        }
+    }
+
+    private fun updateBars(rate: Int, count: Int, dt: Double) {
+        ensureBarMap(rate, count)
+        val fall = (dt * 1.9).toFloat()
+        val accel = (dt * 1.6).toFloat()
+        val fdt = dt.toFloat()
+        for (b in 0 until count) {
+            var v = 0f
+            if (barInterp[b]) {
+                // Bass bars are narrower than one FFT bin, so interpolate instead of repeating a value.
+                val i = barIdx[b]
+                val f = barFrac[b]
                 v = both(i) * (1 - f) + both(i + 1) * f
-            } else for (k in max(1, from.toInt())..min(POINTS - 1, to.toInt())) v = max(v, both(k))
+            } else {
+                val lo = barLo[b]
+                val hi = barHi[b]
+                for (k in lo..hi) {
+                    val bk = both(k)
+                    if (bk > v) v = bk
+                }
+            }
             v = ((v - 0.18f) / 0.78f).coerceIn(0f, 1f)
             v *= v * (3 - 2 * v) * 0.35f + 0.65f
 
-            bars[b] = if (v > bars[b]) v else max(v, bars[b] - (dt * 1.9).toFloat())
+            bars[b] = if (v > bars[b]) v else max(v, bars[b] - fall)
             if (bars[b] >= peak[b]) { peak[b] = bars[b]; peakSpeed[b] = -0.25f } // short hang before falling
             else {
-                peakSpeed[b] += (dt * 1.6).toFloat()
-                peak[b] = max(0f, peak[b] - max(0f, peakSpeed[b]) * dt.toFloat())
+                peakSpeed[b] += accel
+                peak[b] = max(0f, peak[b] - max(0f, peakSpeed[b]) * fdt)
             }
         }
     }
@@ -125,13 +179,14 @@ class AudioAnalyzer {
      */
     private fun soften(source: FloatArray, start: Int, target: FloatArray, ease: Float) {
         val half = 16
+        val invWindow = 1f / (half * 2)
         for (i in work.indices) work[i] = source[(start - 32 + i).coerceIn(0, FFT - 1)]
         repeat(2) {
             work.copyInto(copy)
             var sum = 0f
             for (i in 0 until half * 2) sum += copy[i]
             for (i in half until work.size - half) {
-                work[i] = sum / (half * 2)
+                work[i] = sum * invWindow
                 sum += copy[i + half] - copy[i - half]
             }
         }
@@ -162,21 +217,24 @@ class AudioAnalyzer {
     }
 
     private fun fft() {
-        var j = 0
-        for (i in 1 until FFT) {
-            var bit = FFT shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) { val a = re[i]; re[i] = re[j]; re[j] = a; val b = im[i]; im[i] = im[j]; im[j] = b }
+        val aIdx = bitRevA
+        val bIdx = bitRevB
+        for (i in aIdx.indices) {
+            val x = aIdx[i]
+            val y = bIdx[i]
+            val a = re[x]; re[x] = re[y]; re[y] = a
+            val b = im[x]; im[x] = im[y]; im[y] = b
         }
         var len = 2
         while (len <= FFT) {
+            val half = len shr 1
             val skip = FFT / len
-            for (i in 0 until FFT step len) for (k in 0 until len / 2) {
+            for (i in 0 until FFT step len) for (k in 0 until half) {
                 val a = i + k
-                val b = a + len / 2
-                val cr = turnRe[k * skip]
-                val ci = turnIm[k * skip]
+                val b = a + half
+                val tw = k * skip
+                val cr = turnRe[tw]
+                val ci = turnIm[tw]
                 val tr = re[b] * cr - im[b] * ci
                 val ti = re[b] * ci + im[b] * cr
                 re[b] = re[a] - tr; im[b] = im[a] - ti

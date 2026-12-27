@@ -4,49 +4,128 @@ import kotlin.math.*
 
 /** The same maths as windows/OldPlayer.Core/Audio/Dsp.cs; shared/dsp-testdata checks both. */
 class Equalizer(private val rate: Int, private val channels: Int) {
-    private class Coefficients(val active: Boolean, val preamp: Double, val b0: DoubleArray, val b1: DoubleArray, val b2: DoubleArray, val a1: DoubleArray, val a2: DoubleArray)
+    private class Coefficients(
+        val active: Boolean,
+        val preamp: Double,
+        val activeCount: Int,
+        val activeIndex: IntArray,
+        val b0: DoubleArray,
+        val b1: DoubleArray,
+        val b2: DoubleArray,
+        val a1: DoubleArray,
+        val a2: DoubleArray,
+    )
 
     private val z1 = DoubleArray(BANDS * channels)
     private val z2 = DoubleArray(BANDS * channels)
+    private val bufL = DoubleArray(128)
+    private val bufR = DoubleArray(128)
     @Volatile private var current = build(false, 0.0, DoubleArray(BANDS))
+    private var lastCoeff: Coefficients? = null
 
     /** Safe to call while audio is running. */
     fun set(enabled: Boolean, preampDb: Double, gainsDb: DoubleArray) { current = build(enabled, preampDb, gainsDb) }
 
     private fun build(enabled: Boolean, preampDb: Double, gains: DoubleArray): Coefficients {
-        val c = Coefficients(enabled, 10.0.pow(preampDb / 20), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS), DoubleArray(BANDS))
+        val idx = IntArray(BANDS)
+        val b0 = DoubleArray(BANDS)
+        val b1 = DoubleArray(BANDS)
+        val b2 = DoubleArray(BANDS)
+        val a1 = DoubleArray(BANDS)
+        val a2 = DoubleArray(BANDS)
+        var active = 0
         for (i in 0 until BANDS) {
             // Bands at or above Nyquist, and flat bands, pass straight through.
-            if (FREQUENCIES[i] >= rate * 0.49 || abs(gains[i]) < 0.01) { c.b0[i] = 1.0; continue }
+            if (FREQUENCIES[i] >= rate * 0.49 || abs(gains[i]) < 0.01) continue
             val a = 10.0.pow(gains[i] / 40)
             val w = 2 * PI * FREQUENCIES[i] / rate
             val alpha = sin(w) / (2 * Q)
             val a0 = 1 + alpha / a
-            c.b0[i] = (1 + alpha * a) / a0
-            c.b1[i] = -2 * cos(w) / a0
-            c.b2[i] = (1 - alpha * a) / a0
-            c.a1[i] = c.b1[i]
-            c.a2[i] = (1 - alpha / a) / a0
+            idx[active] = i
+            b0[active] = (1 + alpha * a) / a0
+            b1[active] = -2 * cos(w) / a0
+            b2[active] = (1 - alpha * a) / a0
+            a1[active] = b1[active]
+            a2[active] = (1 - alpha / a) / a0
+            active++
         }
-        return c
+        return Coefficients(enabled, 10.0.pow(preampDb / 20), active, idx, b0, b1, b2, a1, a2)
     }
 
     fun process(samples: FloatArray, count: Int) {
         val c = current
-        if (!c.active) return
-        for (channel in 0 until channels) {
-            // Flat bands are identity filters with empty state, so they can be left out.
-            for (b in 0 until BANDS) {
-                if (c.b0[b] == 1.0 && c.b1[b] == 0.0 && c.a1[b] == 0.0) { z1[channel * BANDS + b] = 0.0; z2[channel * BANDS + b] = 0.0 }
+        if (!c.active || count <= 0) return
+        val active = c.activeCount
+        if (lastCoeff !== c) {
+            for (ch in 0 until channels) {
+                val chBase = ch * BANDS
+                for (b in 0 until BANDS) {
+                    var used = false
+                    for (k in 0 until active) {
+                        if (c.activeIndex[k] == b) { used = true; break }
+                    }
+                    if (!used) { z1[chBase + b] = 0.0; z2[chBase + b] = 0.0 }
+                }
             }
+            lastCoeff = c
+        }
+        val preamp = c.preamp
+        if (active == 0) {
+            if (preamp == 1.0) return
+            for (i in 0 until count) samples[i] = (samples[i] * preamp).toFloat()
+            return
+        }
+        if (channels == 2) {
+            val xl = bufL
+            val xr = bufR
+            val frames = count ushr 1
+            var offset = 0
+            while (offset < frames) {
+                val n = min(128, frames - offset)
+                val sBase = offset shl 1
+                for (i in 0 until n) {
+                    val k = sBase + (i shl 1)
+                    xl[i] = samples[k] * preamp
+                    xr[i] = samples[k + 1] * preamp
+                }
+                for (b in 0 until active) {
+                    val b0 = c.b0[b]; val b1 = c.b1[b]; val b2 = c.b2[b]
+                    val a1 = c.a1[b]; val a2 = c.a2[b]
+                    val sl = c.activeIndex[b]
+                    val sr = BANDS + sl
+                    var z1l = z1[sl]; var z2l = z2[sl]
+                    var z1r = z1[sr]; var z2r = z2[sr]
+                    for (i in 0 until n) {
+                        val x = xl[i]
+                        val y = b0 * x + z1l
+                        z1l = b1 * x - a1 * y + z2l
+                        z2l = b2 * x - a2 * y
+                        xl[i] = y
+
+                        val rx = xr[i]
+                        val ry = b0 * rx + z1r
+                        z1r = b1 * rx - a1 * ry + z2r
+                        z2r = b2 * rx - a2 * ry
+                        xr[i] = ry
+                    }
+                    z1[sl] = z1l; z2[sl] = z2l
+                    z1[sr] = z1r; z2[sr] = z2r
+                }
+                for (i in 0 until n) {
+                    val k = sBase + (i shl 1)
+                    samples[k] = xl[i].toFloat()
+                    samples[k + 1] = xr[i].toFloat()
+                }
+                offset += n
+            }
+            return
         }
         var i = 0
         while (i < count) {
-            val first = i % channels * BANDS
-            var x = samples[i] * c.preamp
-            for (b in 0 until BANDS) {
-                if (c.b0[b] == 1.0 && c.b1[b] == 0.0) continue
-                val s = first + b
+            val chBase = (i % channels) * BANDS
+            var x = samples[i] * preamp
+            for (b in 0 until active) {
+                val s = chBase + c.activeIndex[b]
                 val y = c.b0[b] * x + z1[s]
                 z1[s] = c.b1[b] * x - c.a1[b] * y + z2[s]
                 z2[s] = c.b2[b] * x - c.a2[b] * y
@@ -69,15 +148,31 @@ data class ParametricProfile(val name: String, val preampDb: Double, val bands: 
 
 /** Arbitrary-band RBJ cookbook parametric EQ (PK / LSC / HSC) for AutoEq headphone correction. */
 class ParametricEqualizer(private val rate: Int, private val channels: Int) {
-    private class Coeff(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double)
-    private class State(val active: Boolean, val preamp: Float, val filters: Array<Coeff>)
+    private class State(
+        val active: Boolean,
+        val preamp: Float,
+        val count: Int,
+        val b0: DoubleArray,
+        val b1: DoubleArray,
+        val b2: DoubleArray,
+        val a1: DoubleArray,
+        val a2: DoubleArray,
+    )
 
     private var z1 = DoubleArray(0)
     private var z2 = DoubleArray(0)
-    @Volatile private var current = State(false, 1f, emptyArray())
+    private val bufL = DoubleArray(128)
+    private val bufR = DoubleArray(128)
+    @Volatile private var current = State(false, 1f, 0, DoubleArray(0), DoubleArray(0), DoubleArray(0), DoubleArray(0), DoubleArray(0))
 
     fun set(enabled: Boolean, preampDb: Double, bands: List<ParametricBand>) {
-        val list = ArrayList<Coeff>(bands.size)
+        val cap = bands.size
+        val b0a = DoubleArray(cap)
+        val b1a = DoubleArray(cap)
+        val b2a = DoubleArray(cap)
+        val a1a = DoubleArray(cap)
+        val a2a = DoubleArray(cap)
+        var n = 0
         for (b in bands) {
             if (!b.enabled || b.frequency <= 0 || b.frequency >= rate * 0.49 || b.q <= 0 || abs(b.gainDb) < 0.01) continue
             val a = 10.0.pow(b.gainDb / 40.0)
@@ -114,26 +209,75 @@ class ParametricEqualizer(private val rate: Int, private val channels: Int) {
                     a2 = 1 - alpha / a
                 }
             }
-            list.add(Coeff(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0))
+            b0a[n] = b0 / a0
+            b1a[n] = b1 / a0
+            b2a[n] = b2 / a0
+            a1a[n] = a1 / a0
+            a2a[n] = a2 / a0
+            n++
         }
-        current = State(enabled && list.isNotEmpty(), 10.0.pow(preampDb / 20.0).toFloat(), list.toTypedArray())
+        current = State(enabled && n > 0, 10.0.pow(preampDb / 20.0).toFloat(), n, b0a, b1a, b2a, a1a, a2a)
     }
 
     fun process(samples: FloatArray, count: Int) {
         val st = current
-        if (!st.active) return
-        val n = st.filters.size
+        if (!st.active || count <= 0) return
+        val n = st.count
         if (z1.size != n * channels) { z1 = DoubleArray(n * channels); z2 = DoubleArray(n * channels) }
+        val preamp = st.preamp
+        if (channels == 2) {
+            val xl = bufL
+            val xr = bufR
+            val frames = count ushr 1
+            var offset = 0
+            while (offset < frames) {
+                val len = min(128, frames - offset)
+                val sBase = offset shl 1
+                for (i in 0 until len) {
+                    val k = sBase + (i shl 1)
+                    xl[i] = (samples[k] * preamp).toDouble()
+                    xr[i] = (samples[k + 1] * preamp).toDouble()
+                }
+                for (f in 0 until n) {
+                    val b0 = st.b0[f]; val b1 = st.b1[f]; val b2 = st.b2[f]
+                    val a1 = st.a1[f]; val a2 = st.a2[f]
+                    val sr = n + f
+                    var z1l = z1[f]; var z2l = z2[f]
+                    var z1r = z1[sr]; var z2r = z2[sr]
+                    for (i in 0 until len) {
+                        val x = xl[i]
+                        val y = b0 * x + z1l
+                        z1l = b1 * x - a1 * y + z2l
+                        z2l = b2 * x - a2 * y
+                        xl[i] = y
+
+                        val rx = xr[i]
+                        val ry = b0 * rx + z1r
+                        z1r = b1 * rx - a1 * ry + z2r
+                        z2r = b2 * rx - a2 * ry
+                        xr[i] = ry
+                    }
+                    z1[f] = z1l; z2[f] = z2l
+                    z1[sr] = z1r; z2[sr] = z2r
+                }
+                for (i in 0 until len) {
+                    val k = sBase + (i shl 1)
+                    samples[k] = xl[i].toFloat()
+                    samples[k + 1] = xr[i].toFloat()
+                }
+                offset += len
+            }
+            return
+        }
         var i = 0
         while (i < count) {
             val ch = i % channels
-            var x = (samples[i] * st.preamp).toDouble()
+            var x = (samples[i] * preamp).toDouble()
             for (f in 0 until n) {
-                val c = st.filters[f]
                 val s = ch * n + f
-                val y = c.b0 * x + z1[s]
-                z1[s] = c.b1 * x - c.a1 * y + z2[s]
-                z2[s] = c.b2 * x - c.a2 * y
+                val y = st.b0[f] * x + z1[s]
+                z1[s] = st.b1[f] * x - st.a1[f] * y + z2[s]
+                z2[s] = st.b2[f] * x - st.a2[f] * y
                 x = y
             }
             samples[i++] = x.toFloat()
@@ -178,15 +322,36 @@ class Limiter(rate: Int, private val channels: Int) {
     private var gain = 1f
 
     fun process(samples: FloatArray, count: Int) {
+        var g = gain
+        val r = release
+        if (channels == 2) {
+            var i = 0
+            val limit = count - 1
+            while (i < limit) {
+                val l = samples[i]
+                val ri = samples[i + 1]
+                val peak = max(abs(l), abs(ri))
+                g = 1f - (1f - g) * r
+                if (peak * g > CEILING) g = CEILING / peak
+                if (g < 0.99999f) {
+                    samples[i] = l * g
+                    samples[i + 1] = ri * g
+                }
+                i += 2
+            }
+            gain = g
+            return
+        }
         var i = 0
         while (i + channels <= count) {
             var peak = 0f
             for (c in 0 until channels) peak = max(peak, abs(samples[i + c]))
-            gain = 1 - (1 - gain) * release
-            if (peak * gain > CEILING) gain = CEILING / peak
-            if (gain < 0.99999f) for (c in 0 until channels) samples[i + c] *= gain
+            g = 1 - (1 - g) * r
+            if (peak * g > CEILING) g = CEILING / peak
+            if (g < 0.99999f) for (c in 0 until channels) samples[i + c] *= g
             i += channels
         }
+        gain = g
     }
 
     private companion object { const val CEILING = 0.989f } // -0.1 dBFS

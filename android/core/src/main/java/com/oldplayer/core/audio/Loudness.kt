@@ -30,26 +30,78 @@ class LoudnessMeter(rate: Int, private val channels: Int) {
     }
 
     fun add(samples: FloatArray, size: Int) {
+        val b10 = b1[0]; val b11 = b1[1]; val b12 = b1[2]
+        val a10 = a1[0]; val a11 = a1[1]
+        val a20 = a2[0]; val a21 = a2[1]
+        var pk = peak
+        var sm = sum
+        var cnt = count
+        val stp = step
+        if (channels == 2) {
+            var z0 = z[0]; var z1 = z[1]; var z2 = z[2]; var z3 = z[3]
+            var z4 = z[4]; var z5 = z[5]; var z6 = z[6]; var z7 = z[7]
+            var i = 0
+            val limit = size - 1
+            while (i < limit) {
+                val xl = samples[i].toDouble()
+                val axl = abs(xl)
+                if (axl > pk) pk = axl
+                val yl = b10 * xl + z0
+                z0 = b11 * xl - a10 * yl + z1
+                z1 = b12 * xl - a11 * yl
+                val wl = yl + z2
+                z2 = -2 * yl - a20 * wl + z3
+                z3 = yl - a21 * wl
+
+                val xr = samples[i + 1].toDouble()
+                val axr = abs(xr)
+                if (axr > pk) pk = axr
+                val yr = b10 * xr + z4
+                z4 = b11 * xr - a10 * yr + z5
+                z5 = b12 * xr - a11 * yr
+                val wr = yr + z6
+                z6 = -2 * yr - a20 * wr + z7
+                z7 = yr - a21 * wr
+
+                sm += wl * wl
+                sm += wr * wr
+                i += 2
+                if (++cnt < stp) continue
+                steps.add(sm / stp)
+                sm = 0.0
+                cnt = 0
+            }
+            z[0] = z0; z[1] = z1; z[2] = z2; z[3] = z3
+            z[4] = z4; z[5] = z5; z[6] = z6; z[7] = z7
+            peak = pk
+            sum = sm
+            count = cnt
+            return
+        }
         var i = 0
         while (i + channels <= size) {
             for (c in 0 until channels) {
                 val x = samples[i + c].toDouble()
-                peak = max(peak, abs(x))
+                val ax = abs(x)
+                if (ax > pk) pk = ax
                 val s = c * 4
-                val y = b1[0] * x + z[s]
-                z[s] = b1[1] * x - a1[0] * y + z[s + 1]
-                z[s + 1] = b1[2] * x - a1[1] * y
+                val y = b10 * x + z[s]
+                z[s] = b11 * x - a10 * y + z[s + 1]
+                z[s + 1] = b12 * x - a11 * y
                 val w = y + z[s + 2]
-                z[s + 2] = -2 * y - a2[0] * w + z[s + 3]
-                z[s + 3] = y - a2[1] * w
-                sum += w * w
+                z[s + 2] = -2 * y - a20 * w + z[s + 3]
+                z[s + 3] = y - a21 * w
+                sm += w * w
             }
             i += channels
-            if (++count < step) continue
-            steps.add(sum / step)
-            sum = 0.0
-            count = 0
+            if (++cnt < stp) continue
+            steps.add(sm / stp)
+            sm = 0.0
+            cnt = 0
         }
+        peak = pk
+        sum = sm
+        count = cnt
     }
 
     private fun blocks() = (3 until steps.size).map { (steps[it] + steps[it - 1] + steps[it - 2] + steps[it - 3]) / 4 }

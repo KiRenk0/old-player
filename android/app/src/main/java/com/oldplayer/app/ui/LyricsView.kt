@@ -69,26 +69,35 @@ private fun Lines(active: Color, size: TextUnit, modifier: Modifier) = BoxWithCo
     val high = constraints.maxHeight.toFloat()
     var frame by remember { mutableIntStateOf(0) }
     var browsingUntil by remember(doc) { mutableLongStateOf(0) }
+    var browseTick by remember { mutableIntStateOf(0) }
+    var seekTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(painter, high) {
+    LaunchedEffect(painter, high, ui.playing, ui.singEnabled, ui.lyricOffsetMs, browseTick, seekTick) {
         var last = 0L
         while (true) {
             var still = false
+            var done = false
             withFrameNanos { time ->
                 val dt = if (last == 0L) 0.0 else ((time - last) / 1e9).coerceIn(0.0, 0.1)
                 val first = last == 0L
                 last = time
                 val ms = ui.exactPosition() * 1000 + ui.lyricOffsetMs
-                val moving = painter.motion.step(dt, ms, if (ui.playing) ui.settings.engine.playbackSpeed else 0.0, high.toDouble(), em.toDouble(), System.nanoTime() < browsingUntil)
-                if (first || moving || painter.sweeping(ui.singEnabled)) frame++ else still = true
+                val browsing = System.nanoTime() < browsingUntil
+                val moving = painter.motion.step(dt, ms, if (ui.playing) ui.settings.engine.playbackSpeed else 0.0, high.toDouble(), em.toDouble(), browsing)
+                val sweeping = painter.sweeping(ui.singEnabled)
+                if (first || moving || sweeping) frame++
+                else if (!ui.playing && !browsing) done = true
+                else still = true
             }
-            if (still) delay(if (ui.playing) 24 else 60) // the eye sees nothing of it, the battery does
+            if (done) break
+            if (still) delay(24) // the eye sees nothing of it, the battery does
         }
     }
 
     val dragging = rememberScrollableState { d ->
         painter.motion.browse(-d.toDouble())
         browsingUntil = System.nanoTime() + 4_000_000_000
+        browseTick++
         frame++
         d
     }
@@ -100,6 +109,7 @@ private fun Lines(active: Color, size: TextUnit, modifier: Modifier) = BoxWithCo
                     val line = painter.lineAt(p.y) ?: return@detectTapGestures
                     ui.player.seek(((line.startMs - ui.lyricOffsetMs) / 1000.0).coerceAtLeast(0.0))
                     browsingUntil = 0
+                    seekTick++
                 }
             },
     ) {

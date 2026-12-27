@@ -239,6 +239,7 @@ public sealed partial class MainViewModel
     public void MovePlaylist(GroupItem list, long? folder)
     {
         Library.MovePlaylist(list.IsSmart ? list.SmartPlaylistId : list.PlaylistId, list.IsSmart, folder);
+        InvalidatePlaylists();
         RefreshPlaylists();
     }
 

@@ -33,11 +33,25 @@ public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyLis
         return done / total;
     }
 
+    private sealed record KaraokeCache(IReadOnlyList<KaraokeToken> Tokens, int[] CharPrefix, int TotalChars);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LyricLine, KaraokeCache> KaraokeCaches = new();
+
+    private KaraokeCache GetKaraokeCache() => KaraokeCaches.GetValue(this, static line =>
+    {
+        var tokens = line.BuildKaraokeWords();
+        var prefix = new int[tokens.Count + 1];
+        for (var i = 0; i < tokens.Count; i++)
+            prefix[i + 1] = prefix[i] + tokens[i].CharLength;
+        return new KaraokeCache(tokens, prefix, Math.Max(1, prefix[^1]));
+    });
+
     /// <summary>
     /// Word-by-word tokens for karaoke rendering. Uses true word timings when available;
     /// otherwise deterministically splits line-timed text (CJK chars + Latin words) and distributes duration.
     /// </summary>
-    public IReadOnlyList<KaraokeToken> KaraokeWords()
+    public IReadOnlyList<KaraokeToken> KaraokeWords() => GetKaraokeCache().Tokens;
+
+    private List<KaraokeToken> BuildKaraokeWords()
     {
         if (Text.Length == 0) return [];
         if (HasWords)
@@ -111,19 +125,23 @@ public sealed record LyricLine(int StartMs, int EndMs, string Text, IReadOnlyLis
     public double KaraokeProgress(int ms)
     {
         if (Text.Length == 0 || ms <= StartMs) return 0;
-        var tokens = KaraokeWords();
+        var cache = GetKaraokeCache();
+        var tokens = cache.Tokens;
         if (tokens.Count == 0) return ms >= EndMs ? 1 : 0;
         if (ms >= tokens[^1].EndMs) return 1;
-        double done = 0;
-        double total = Math.Max(1, tokens.Sum(t => t.CharLength));
-        foreach (var t in tokens)
+        int lo = 0, hi = tokens.Count - 1, idx = tokens.Count;
+        while (lo <= hi)
         {
-            if (ms >= t.EndMs) { done += t.CharLength; continue; }
-            if (ms > t.StartMs)
-                done += t.CharLength * (ms - t.StartMs) / (double)Math.Max(1, t.EndMs - t.StartMs);
-            break;
+            var mid = (lo + hi) >> 1;
+            if (ms < tokens[mid].EndMs) { idx = mid; hi = mid - 1; }
+            else lo = mid + 1;
         }
-        return Math.Clamp(done / total, 0, 1);
+        if (idx >= tokens.Count) return 1;
+        double done = cache.CharPrefix[idx];
+        var t = tokens[idx];
+        if (ms > t.StartMs)
+            done += t.CharLength * (ms - t.StartMs) / (double)Math.Max(1, t.EndMs - t.StartMs);
+        return Math.Clamp(done / cache.TotalChars, 0, 1);
     }
 
     private static bool IsCjk(char c) =>

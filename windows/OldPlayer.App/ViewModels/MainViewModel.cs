@@ -73,10 +73,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Player.Engine.SetParametricEq(settings.ParametricEqEnabled, settings.ParametricEqPreamp, settings.ParametricEqBands);
         StartSound();
 
+        _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         Player.TrackChanged += t => _ui.BeginInvoke(() => OnTrack(t));
         Player.StateChanged += s => _ui.BeginInvoke(() =>
         {
             IsPlaying = s == PlaybackState.Playing;
+            if (IsPlaying) _clock.Start();
+            else { _clock.Stop(); Tick(); }
             OutputText = Player.Engine.OutputDescription;
         });
         Player.QueueChanged += () => _ui.BeginInvoke(RefreshQueue);
@@ -101,7 +104,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Player.Engine.SetSing(false, _vocalLevel);
         Player.Engine.SingStateChanged += s => _ui.BeginInvoke(() => OnSingState(s));
         InitConnect();
-        _clock = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => Tick(), _ui);
         ReloadSources();
         ReadGrouping();
         Reload();
@@ -332,8 +334,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- covers --------------------------------------------------------------------------------
 
     private readonly ConcurrentDictionary<(string, int), Task<ImageSource?>> _covers = new();
+    private readonly ConcurrentQueue<(string, int)> _coverOrder = new();
 
-    public void ClearCoverCache() => _covers.Clear();
+    public void ClearCoverCache()
+    {
+        _covers.Clear();
+        while (_coverOrder.TryDequeue(out _)) { }
+    }
 
     public void ReloadCurrentCover()
     {
@@ -343,9 +350,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Decoded once per album and size, off the UI thread.</summary>
     public Task<ImageSource?> CoverOf(Track t, int pixels)
     {
-        if (_covers.Count > 600) _covers.Clear();
         var key = t.Album.Length > 0 ? $"{t.AlbumKey}|{Path.GetDirectoryName(t.Uri)}" : t.Uri;
-        return _covers.GetOrAdd((key, pixels), _ => Task.Run(async () =>
+        var cacheKey = (key, pixels);
+        if (_covers.TryGetValue(cacheKey, out var existing)) return existing;
+        while (_covers.Count >= 600 && _coverOrder.TryDequeue(out var oldest))
+            _covers.TryRemove(oldest, out _);
+        var task = _covers.GetOrAdd(cacheKey, _ => Task.Run(async () =>
         {
             var bytes = await Player.CoverAsync(t);
             if (bytes is null || bytes.Length == 0)
@@ -367,6 +377,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or IOException) { return null; }
         }));
+        _coverOrder.Enqueue(cacheKey);
+        return task;
     }
 
     private static ImageSource? Blur(BitmapSource? cover)
@@ -399,6 +411,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- library -------------------------------------------------------------------------------
 
     private List<Track> _all = [];
+    private Dictionary<long, Track> _byId = [];
+    private bool _playlistsDirty = true;
+    private IReadOnlyList<GroupItem> _cachedPlaylists = [];
+
+    private void InvalidatePlaylists() => _playlistsDirty = true;
 
     [ObservableProperty] private Section _section = Section.Albums;
     [ObservableProperty] private SongSort _sort = SongSort.Default;
@@ -458,10 +475,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Library.SetRating(t.Id, value);
             var updated = t with { Rating = value };
             var idx = _all.FindIndex(x => x.Id == t.Id);
-            if (idx >= 0) _all[idx] = updated;
+            if (idx >= 0) { _all[idx] = updated; _byId[updated.Id] = updated; }
             Player.UpdateTrack(updated);
             if (Current?.Id == t.Id) Current = updated;
         }
+        InvalidatePlaylists();
         Refresh();
     }
 
@@ -515,9 +533,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Reload()
     {
         _all = Library.AllTracks();
+        _byId = new Dictionary<long, Track>(_all.Count);
+        foreach (var t in _all) _byId[t.Id] = t;
         _tagNames = TrackQuery.NamesIn(_all);
         _shown = [.. _all.Where(Rules.Shows)];
         _folderRoot = null;
+        InvalidatePlaylists();
         OnPropertyChanged(nameof(FolderRoot));
         OnPropertyChanged(nameof(AllTracks));
         OnPropertyChanged(nameof(IsEmpty));
@@ -526,8 +547,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private static readonly StringComparer Names = StringComparer.Create(System.Globalization.CultureInfo.CurrentCulture, true);
 
-    private bool Matches(Track t) => Search.Length == 0 || new[] { t.Title, t.Artist, t.Album, t.AlbumArtist, t.Uri }
-        .Any(s => s.Contains(Search, StringComparison.CurrentCultureIgnoreCase));
+    private bool Matches(Track t)
+    {
+        var q = Search;
+        if (q.Length == 0) return true;
+        return t.Title.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+            || t.Artist.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+            || t.Album.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+            || t.AlbumArtist.Contains(q, StringComparison.CurrentCultureIgnoreCase)
+            || t.Uri.Contains(q, StringComparison.CurrentCultureIgnoreCase);
+    }
 
     public static IReadOnlyList<Track> InAlbumOrder(IEnumerable<Track> tracks) =>
         [.. tracks.OrderBy(t => t.DisplayAlbum, Names).ThenBy(t => t.DiscNo).ThenBy(t => t.TrackNo).ThenBy(t => t.CueStartMs).ThenBy(t => t.Title, Names)];
@@ -535,23 +564,49 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<GroupItem> GroupsOf(Section section, IEnumerable<Track> from) => section switch
     {
         Section.Artists when Rules.ArtistSeparators.Count == 0 => [.. from.GroupBy(t => t.GroupArtist, Names).OrderBy(g => g.Key, Names)
-            .Select(g => new GroupItem(g.Key, Tr($"{g.Select(t => t.DisplayAlbum).Distinct().Count()} 张专辑，{g.Count()} 首", $"{Lang.Many(g.Select(t => t.DisplayAlbum).Distinct().Count(), "album")}, {Lang.Many(g.Count(), "song")}"), InAlbumOrder(g)))],
+            .Select(g =>
+            {
+                var ordered = InAlbumOrder(g);
+                var albums = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var t in ordered) albums.Add(t.DisplayAlbum);
+                var nAlbums = albums.Count;
+                return new GroupItem(g.Key, Tr($"{nAlbums} 张专辑，{ordered.Count} 首", $"{Lang.Many(nAlbums, "album")}, {Lang.Many(ordered.Count, "song")}"), ordered);
+            })],
         Section.Albums => [.. from.GroupBy(t => t.AlbumKey, Names).Select(g => (Key: g.First(), Items: g))
             .OrderBy(g => g.Key.DisplayAlbum, Names)
             .Select(g => new GroupItem(g.Key.DisplayAlbum, g.Items.Select(t => t.GroupArtist).Distinct(Names).Take(2).Count() > 1 ? Tr("群星", "Various artists") : g.Key.GroupArtist, InAlbumOrder(g.Items)))],
         Section.Genres when !Rules.SplitGenres => [.. from.GroupBy(t => t.Genre.Length > 0 ? t.Genre : Tr("未知流派", "Unknown genre"), Names).OrderBy(g => g.Key, Names)
             .Select(g => new GroupItem(g.Key, Tr($"{g.Count()} 首", $"{Lang.Many(g.Count(), "song")}"), InAlbumOrder(g)))],
-        Section.Playlists => [
-            .. Library.Playlists().Select(p => new GroupItem(p.Name, Tr($"{p.Count} 首", $"{Lang.Many(p.Count, "song")}"), Library.PlaylistTracks(p.Id), p.Id, FolderId: p.FolderId)),
-            .. Library.SmartPlaylists().Select(sp =>
-            {
-                var matched = SmartPlaylistEngine.Evaluate(_shown, SmartSpec.Parse(sp.RulesJson));
-                return new GroupItem(sp.Name, Tr($"智能 · {matched.Count} 首", $"Smart · {Lang.Many(matched.Count, "song")}"), matched, 0, sp.Id, sp.FolderId);
-            }),
-        ],
+        Section.Playlists => BuildPlaylists(),
         Section.Folders => FolderGroups(null),
         _ => FacetOf(section) is { } facet ? FacetGroups(facet, from) : [],
     };
+
+    private IReadOnlyList<GroupItem> BuildPlaylists()
+    {
+        if (!_playlistsDirty) return _cachedPlaylists;
+        var allItems = Library.AllPlaylistItemIds();
+        var list = new List<GroupItem>();
+        foreach (var p in Library.Playlists())
+        {
+            var tracks = new List<Track>();
+            if (allItems.TryGetValue(p.Id, out var ids))
+            {
+                tracks.Capacity = ids.Count;
+                foreach (var id in ids)
+                    if (_byId.TryGetValue(id, out var t)) tracks.Add(t);
+            }
+            list.Add(new GroupItem(p.Name, Tr($"{p.Count} 首", $"{Lang.Many(p.Count, "song")}"), tracks, p.Id, FolderId: p.FolderId));
+        }
+        foreach (var sp in Library.SmartPlaylists())
+        {
+            var matched = SmartPlaylistEngine.Evaluate(_shown, SmartSpec.Parse(sp.RulesJson));
+            list.Add(new GroupItem(sp.Name, Tr($"智能 · {matched.Count} 首", $"Smart · {Lang.Many(matched.Count, "song")}"), matched, 0, sp.Id, sp.FolderId));
+        }
+        _cachedPlaylists = list;
+        _playlistsDirty = false;
+        return list;
+    }
 
     private void Refresh()
     {
@@ -576,7 +631,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _ => [],
         };
         Songs = Together(Filtered(songs));
-        if (Section == Section.Stats) Stats = StatsView.Build(Library, LocalStatsRange);
+        if (Section == Section.Stats) Stats = StatsView.Build(Library, LocalStatsRange, _all);
         RefreshPlaylists();
         var total = TimeSpan.FromMilliseconds(visible.Sum(t => t.DurationMs));
         Summary = Tr($"{visible.Count} 首，{(int)total.TotalHours} 小时 {total.Minutes} 分", $"{Lang.Many(visible.Count, "song")}, {(int)total.TotalHours} h {total.Minutes} min");
@@ -753,12 +808,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void AddToPlaylist(long id, IEnumerable<Track> tracks)
     {
         Library.AddToPlaylist(id, tracks.Select(t => t.Id));
+        InvalidatePlaylists();
         Refresh();
     }
 
     /// <summary>Shows a playlist again after its content changed.</summary>
     public void ReopenPlaylist(long id)
     {
+        InvalidatePlaylists();
         Refresh();
         OpenGroup = Playlists.FirstOrDefault(p => p.PlaylistId == id);
     }
@@ -1217,7 +1274,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnLocalStatsRangeChanged(StatsRange value)
     {
-        Stats = StatsView.Build(Library, value);
+        Stats = StatsView.Build(Library, value, _all);
     }
 
     partial void OnLastFmPeriodChanged(string value)
@@ -1349,9 +1406,9 @@ public sealed record StatsView(
         _ => Tr("全部时间", "All time"),
     };
 
-    public static StatsView Build(LibraryDb db, StatsRange range = StatsRange.Days30)
+    public static StatsView Build(LibraryDb db, StatsRange range = StatsRange.Days30, IReadOnlyList<Track>? preloadedTracks = null)
     {
-        var tracks = db.AllTracks();
+        var tracks = preloadedTracks ?? db.AllTracks();
         var history = db.AllHistory();
         var snap = LocalStats.Summarize(tracks, history, range);
         var weekSnap = LocalStats.Summarize(tracks, history, StatsRange.Days7);
