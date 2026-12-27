@@ -811,6 +811,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     && LoudnessMeter.Integrated(meters.Select(m => m.Meter)) is { } whole)
                     Library.SetAlbumGain(meters.Select(m => m.Track.Id), LoudnessMeter.TargetLufs - whole, meters.Max(m => m.Meter.Peak));
             }
+            if (Settings.GainInFiles)
+            {
+                ScanText = Tr("正在写入响度标签…", "Writing loudness tags…");
+                var ids = local.Select(t => t.Id).ToHashSet();
+                failed += await Task.Run(() => WriteGains(Library.AllTracks().Where(t => ids.Contains(t.Id)), cancel));
+            }
             ShowMessage(Tr($"已计算 {done - failed} 首的响度", $"Loudness measured for {Lang.Many(done - failed, "song")}") + (failed > 0 ? Tr($"，{failed} 首失败", $", {failed} failed") : ""));
         }
         catch (OperationCanceledException) { ShowMessage(Tr("已停止计算响度", "Measuring stopped")); }

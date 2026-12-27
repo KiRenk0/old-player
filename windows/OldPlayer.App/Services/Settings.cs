@@ -53,6 +53,18 @@ public sealed class Settings
     public Dictionary<string, string> DeviceSounds { get; set; } = [];
     /// <summary>The device that was opened last.</summary>
     public string SoundDevice { get; set; } = "";
+    /// <summary>As <see cref="ConvertPreset.Write"/> has them, and the name of the one used last.</summary>
+    public string ConvertPresets { get; set; } = "";
+    public string ConvertPreset { get; set; } = "";
+    public string ConvertFolder { get; set; } = "";
+    /// <summary>Tag scripts by name, as <see cref="TagScript.Write"/> has them.</summary>
+    public Dictionary<string, string> TagScripts { get; set; } = [];
+    public string MovePattern { get; set; } = "%album artist%/[%album%/][%discnumber%-][%tracknumber% ]%title%";
+    public string MoveFolder { get; set; } = "";
+    /// <summary>Writes measured loudness into the files as well, for other players.</summary>
+    public bool GainInFiles { get; set; }
+    /// <summary>Samples the CD drive reads too early (or too late, below zero).</summary>
+    public int CdOffset { get; set; }
     public PlaceMemory RememberPlaces { get; set; }
     public bool FollowCursor { get; set; }
     public string SyncUrl { get; set; } = "";
@@ -62,6 +74,9 @@ public sealed class Settings
 
     public bool OnlineLyrics { get; set; } // off by default: it sends song names to lrclib.net
     public bool OnlineCovers { get; set; } // off by default: it sends album/artist to MusicBrainz & Cover Art Archive
+    public bool TagLookup { get; set; } // off by default: it sends song names to musicbrainz.org, or a fingerprint to acoustid.org
+    /// <summary>The user's own key from acoustid.org.</summary>
+    public string AcoustIdKey { get; set; } = "";
     public bool AutoCheckUpdates { get; set; } // off by default: queries api.github.com for latest version
     public string IgnoredUpdateVersion { get; set; } = "";
     public bool LastFmEnabled { get; set; } // off by default: sends plays to ws.audioscrobbler.com

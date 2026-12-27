@@ -245,6 +245,13 @@
                 <TextBlock x:Name="FileAssocHint" Style="{StaticResource Hint}"/>
                 <CheckBox x:Name="OnlineCovers" Content="{c:Tr '专辑没有封面时，从 MusicBrainz / Cover Art Archive 在线查找', 'Look up missing album covers on MusicBrainz / Cover Art Archive'}" Margin="0,16,0,0" Checked="OnOther" Unchecked="OnOther"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '开启后，缺失封面的专辑名和艺术家会发送到 musicbrainz.org 和 coverartarchive.org。', 'When on, album and artist names for missing covers are sent to musicbrainz.org and coverartarchive.org.'}"/>
+                <CheckBox x:Name="TagLookupOn" Content="{c:Tr '允许联网查找标签', 'Allow looking up tags online'}" Margin="0,10,0,0" Checked="OnOther" Unchecked="OnOther"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{c:Tr '默认关闭。查找时把艺术家、专辑和歌名发送到 musicbrainz.org；声纹识别把声纹和时长发送到 acoustid.org，需要自己申请的应用密钥。', 'Off by default. Sends artist, album and song names to musicbrainz.org when you search; recognising by sound sends a fingerprint and the length to acoustid.org and needs a key of your own.'}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="{c:Tr 'AcoustID 密钥', 'AcoustID key'}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="AcoustIdBox" Width="180" Style="{StaticResource FieldBox}" LostFocus="OnAcoustId"/>
+                </StackPanel>
+                <CheckBox x:Name="GainInFilesOn" Content="{c:Tr '计算响度后也写入文件标签', 'Write measured loudness into the files as well'}" Margin="0,14,0,0" Checked="OnOther" Unchecked="OnOther"/>
                 <TextBlock Text="{c:Tr '网络歌曲缓存上限', 'Cache limit for network songs'}" Margin="0,6,0,4"/>
                 <ComboBox x:Name="Cache" Width="120" HorizontalAlignment="Left" DisplayMemberPath="Label" SelectionChanged="OnOther"/>
                 <TextBlock Text="{c:Tr '可视化画质', 'Visualisation quality'}" Margin="0,12,0,4"/>

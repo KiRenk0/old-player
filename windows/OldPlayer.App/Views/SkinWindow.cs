@@ -243,6 +243,8 @@ public class SkinWindow : Window
         menu.Items.Add(Item(Tr("打开文件…", "Open files…"), OpenFiles, keys: "Ctrl+O"));
         menu.Items.Add(Item(Tr("打开文件夹…", "Open folder…"), OpenFolder));
         menu.Items.Add(Item(Tr("导入 M3U 播放列表…", "Import M3U playlist…"), ImportM3u));
+        if (Core.Audio.CdDrive.Letters.Count > 0) menu.Items.Add(Item(Tr("音乐 CD…", "Music CD…"), () => new CdDialog(Model) { Owner = this }.ShowDialog()));
+        menu.Items.Add(Item(Tr("检查全部文件…", "Check all files…"), () => new CheckDialog(Model, Model.AllTracks) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("查找重复歌曲…", "Find duplicate songs…"), () => new DuplicatesDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("听歌年报…", "Year in Music…"), () => new YearReportDialog(Model) { Owner = this }.ShowDialog()));
         menu.Items.Add(Item(Tr("投送到设备…", "Cast to device…"), () => new CastDialog(Model) { Owner = this }.ShowDialog()));

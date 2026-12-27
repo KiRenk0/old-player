@@ -45,7 +45,7 @@ public static class AudioFormats
         if (f is AudioFormat.Flac or AudioFormat.Alac) return Math.Min(rate, rate % 44100 == 0 ? 352800 : 384000);
         var rates = RatesOf(f);
         if (rates.Count == 0 || rates.Contains(rate)) return rate;
-        if (rate > 32000 && rates.LastOrDefault(r => r >= 32000 && rate % r == 0) is > 0 and var even) return even;
+        if (rates.LastOrDefault(r => r >= 44100 && rate % r == 0) is > 0 and var even) return even;
         return rates.FirstOrDefault(r => r >= rate) is > 0 and var above ? above : rates[^1];
     }
 }

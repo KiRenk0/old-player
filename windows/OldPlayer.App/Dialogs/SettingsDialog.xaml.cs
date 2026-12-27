@@ -263,6 +263,9 @@ public partial class SettingsDialog
         UpdateFileAssoc();
         OnlineCovers.IsChecked = Settings.OnlineCovers;
         AutoUpdateOn.IsChecked = Settings.AutoCheckUpdates;
+        TagLookupOn.IsChecked = Settings.TagLookup;
+        AcoustIdBox.Text = Settings.AcoustIdKey;
+        GainInFilesOn.IsChecked = Settings.GainInFiles;
         Fill(Cache, new long[] { 512, 1024, 2048, 4096, 8192 }.Select(v => new Choice(v < 1024 ? $"{v} MB" : $"{v / 1024} GB", v)), Settings.CacheLimitMb);
         Fill(VizQualityBox, [new(Tr("高清 (HD)", "High definition (HD)"), false), new(Tr("低清（复古 / 省性能）", "Low definition (retro / light)"), true)], Settings.VizLowRes);
         DataPlace.Text = Tr($"设置、曲库和缓存保存在 {Settings.DataFolder}", $"Settings, library and cache are kept in {Settings.DataFolder}");
@@ -533,12 +536,16 @@ public partial class SettingsDialog
         var coversTurnedOn = !Settings.OnlineCovers && OnlineCovers.IsChecked == true;
         Settings.OnlineCovers = OnlineCovers.IsChecked == true;
         Settings.AutoCheckUpdates = AutoUpdateOn.IsChecked == true;
+        Settings.TagLookup = TagLookupOn.IsChecked == true;
+        Settings.GainInFiles = GainInFilesOn.IsChecked == true;
         Settings.CloseToTray = Tray.IsChecked == true;
         Settings.CacheLimitMb = Picked<long>(Cache);
         _model.VizLowRes = Picked<bool>(VizQualityBox);
         Settings.Save();
         if (coversTurnedOn) { _model.ClearCoverCache(); _model.ReloadCurrentCover(); }
     }
+
+    private void OnAcoustId(object sender, RoutedEventArgs e) { Settings.AcoustIdKey = AcoustIdBox.Text.Trim(); Settings.Save(); }
 
     private void OnExportBackup(object sender, RoutedEventArgs e)
     {

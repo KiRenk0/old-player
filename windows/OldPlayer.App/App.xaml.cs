@@ -148,6 +148,8 @@ public partial class App
                 {
                     "tag" => new Dialogs.TagDialog(model, songs[..1]), "tags" => new Dialogs.TagDialog(model, songs), "rename" => new Dialogs.RenameDialog(model, songs),
                     "streaming" => new Dialogs.StreamingDialog(model.Settings.Folders),
+                    "convert" => new Dialogs.ConvertDialog(model, songs), "tagtools" => new Dialogs.TagToolsDialog(model, songs), "move" => new Dialogs.FileJobsDialog(model, songs), "check" => new Dialogs.CheckDialog(model, songs),
+                    "compare" => new Dialogs.CompareDialog(model, songs[0], songs[1]), "lookup" => new Dialogs.LookupDialog(model, songs), "cd" => new Dialogs.CdDialog(model),
                     "info" => new Dialogs.SongInfoDialog(songs[0]), "rules" => new Dialogs.LibraryRulesDialog(model), "bookmarks" => new Dialogs.BookmarksDialog(model), "lyrics" => new Dialogs.LyricEditorDialog(model, model.Current!), "card" => new Dialogs.LyricCardDialog(model, model.Current!), "smart" => new Dialogs.SmartPlaylistDialog(model),
                     var page => new Dialogs.SettingsDialog { StartPage = int.Parse(page) },
                 };

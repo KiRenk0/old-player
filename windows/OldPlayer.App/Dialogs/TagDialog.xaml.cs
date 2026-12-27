@@ -34,18 +34,35 @@ public partial class TagDialog
         Field("track", Tr("音轨号", "Track"), t => t.TrackNo > 0 ? t.TrackNo.ToString() : "");
         Field("disc", Tr("碟号", "Disc"), t => t.DiscNo > 0 ? t.DiscNo.ToString() : "");
         if (files.Count == 1) Field("lyrics", Tr("歌词", "Lyrics"), t => TagService.ReadLyrics(t.Uri) ?? "", true);
+        // Whatever else the files say. The year has a box already, a full date gets one of its own.
+        foreach (var name in files.SelectMany(t => t.Tags.Items.Select(i => i.Key)).Distinct().Order(StringComparer.Ordinal)) Field("+" + name, name, t => t.Tags[name] ?? "");
         ShowCover(TagService.ReadCover(files[0].Uri));
+    }
+
+    private void OnAddField(object sender, RoutedEventArgs e)
+    {
+        if (Prompt.Ask(this, Tr("字段名，例如 MOOD", "Name of the field, such as MOOD"), "") is not { } typed) return;
+        var name = TagFields.NameOf(typed);
+        var key = name switch
+        {
+            TagFields.Title => "title", TagFields.Artist => "artist", TagFields.Album => "album", TagFields.AlbumArtist => "albumArtist", TagFields.Genre => "genre", TagFields.Composer => "composer",
+            TagFields.TrackNo => "track", TagFields.DiscNo => "disc", _ => "+" + name,
+        };
+        if (!_boxes.ContainsKey(key)) Field(key, name, _ => "");
+        _boxes[key].Focus();
+        Scroller.UpdateLayout();
+        _boxes[key].BringIntoView();
     }
 
     private void Field(string key, string label, Func<Track, string> value, bool tall = false)
     {
         var row = Fields.RowDefinitions.Count;
-        Fields.RowDefinitions.Add(new RowDefinition { Height = tall ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        Fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var values = _files.Select(value).Distinct().Take(2).ToList();
-        var name = new TextBlock { Text = label, Margin = new Thickness(0, 5, 8, 0) };
+        var name = new TextBlock { Text = label, ToolTip = label, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 5, 8, 0) };
         var box = new TextBox { Text = values.Count == 1 ? values[0] : "", Margin = new Thickness(0, 0, 0, 7), ToolTip = values.Count > 1 ? Tr("各文件的值不同", "Different in each file") : null };
         box.SetResourceReference(StyleProperty, "FieldBox");
-        if (tall) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
+        if (tall) { box.Height = 130; box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
         box.TextChanged += (_, _) => _touched.Add(key);
         Grid.SetRow(name, row);
         Grid.SetRow(box, row);
@@ -105,6 +122,7 @@ public partial class TagDialog
         {
             Title = Text("title"), Artist = Text("artist"), Album = Text("album"), AlbumArtist = Text("albumArtist"), Genre = Text("genre"),
             Composer = Text("composer"), Year = year, TrackNo = track, DiscNo = disc, Lyrics = _files.Count == 1 ? Text("lyrics") : null, Cover = _cover,
+            Fields = _touched.Where(k => k.StartsWith('+')).ToDictionary(k => k[1..], k => _boxes[k].Text.Trim()),
         };
         IsEnabled = false;
         var written = new List<string>();

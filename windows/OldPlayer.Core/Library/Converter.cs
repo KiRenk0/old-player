@@ -77,7 +77,8 @@ public sealed record ConvertPreset(string Name)
 
     /// <summary>Whether the music comes out exactly as it went in.</summary>
     public bool IsExact(SourceInfo source, bool changesSound) => !changesSound && Gain == ReplayGainMode.Off && source.IsLossless && !source.IsDsd && SpecFor(source) is var s
-        && AudioFormats.IsLossless(Format) && s.Rate == source.SampleRate && s.Channels == source.Channels && s.Bits >= source.BitDepth;
+        && AudioFormats.IsLossless(Format) && s.Rate == source.SampleRate && s.Channels == source.Channels && s.Bits >= source.BitDepth
+        && (source.BitDepth <= 24 || source.Codec.StartsWith("pcm_f32", StringComparison.Ordinal)); // whole numbers of 32 bits do not fit into the floats everything passes through
 }
 
 public sealed record ConvertItem(Track Track, string To, string? Problem = null);

@@ -1,5 +1,5 @@
 <d:DialogWindow x:Class="OldPlayer.App.Dialogs.TagDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:c="clr-namespace:OldPlayer.App.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" Title="{c:Tr '编辑标签', 'Edit tags'}" Width="640" Height="560" MinWidth="520" MinHeight="440">
+                xmlns:d="clr-namespace:OldPlayer.App.Dialogs" Title="{c:Tr '编辑标签', 'Edit tags'}" Width="640" Height="620" MinWidth="520" MinHeight="440">
     <DockPanel Margin="18">
         <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
             <Button DockPanel.Dock="Right" Style="{StaticResource GlossButton}" Content="{c:Tr '取消', 'Cancel'}" IsCancel="True" Margin="8,0,0,0"/>
@@ -14,8 +14,11 @@
             <Button Style="{StaticResource GlossButton}" Content="{c:Tr '更换封面…', 'Change cover…'}" Margin="0,8,0,0" Click="OnPickCover"/>
             <Button Style="{StaticResource GlossButton}" Content="{c:Tr '删除封面', 'Remove cover'}" Margin="0,6,0,0" Click="OnRemoveCover"/>
         </StackPanel>
-        <Grid x:Name="Fields">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        </Grid>
+        <Button DockPanel.Dock="Bottom" Style="{StaticResource GlossButton}" HorizontalAlignment="Left" Content="{c:Tr '添加字段…', 'Add a field…'}" Margin="78,8,0,0" Click="OnAddField"/>
+        <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="Fields" Margin="0,0,8,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="78"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            </Grid>
+        </ScrollViewer>
     </DockPanel>
 </d:DialogWindow>

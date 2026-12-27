@@ -103,15 +103,16 @@ public sealed class CdDrive : ICdReader, IDisposable
             Codec = "CD", SampleRate = 44100, BitDepth = 16, Channels = 2, BitRate = 1411, Size = t.Sectors * (long)SectorSize,
         })];
 
-    /// <summary>Opens a song from a CD to be played. The drive is closed along with it.</summary>
-    public static FFmpegDecoder Open(string uri)
+    /// <summary>Opens a song from a CD. The drive is closed along with it.</summary>
+    /// <param name="report">Reads with care when given; for files, not for playing.</param>
+    public static FFmpegDecoder Open(string uri, RipReport? report = null, int offset = 0)
     {
         var drive = new CdDrive(uri[5]);
         try
         {
             var no = int.Parse(uri[7..], System.Globalization.CultureInfo.InvariantCulture);
             var track = drive.Contents.Tracks.FirstOrDefault(t => t.No == no && t.IsAudio) ?? throw new IOException(Tr("CD 上没有这一轨", "This track is not on the CD"));
-            return new FFmpegDecoder(new CdStream(drive, track, owned: drive), "track.wav");
+            return new FFmpegDecoder(new CdStream(drive, track, report, offset, drive), "track.wav");
         }
         catch { drive.Dispose(); throw; }
     }

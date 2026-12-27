@@ -55,6 +55,15 @@ public static class SongMenu
         // Network songs and CUE parts have no file of their own to write to.
         menu.Items.Add(Item(Tr("编辑标签…", "Edit tags…"), () => new TagDialog(model, files) { Owner = owner }.ShowDialog(), files.Count > 0));
         menu.Items.Add(Item(Tr("批量重命名…", "Rename files…"), () => new RenameDialog(model, files) { Owner = owner }.ShowDialog(), files.Count > 0));
+        menu.Items.Add(Item(Tr("批量处理标签…", "Batch tag tools…"), () => new TagToolsDialog(model, files) { Owner = owner }.ShowDialog(), files.Count > 0));
+        menu.Items.Add(Item(Tr("联网查找标签…", "Look up tags…"), () => { if (LookupDialog.Allowed(owner ?? Application.Current.MainWindow, model)) new LookupDialog(model, files) { Owner = owner }.ShowDialog(); }, files.Count > 0));
+        menu.Items.Add(Item(Tr("转换格式…", "Convert…"), () => new ConvertDialog(model, tracks) { Owner = owner }.ShowDialog()));
+        var tools = new MenuItem { Header = Tr("文件", "Files") };
+        tools.Items.Add(Item(Tr("移动或复制…", "Move or copy…"), () => new FileJobsDialog(model, files) { Owner = owner }.ShowDialog(), files.Count > 0));
+        tools.Items.Add(Item(Tr("检查完整性…", "Check for damage…"), () => new CheckDialog(model, tracks) { Owner = owner }.ShowDialog(), tracks.Any(t => !t.IsNetwork)));
+        tools.Items.Add(Item(Tr("比较这两首…", "Compare these two…"), () => new CompareDialog(model, tracks[0], tracks[1]) { Owner = owner }.ShowDialog(), tracks.Count == 2));
+        tools.Items.Add(Item(Tr("删除文件…", "Delete files…"), () => model.DeleteFiles(owner, files), files.Count > 0));
+        menu.Items.Add(tools);
         menu.Items.Add(Item(Tr("计算响度 (ReplayGain)", "Measure loudness (ReplayGain)"), () => _ = model.MeasureGainAsync(tracks)));
         menu.Items.Add(Item(Tr("打开所在文件夹", "Show in folder"), () => Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{tracks[0].Uri}\"")),
             tracks is [{ IsNetwork: false }] && File.Exists(tracks[0].Uri)));
